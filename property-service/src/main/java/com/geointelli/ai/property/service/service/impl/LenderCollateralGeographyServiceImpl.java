@@ -36,10 +36,17 @@ public class LenderCollateralGeographyServiceImpl implements LenderCollateralGeo
 
     @Override
     public Geography describe(Long propertyId) {
-        Location location = properties.findCollateralLocation(propertyId)
-                .map(view -> new Location(view.getFolio(), view.getAddress(), view.getCity(), view.getZip(),
-                        view.getCountyName(), view.getStateCode()))
-                .orElse(null);
+        // A read error here must not hide the collateral value and the LTV either
+        Location location;
+        try {
+            location = properties.findCollateralLocation(propertyId)
+                    .map(view -> new Location(view.getFolio(), view.getAddress(), view.getCity(), view.getZip(),
+                            view.getCountyName(), view.getStateCode()))
+                    .orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("Location of property {} unavailable for the collateral analysis", propertyId, e);
+            return Geography.unavailable(LenderCollateralAnalysisDTO.RISK_CONTEXT_UNAVAILABLE, null);
+        }
         if (location == null) {
             return Geography.unavailable(LenderCollateralAnalysisDTO.COLLATERAL_PROPERTY_NOT_FOUND, null);
         }
@@ -86,15 +93,25 @@ public class LenderCollateralGeographyServiceImpl implements LenderCollateralGeo
                 .filter(source -> source.status() == null || MISSING.contains(source.status()))
                 .map(RiskSource::section)
                 .toList();
-        String status;
         if (missingCoverage.isEmpty()) {
-            status = LenderCollateralAnalysisDTO.GEOGRAPHY_AVAILABLE;
-        } else if (missingCoverage.size() < sources.size()) {
-            status = LenderCollateralAnalysisDTO.GEOGRAPHY_PARTIAL;
-        } else {
-            status = LenderCollateralAnalysisDTO.GEOGRAPHY_NO_COVERAGE;
+            return new Geography(LenderCollateralAnalysisDTO.GEOGRAPHY_AVAILABLE, List.of(), location, sources,
+                    missingCoverage, risk);
         }
-        return new Geography(status, List.of(), location, sources, missingCoverage, risk);
+        if (missingCoverage.size() < sources.size()) {
+            return new Geography(LenderCollateralAnalysisDTO.GEOGRAPHY_PARTIAL, List.of(), location, sources,
+                    missingCoverage, risk);
+        }
+        // No source has evidence: NO_COVERAGE only when every source says it does not cover the location. A source
+        // that could not be read may cover it, so the geography is then UNAVAILABLE, not "no coverage".
+        boolean readError = sources.stream()
+                .anyMatch(source -> !RiskContextDTO.STATUS_NO_COVERAGE.equals(source.status()));
+        if (readError) {
+            return new Geography(LenderCollateralAnalysisDTO.GEOGRAPHY_UNAVAILABLE,
+                    List.of(LenderCollateralAnalysisDTO.RISK_CONTEXT_UNAVAILABLE), location, sources,
+                    missingCoverage, risk);
+        }
+        return new Geography(LenderCollateralAnalysisDTO.GEOGRAPHY_NO_COVERAGE, List.of(), location, sources,
+                missingCoverage, risk);
     }
 
     /** A section the risk context did not return. */

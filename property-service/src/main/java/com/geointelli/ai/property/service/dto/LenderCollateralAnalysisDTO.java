@@ -57,9 +57,12 @@ public record LenderCollateralAnalysisDTO(
     public static final String GEOGRAPHY_AVAILABLE = "AVAILABLE";
     /** Some risk sources have evidence; the others are listed in missingCoverage. */
     public static final String GEOGRAPHY_PARTIAL = "PARTIAL";
-    /** No risk source covers the location (no parcel polygon, or no source loaded for it). */
+    /** No risk source covers the location (no parcel polygon, or every source says it is not loaded for it). */
     public static final String GEOGRAPHY_NO_COVERAGE = "NO_COVERAGE";
-    /** The risk context could not be built: see reasons. */
+    /**
+     * The location or the risk context could not be read, or no source has evidence and one of them could not be
+     * read: see reasons.
+     */
     public static final String GEOGRAPHY_UNAVAILABLE = "UNAVAILABLE";
 
     public static final String RISK_CONTEXT_UNAVAILABLE = "RISK_CONTEXT_UNAVAILABLE";

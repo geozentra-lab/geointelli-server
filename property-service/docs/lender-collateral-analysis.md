@@ -53,16 +53,21 @@ Rules:
   point) has evidence: it is not in `missingCoverage`, and its `note` says why it is not a safe rating. A source
   `NO_COVERAGE` or `UNAVAILABLE` is listed in `missingCoverage`.
 - **Sections stay separate.** A missing or failing risk source never hides the valuation or the LTV; an error while
-  reading the risk context makes only the geography `UNAVAILABLE` (`RISK_CONTEXT_UNAVAILABLE`, cause in the service
-  log).
+  reading the location or the risk context makes only the geography `UNAVAILABLE` (`RISK_CONTEXT_UNAVAILABLE`, cause
+  in the service log).
+- **A read error is not "no coverage".** When no source has evidence, the geography is `NO_COVERAGE` only if every
+  source is `NO_COVERAGE`; if one of them could not be read (`UNAVAILABLE`), it may cover the location, so the
+  geography is `UNAVAILABLE`.
 
 | Case | `geography.status` | `reasons` | `missingCoverage` |
 |---|---|---|---|
 | every source has evidence (`AVAILABLE` or `NO_DATA`) | `AVAILABLE` | `[]` | `[]` |
 | one or two sources `NO_COVERAGE` / `UNAVAILABLE` | `PARTIAL` | `[]` | those sections |
-| the three sources `NO_COVERAGE` / `UNAVAILABLE` | `NO_COVERAGE` | `[]` | `FLOOD`, `HAZARDS`, `STORMS` |
+| the three sources `NO_COVERAGE` | `NO_COVERAGE` | `[]` | `FLOOD`, `HAZARDS`, `STORMS` |
+| no source with evidence, at least one `UNAVAILABLE` | `UNAVAILABLE` | `RISK_CONTEXT_UNAVAILABLE` | `FLOOD`, `HAZARDS`, `STORMS`; `sources` kept |
 | property without usable parcel polygon | `NO_COVERAGE` | `NO_PARCEL_POLYGON` | `FLOOD`, `HAZARDS`, `STORMS`; `sources` empty |
 | risk context unreadable | `UNAVAILABLE` | `RISK_CONTEXT_UNAVAILABLE` | `[]`; `sources` empty |
+| location unreadable | `UNAVAILABLE` | `RISK_CONTEXT_UNAVAILABLE` | `[]`; `sources` empty; no location |
 | application without property | `UNAVAILABLE` | `NO_COLLATERAL_PROPERTY` | `[]`; no location |
 | linked property not found | `UNAVAILABLE` | `COLLATERAL_PROPERTY_NOT_FOUND` | `[]`; no location |
 

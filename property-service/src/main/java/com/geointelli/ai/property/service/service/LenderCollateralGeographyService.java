@@ -10,12 +10,13 @@ public interface LenderCollateralGeographyService {
 
     /**
      * Describes where the property is and what each risk source (FEMA flood zones, FEMA National Risk Index, NOAA
-     * storm events) says about that place. A risk context that cannot be read gives an UNAVAILABLE geography with
-     * the location kept; it is never thrown, so the collateral value and the LTV are always returned.
+     * storm events) says about that place. A location or risk context that cannot be read gives an UNAVAILABLE
+     * geography; it is never thrown, so the collateral value and the LTV are always returned.
      *
      * @param propertyId the collateral property, positive
-     * @return AVAILABLE when every source has evidence, PARTIAL when some do, NO_COVERAGE when none covers the
-     *         location, UNAVAILABLE when the property is not found or the risk context cannot be read
+     * @return AVAILABLE when every source has evidence, PARTIAL when some do, NO_COVERAGE when every source says it
+     *         does not cover the location, UNAVAILABLE when the property is not found, the location or the risk
+     *         context cannot be read, or no source has evidence and one of them could not be read
      */
     Geography describe(Long propertyId);
 }
