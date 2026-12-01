@@ -9,6 +9,7 @@ import com.geointelli.ai.property.service.dto.ValuationResponse.Reason;
 import com.geointelli.ai.property.service.entity.LenderApplication;
 import com.geointelli.ai.property.service.exception.PropertyNotFoundException;
 import com.geointelli.ai.property.service.repository.LenderApplicationRepository;
+import com.geointelli.ai.property.service.service.LenderCollateralGeographyService;
 import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.ValuationService;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,8 +39,9 @@ class LenderCollateralAnalysisServiceImplTest {
     private final LenderOrganizationService organizations = mock(LenderOrganizationService.class);
     private final LenderApplicationRepository applications = mock(LenderApplicationRepository.class);
     private final ValuationService valuations = mock(ValuationService.class);
+    private final LenderCollateralGeographyService geographies = mock(LenderCollateralGeographyService.class);
     private final LenderCollateralAnalysisServiceImpl service =
-            new LenderCollateralAnalysisServiceImpl(organizations, applications, valuations);
+            new LenderCollateralAnalysisServiceImpl(organizations, applications, valuations, geographies);
 
     private LenderApplication application;
 
@@ -177,6 +179,36 @@ class LenderCollateralAnalysisServiceImplTest {
         assertThat(result.collateral()).isNull();
         assertThat(result.ltv().percent()).isNull();
         assertThat(result.ltv().reasons()).containsExactly(LenderCollateralAnalysisDTO.COLLATERAL_PROPERTY_NOT_FOUND);
+        assertThat(result.geography().reasons())
+                .containsExactly(LenderCollateralAnalysisDTO.COLLATERAL_PROPERTY_NOT_FOUND);
+        verifyNoInteractions(geographies);
+    }
+
+    @Test
+    void unavailableGeographyIsReturnedNextToTheValueAndLtv() {
+        when(valuations.getValuationWithoutComparables(PROPERTY)).thenReturn(valuation("supported", "400000.00", List.of()));
+        LenderCollateralAnalysisDTO.Geography geography = LenderCollateralAnalysisDTO.Geography.unavailable(
+                LenderCollateralAnalysisDTO.RISK_CONTEXT_UNAVAILABLE, null);
+        when(geographies.describe(PROPERTY)).thenReturn(geography);
+
+        LenderCollateralAnalysisDTO result = service.analyze(ACTOR, ORG, APP);
+
+        assertThat(result.collateral().value()).isEqualByComparingTo("400000.00");
+        assertThat(result.ltv().status()).isEqualTo(LenderCollateralAnalysisDTO.LTV_AVAILABLE);
+        assertThat(result.ltv().percent()).isEqualByComparingTo("75.00");
+        assertThat(result.geography()).isSameAs(geography);
+    }
+
+    @Test
+    void applicationWithoutPropertyHasNoGeographyToRead() {
+        application.setPropertyId(null);
+
+        LenderCollateralAnalysisDTO result = service.analyze(ACTOR, ORG, APP);
+
+        assertThat(result.geography().status()).isEqualTo(LenderCollateralAnalysisDTO.GEOGRAPHY_UNAVAILABLE);
+        assertThat(result.geography().reasons()).containsExactly(LenderCollateralAnalysisDTO.NO_COLLATERAL_PROPERTY);
+        assertThat(result.geography().location()).isNull();
+        verifyNoInteractions(geographies);
     }
 
     @Test
