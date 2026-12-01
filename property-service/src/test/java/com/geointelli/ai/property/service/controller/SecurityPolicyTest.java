@@ -102,7 +102,8 @@ class SecurityPolicyTest {
             "GET,/api/dashboards/investor,investor", "GET,/api/dashboards/investor/opportunities,investor",
             "GET,/api/dashboards/investor/income-expenses-returns,investor", "POST,/api/scenarios/7/calculate,investor",
             "GET,/api/dashboards/lender/application-pipeline,lender",
-            "GET,/api/lender/organizations/7/members/lookup?email=a@b.co,lender" })
+            "GET,/api/lender/organizations/7/members/lookup?email=a@b.co,lender",
+            "GET,/api/lender/organizations/7/members/search?q=da,lender" })
     void professionalFeatureRequiresItsOwnRoleOrAdmin(String method, String path, String role) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
         mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer user"))
@@ -119,7 +120,7 @@ class SecurityPolicyTest {
     @ParameterizedTest
     @CsvSource({ "POST,/api/ingestion/run", "GET,/api/ingestion/jobs/1", "POST,/api/images/import/csv",
             "POST,/api/properties/images/backfill", "GET,/api/properties/images/backfill/jobs/1",
-            "POST,/api/predictions/bulk", "POST,/api/property-school-analysis/calculate-all",
+            "POST,/api/property-school-analysis/calculate-all",
             "POST,/api/property-school-analysis/7/calculate-property-score",
             "POST,/api/property-transportation-analysis/calculate-all",
             "POST,/api/property-transportation-analysis/7/calculate-property-score",
@@ -130,7 +131,7 @@ class SecurityPolicyTest {
             "GET,/api/admin/role-requests", "POST,/api/admin/role-requests/7/approve",
             "POST,/api/admin/role-requests/7/reject", "GET,/api/admin/users/7/role-grants",
             "POST,/api/admin/users/7/roles/lender/revoke", "POST,/api/admin/role-grants/realtor-license-expiry",
-            "GET,/api/admin/users?email=a@b.co" })
+            "GET,/api/admin/users?email=a@b.co", "GET,/api/admin/users/search?q=da" })
     void operationsRequireAdminIncludingLegacyRoutes(String method, String path) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
         for (String role : List.of("user", "investor", "realtor", "lender")) {
@@ -157,6 +158,10 @@ class SecurityPolicyTest {
                 .andExpect(status().isOk());
         mvc.perform(post("/api/property-transportation-analysis/bulk").header("Authorization", "Bearer user"))
                 .andExpect(status().isOk());
+        // reads stored predictions only, like GET /api/predictions/bypropertyid
+        mvc.perform(post("/api/predictions/bulk").header("Authorization", "Bearer user"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/predictions/bulk")).andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/properties/id/7").header("Authorization", "Bearer admin"))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/new-unclassified-feature").header("Authorization", "Bearer admin"))
@@ -172,6 +177,18 @@ class SecurityPolicyTest {
         mvc.perform(get("/api/market-evidence")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/admin/import-jobs").header("Authorization", "Bearer no-subject"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    /** SCRUM-207: crime scores of a state's counties, of one county and of a property's county. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/locations/counties/crime-scores?stateId=1", "/api/locations/counties/1/crime-score",
+            "/api/properties/id/1/location-intelligence/crime" })
+    void crimeScoresNeedASignedInAccountOfAnyRole(String path) throws Exception {
+        for (String token : List.of("user", "investor", "realtor", "lender", "admin", "persona-only")) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        }
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
     }
 
     @Test
