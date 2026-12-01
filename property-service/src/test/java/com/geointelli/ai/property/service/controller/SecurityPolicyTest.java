@@ -179,6 +179,18 @@ class SecurityPolicyTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** SCRUM-207: crime scores of a state's counties, of one county and of a property's county. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/locations/counties/crime-scores?stateId=1", "/api/locations/counties/1/crime-score",
+            "/api/properties/id/1/location-intelligence/crime" })
+    void crimeScoresNeedASignedInAccountOfAnyRole(String path) throws Exception {
+        for (String token : List.of("user", "investor", "realtor", "lender", "admin", "persona-only")) {
+            mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        }
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
+    }
+
     @Test
     void browserPreflightUsesConfiguredOrigins() throws Exception {
         mvc.perform(options("/api/users/me").header("Origin", "http://localhost:4200")
