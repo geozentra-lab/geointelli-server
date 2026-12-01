@@ -28,10 +28,13 @@ public interface MapLayerService {
      *
      * @param layerId catalog layer identifier, e.g. {@code parcels}
      * @param bbox    bounding box as {@code minLng,minLat,maxLng,maxLat} (WGS84)
+     * @param state   optional state filter (SCRUM-208): two-letter code or name, any case; null or blank for every
+     *                state. When given, only features of properties in that state are returned.
      * @return the bounded features of the layer
      * @throws com.geointelli.ai.property.service.exception.MapLayerNotFoundException
      *         if the layer is unknown or not supported
-     * @throws IllegalArgumentException if the bounding box is malformed, out of range or not ordered
+     * @throws IllegalArgumentException if the bounding box is malformed, out of range or not ordered, or the
+     *         state is unknown
      */
-    MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox);
+    MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox, String state);
 }

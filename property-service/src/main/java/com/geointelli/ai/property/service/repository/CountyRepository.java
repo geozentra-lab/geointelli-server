@@ -16,6 +16,38 @@ public interface CountyRepository extends JpaRepository<County, Long> {
     @EntityGraph(attributePaths = "state")
     List<County> findByState_IdOrderByNameAsc(Long stateId);
 
+    /**
+     * The counties of one state that have a boundary (SCRUM-208), as one GeoJSON FeatureCollection built by
+     * PostGIS, sorted by name. Each feature carries the county's id, name, FIPS code, state code, boundary source
+     * and vintage, and hasData (at least one property in the county). Geometries are simplified for display with
+     * ST_SimplifyPreserveTopology (tolerance in degrees) and written with 5 decimals (about 1 m).
+     */
+    @Query(value = """
+        SELECT CAST(json_build_object(
+                   'type', 'FeatureCollection',
+                   'features', COALESCE(json_agg(x.feature ORDER BY x.name, x.id), CAST('[]' AS json))) AS text)
+        FROM (
+            SELECT c.id, c.name,
+                   json_build_object(
+                       'type', 'Feature',
+                       'id', c.id,
+                       'properties', json_build_object(
+                           'id', c.id,
+                           'name', c.name,
+                           'fips', c.fips_code,
+                           'state', s.code,
+                           'hasData', EXISTS (SELECT 1 FROM properties p WHERE p.county_id = c.id),
+                           'boundarySource', c.boundary_source,
+                           'boundaryVintage', c.boundary_vintage),
+                       'geometry', CAST(ST_AsGeoJSON(ST_SimplifyPreserveTopology(c.boundary, :tolerance), 5) AS json)
+                   ) AS feature
+            FROM counties c
+            JOIN states s ON s.id = c.state_id
+            WHERE c.state_id = :stateId AND c.boundary IS NOT NULL
+        ) x
+        """, nativeQuery = true)
+    String findBoundariesGeoJson(@Param("stateId") Long stateId, @Param("tolerance") double tolerance);
+
     @Modifying
     @Query(value = """
         INSERT INTO states (code, name) VALUES (:code, :name)

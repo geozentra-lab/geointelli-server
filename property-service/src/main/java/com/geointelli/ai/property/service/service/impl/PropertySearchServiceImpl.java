@@ -22,6 +22,7 @@ import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.State;
 import com.geointelli.ai.property.service.service.PropertySearchService;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
 import jakarta.persistence.EntityManager;
@@ -52,6 +53,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private static final long INDEX_ORDER_MIN_MATCHES = 10_000;
     private final EntityManager entityManager;
     private final PropertySearchValidationService searchValidation;
+    private final LocationService locationService;
     private static final Map<String, String> SORT_FIELDS = Map.of(
         "id", "id", "bedrooms", "bedroomCount", "bathrooms", "bathroomCount",
         "livingAreaSqft", "buildingHeatedArea", "lotSize", "lotSize", "yearBuilt", "yearBuilt");
@@ -60,26 +62,29 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     @Transactional(readOnly = true)
     public PropertySearchResponse search(PropertySearchRequest request) {
         searchValidation.validate(request);
+        // unknown state -> 400 (SCRUM-208), before any query runs
+        Long stateId = stateId(request);
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         var countQuery = cb.createQuery(Long.class);
         Root<Property> countProperty = countQuery.from(Property.class);
         countQuery.select(cb.count(countProperty));
-        countQuery.where(predicates(request, countQuery, countProperty, new SearchJoins(countProperty), cb));
+        countQuery.where(predicates(request, stateId, countQuery, countProperty, new SearchJoins(countProperty), cb));
         long total = entityManager.createQuery(countQuery).getSingleResult();
 
         long offset = (long) request.getPage() * request.getSize();
-        List<PropertySearchItem> content = offset < total ? page(request, total, cb) : List.of();
+        List<PropertySearchItem> content = offset < total ? page(request, stateId, total, cb) : List.of();
         long totalPages = (total + request.getSize() - 1) / request.getSize();
         return new PropertySearchResponse(content, request.getPage(), request.getSize(), total,
             totalPages, request.getPage() == 0, (long) request.getPage() + 1 >= totalPages);
     }
 
-    private List<PropertySearchItem> page(PropertySearchRequest request, long total, CriteriaBuilder cb) {
+    private List<PropertySearchItem> page(PropertySearchRequest request, Long stateId, long total,
+            CriteriaBuilder cb) {
         var query = cb.createQuery(PropertySearchItem.class);
         Root<Property> property = query.from(Property.class);
         var joins = new SearchJoins(property);
         selectCard(query, property, joins, cb);
-        query.where(predicates(request, query, property, joins, cb));
+        query.where(predicates(request, stateId, query, property, joins, cb));
 
         boolean ascending = "asc".equalsIgnoreCase(request.getDirection());
         List<Order> order = new ArrayList<>();
@@ -157,25 +162,38 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (afterPropertyId < 0 || limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
+        Long stateId;
+        try {
+            stateId = stateId(request);
+        } catch (IllegalArgumentException unknownState) {
+            // a saved search or alert stored before the state check existed matched nothing; keep it that way
+            // instead of failing the background run
+            return List.of();
+        }
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         var query = cb.createQuery(Long.class);
         Root<Property> property = query.from(Property.class);
         query.select(property.get("id")).distinct(true);
-        query.where(cb.and(predicates(request, query, property, new SearchJoins(property), cb)),
+        query.where(cb.and(predicates(request, stateId, query, property, new SearchJoins(property), cb)),
             cb.greaterThan(property.get("id"), afterPropertyId));
         query.orderBy(cb.asc(property.get("id")));
         return entityManager.createQuery(query).setMaxResults(limit).getResultList();
     }
 
-    private Predicate[] predicates(PropertySearchRequest r, CommonAbstractCriteria q, Root<Property> p,
+    /**
+     * ID of the state named by the {@code state} filter (code or name, any case), or null when no state is given.
+     *
+     * @throws IllegalArgumentException (answered 400) when no state has this code or name
+     */
+    private Long stateId(PropertySearchRequest r) {
+        return hasText(r.getState()) ? locationService.requireState(r.getState()).getId() : null;
+    }
+
+    private Predicate[] predicates(PropertySearchRequest r, Long stateId, CommonAbstractCriteria q, Root<Property> p,
             SearchJoins j, CriteriaBuilder cb) {
         List<Predicate> filters = new ArrayList<>();
         if (r.getCountyId() != null) filters.add(cb.equal(j.county.get("id"), r.getCountyId()));
-        if (hasText(r.getState())) {
-            String state = normalized(r.getState());
-            filters.add(cb.or(cb.equal(cb.lower(j.state.get("code")), state),
-                cb.equal(cb.lower(j.state.get("name")), state)));
-        }
+        if (stateId != null) filters.add(cb.equal(j.state.get("id"), stateId));
         equalText(filters, cb, j.address.get("city"), r.getCity());
         equalText(filters, cb, j.address.get("zip"), r.getZip());
         equalText(filters, cb, p.get("dorDescription"), r.getPropertyType());

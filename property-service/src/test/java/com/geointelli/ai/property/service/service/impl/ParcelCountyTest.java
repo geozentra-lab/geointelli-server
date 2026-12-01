@@ -10,7 +10,8 @@ import com.geointelli.ai.property.service.repository.ParcelRepository;
 
 class ParcelCountyTest {
     private final ParcelRepository repository = mock(ParcelRepository.class);
-    private final ParcelServiceImpl service = new ParcelServiceImpl(repository, mock(ParcelMapper.class));
+    private final ParcelServiceImpl service = new ParcelServiceImpl(repository, mock(ParcelMapper.class),
+            mock(com.geointelli.ai.property.service.service.LocationService.class));
 
     @Test
     void parcelLookupRequiresAndUsesCounty() {

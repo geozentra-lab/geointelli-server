@@ -8,6 +8,7 @@ import com.geointelli.ai.property.service.enums.MapLayer;
 import com.geointelli.ai.property.service.exception.MapLayerNotFoundException;
 import com.geointelli.ai.property.service.mapper.GeometryMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.MapLayerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ public class MapLayerServiceImpl implements MapLayerService {
     private static final int FEATURE_LIMIT = 500;
 
     private final GeometryMapper geometryMapper;
+    private final LocationService locationService;
 
     @Override
     public List<MapLayerDTO> getAvailableLayers() {
@@ -37,14 +39,16 @@ public class MapLayerServiceImpl implements MapLayerService {
     }
 
     @Override
-    public MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox) {
+    public MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox, String state) {
 
         MapLayer layer = MapLayer.fromId(layerId)
                 .orElseThrow(() -> new MapLayerNotFoundException("Map layer not supported: " + layerId));
 
         double[] coordinates = parseBbox(bbox);
+        // unknown state -> 400 before the spatial query runs
+        Long stateId = state == null || state.isBlank() ? null : locationService.requireState(state).getId();
 
-        List<Parcel> parcels = parcelRepository.findFeaturesWithinBoundingBox(coordinates[0], coordinates[1], coordinates[2], coordinates[3], FEATURE_LIMIT + 1);
+        List<Parcel> parcels = parcelRepository.findFeaturesWithinBoundingBox(coordinates[0], coordinates[1], coordinates[2], coordinates[3], FEATURE_LIMIT + 1, stateId);
         boolean truncated = parcels.size() > FEATURE_LIMIT;
         if (truncated) parcels = parcels.subList(0, FEATURE_LIMIT);
 

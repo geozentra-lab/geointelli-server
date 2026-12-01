@@ -137,12 +137,12 @@ public class MapLayerServiceImplTest {
         void whenParcelsInBbox_thenReturnFeatures() {
             //Arrange
             GeometryDTO geometry = new GeometryDTO("MultiPolygon", List.of());
-            when(parcelRepository.findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501))
+            when(parcelRepository.findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, null))
                     .thenReturn(List.of(parcel(1L), parcel(2L)));
             when(geometryMapper.toDTO(any())).thenReturn(geometry);
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(MapLayer.PARCELS.getId(), result.layerId());
@@ -158,11 +158,11 @@ public class MapLayerServiceImplTest {
         void whenMoreParcelsThanLimit_thenTruncateTo500() {
             //Arrange
             List<Parcel> parcels = LongStream.rangeClosed(1, 501).mapToObj(this::parcel).toList();
-            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt()))
+            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt(), isNull()))
                     .thenReturn(parcels);
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(500, result.count());
@@ -173,11 +173,11 @@ public class MapLayerServiceImplTest {
         @Test
         void whenNoParcelsInBbox_thenReturnEmptyFeatures() {
             //Arrange
-            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt()))
+            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt(), isNull()))
                     .thenReturn(List.of());
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(0, result.count());
@@ -188,10 +188,10 @@ public class MapLayerServiceImplTest {
         @Test
         void whenBboxHasSpaces_thenAccept() {
             //Act
-            mapLayerService.getLayerFeatures("parcels", "-80.3, 25.7, -80.1, 25.9");
+            mapLayerService.getLayerFeatures("parcels", "-80.3, 25.7, -80.1, 25.9", null);
 
             //Assert
-            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501);
+            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, null);
         }
 
         @ParameterizedTest
@@ -199,7 +199,7 @@ public class MapLayerServiceImplTest {
         void whenLayerNotSupported_thenThrowNotFound(String layerId) {
             //Act & Assert
             MapLayerNotFoundException ex = assertThrows(MapLayerNotFoundException.class,
-                    () -> mapLayerService.getLayerFeatures(layerId, BBOX));
+                    () -> mapLayerService.getLayerFeatures(layerId, BBOX, null));
             assertEquals("Map layer not supported: " + layerId, ex.getMessage());
             verifyNoInteractions(parcelRepository);
         }
@@ -223,7 +223,7 @@ public class MapLayerServiceImplTest {
         void whenBboxInvalid_thenThrowBadRequest(String bbox) {
             //Act & Assert
             assertThrows(IllegalArgumentException.class,
-                    () -> mapLayerService.getLayerFeatures("parcels", bbox));
+                    () -> mapLayerService.getLayerFeatures("parcels", bbox, null));
             verifyNoInteractions(parcelRepository);
         }
     }

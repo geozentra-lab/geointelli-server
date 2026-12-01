@@ -13,7 +13,9 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
+import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.impl.PropertySearchServiceImpl;
 
 /** Executes the real Criteria ID query across more than one user-facing result page. */
@@ -26,6 +28,7 @@ class AlertPropertyScanTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PropertySearchServiceImpl search;
     @MockBean PropertySearchValidationService validation;
+    @MockBean LocationService locationService;
     @BeforeEach void setup() {
         jdbc.execute("CREATE TABLE IF NOT EXISTS states(id BIGINT PRIMARY KEY, code VARCHAR, name VARCHAR)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS counties(id BIGINT PRIMARY KEY, name VARCHAR, state_id BIGINT)");
@@ -33,6 +36,8 @@ class AlertPropertyScanTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS addresses(id BIGINT PRIMARY KEY, property_id BIGINT, city VARCHAR)");
         jdbc.update("INSERT INTO states VALUES(1,'FL','Florida')");
         jdbc.update("INSERT INTO counties VALUES(31,'Miami-Dade',1)");
+        StateDTO florida = new StateDTO(); florida.setId(1L); florida.setCode("FL"); florida.setName("Florida");
+        org.mockito.Mockito.when(locationService.requireState("fl")).thenReturn(florida);
         for(long id=1;id<=205;id++) {
             jdbc.update("INSERT INTO properties VALUES(?,31,?)",id,id%2==0 ? 3 : 1);
             jdbc.update("INSERT INTO addresses VALUES(?,?,'Miami')",id,id);

@@ -32,12 +32,14 @@ public class MapLayerController {
      *
      * @param layerId catalog layer identifier, e.g. {@code parcels}
      * @param bbox    bounding box as {@code minLng,minLat,maxLng,maxLat}
-     * @return 200 with at most 500 features; 400 if the bbox is missing or invalid;
+     * @param state   optional state filter (SCRUM-208): two-letter code such as {@code FL}, any case
+     * @return 200 with at most 500 features; 400 if the bbox is missing or invalid or the state is unknown;
      *         404 if the layer is unknown or not supported
      */
     @GetMapping("/layers/{layerId}/features")
-    public ResponseEntity<MapLayerFeaturesDTO> getLayerFeatures(@PathVariable String layerId, @RequestParam String bbox) {
-        MapLayerFeaturesDTO layerFeatures = mapLayerService.getLayerFeatures(layerId, bbox);
+    public ResponseEntity<MapLayerFeaturesDTO> getLayerFeatures(@PathVariable String layerId, @RequestParam String bbox,
+                                                                @RequestParam(required = false) String state) {
+        MapLayerFeaturesDTO layerFeatures = mapLayerService.getLayerFeatures(layerId, bbox, state);
         return ResponseEntity.ok(layerFeatures);
     }
 }

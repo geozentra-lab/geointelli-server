@@ -35,7 +35,8 @@ class OpportunityBrowseServiceImplTest {
     private static final ObjectMapper JSON = JsonMapper.builder().addModule(new JavaTimeModule()).build();
 
     private final PropertyOpportunityScoreRepository repository = mock(PropertyOpportunityScoreRepository.class);
-    private final OpportunityBrowseServiceImpl service = new OpportunityBrowseServiceImpl(repository, JSON);
+    private final OpportunityBrowseServiceImpl service = new OpportunityBrowseServiceImpl(repository, JSON,
+            org.mockito.Mockito.mock(com.geointelli.ai.property.service.service.LocationService.class));
 
     private static OpportunityBrowseRequest request(String sort) {
         return new OpportunityBrowseRequest(0, 20, null, null, null, null, null, sort);
