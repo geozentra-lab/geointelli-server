@@ -1,8 +1,8 @@
--- SCRUM-207: County crime scores: one published figure per county and method version, read by the location endpoints and by
+-- SCRUM-207: County crime scores: one score per county and method version, read by the location endpoints and by
 -- the crime block of a property. The figure covers the whole county; it is never the risk of one address.
 --
 -- A county without a published figure has no row (the API answers NO_DATA), never 0 or a low score.
--- A later calculated version is stored under its own method_version; the endpoints stay the same.
+-- A later method is stored under its own method_version; the endpoints stay the same.
 --
 -- Apply by hand in ONE transaction (psql -1 -f ...), after V42 (counties.fips_code). Adds one table; changes no
 -- existing table or row. IF NOT EXISTS: safe to apply again.

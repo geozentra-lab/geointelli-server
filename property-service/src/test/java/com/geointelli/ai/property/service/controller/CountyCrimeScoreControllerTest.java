@@ -44,7 +44,7 @@ class CountyCrimeScoreControllerTest {
     private static final CountyCrimeScoreDTO MIAMI_DADE = new CountyCrimeScoreDTO(10L, "Miami-Dade", "FL", "COUNTY",
             "AVAILABLE", new BigDecimal("89.55"), null, new BigDecimal("2859.58"),
             "Index crimes per 100,000 residents", "FDLE", "https://example.org/crime", 2020,
-            LocalDate.of(2026, 11, 30), "published-v1", CountyCrimeScoreDTO.NOTE_COUNTY_LEVEL);
+            LocalDate.of(2026, 11, 30), "fdle-rate-percentile-v1", CountyCrimeScoreDTO.NOTE_COUNTY_LEVEL);
     private static final CountyCrimeScoreDTO NO_DATA = new CountyCrimeScoreDTO(11L, "Liberty", "FL", "COUNTY",
             "NO_DATA", null, null, null, null, null, null, null, null, null, CountyCrimeScoreDTO.NOTE_NO_DATA);
 
@@ -86,7 +86,7 @@ class CountyCrimeScoreControllerTest {
                 .andExpect(jsonPath("$[1].sourceUrl").value("https://example.org/crime"))
                 .andExpect(jsonPath("$[1].dataYear").value(2020))
                 .andExpect(jsonPath("$[1].collectedOn").value("2026-11-30"))
-                .andExpect(jsonPath("$[1].methodVersion").value("published-v1"))
+                .andExpect(jsonPath("$[1].methodVersion").value("fdle-rate-percentile-v1"))
                 .andExpect(jsonPath("$[1].note").value(CountyCrimeScoreDTO.NOTE_COUNTY_LEVEL));
     }
 

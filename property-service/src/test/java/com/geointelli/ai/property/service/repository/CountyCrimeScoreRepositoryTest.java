@@ -46,10 +46,10 @@ class CountyCrimeScoreRepositoryTest {
         jdbc.update("INSERT INTO counties (id, state_id, name) VALUES (10, 1, 'Miami-Dade'), (11, 1, 'Liberty'),"
             + " (12, 1, 'Unknown'), (20, 2, 'Fulton')");
         jdbc.update("INSERT INTO properties (id, county_id) VALUES (100, 10), (101, NULL)");
-        score(10, "published-v1", "89.55");
+        score(10, "fdle-rate-percentile-v1", "89.55");
         score(10, "calculated-v1", "70.00");
-        score(11, "published-v1", "4.48");
-        score(20, "published-v1", "50.00");
+        score(11, "fdle-rate-percentile-v1", "4.48");
+        score(20, "fdle-rate-percentile-v1", "50.00");
     }
 
     private void score(long countyId, String method, String score) {
@@ -61,7 +61,7 @@ class CountyCrimeScoreRepositoryTest {
     @Test
     @DisplayName("A county's score is read for one method version, with its source and date")
     void countyScore() {
-        CountyCrimeScore row = scores.findByCounty_IdAndMethodVersion(10L, "published-v1").orElseThrow();
+        CountyCrimeScore row = scores.findByCounty_IdAndMethodVersion(10L, "fdle-rate-percentile-v1").orElseThrow();
         assertThat(row.getScore()).isEqualByComparingTo("89.55");
         assertThat(row.getSourceValue()).isEqualByComparingTo("2859.58");
         assertThat(row.getRatingLabel()).isNull();
@@ -76,13 +76,13 @@ class CountyCrimeScoreRepositoryTest {
     @Test
     @DisplayName("A county without a figure has no row")
     void countyWithoutFigure() {
-        assertThat(scores.findByCounty_IdAndMethodVersion(12L, "published-v1")).isEmpty();
+        assertThat(scores.findByCounty_IdAndMethodVersion(12L, "fdle-rate-percentile-v1")).isEmpty();
     }
 
     @Test
     @DisplayName("A state's scores hold only its own counties, for one method version")
     void stateScores() {
-        assertThat(scores.findByCounty_State_IdAndMethodVersion(1L, "published-v1"))
+        assertThat(scores.findByCounty_State_IdAndMethodVersion(1L, "fdle-rate-percentile-v1"))
             .extracting(row -> row.getCounty().getId())
             .containsExactlyInAnyOrder(10L, 11L);
     }

@@ -82,7 +82,7 @@ class CountyCrimeScoreServiceImplTest {
         assertThat(service.getCountyScore(10L)).isEqualTo(new CountyCrimeScoreDTO(10L, "Miami-Dade", "FL", "COUNTY",
                 "AVAILABLE", new BigDecimal("89.55"), null, new BigDecimal("2859.58"),
                 "Index crimes per 100,000 residents", "FDLE", "https://example.org/crime", 2020,
-                LocalDate.of(2026, 11, 30), "published-v1", CountyCrimeScoreDTO.NOTE_COUNTY_LEVEL));
+                LocalDate.of(2026, 11, 30), "fdle-rate-percentile-v1", CountyCrimeScoreDTO.NOTE_COUNTY_LEVEL));
     }
 
     @Test

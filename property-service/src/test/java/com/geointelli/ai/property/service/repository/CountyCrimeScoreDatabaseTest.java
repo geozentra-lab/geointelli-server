@@ -78,7 +78,7 @@ class CountyCrimeScoreDatabaseTest {
     @DisplayName("Each of the 67 Florida counties has one row with score, source, URL and date")
     void everyFloridaCounty() {
         assertThat(rows()).hasSize(67).allSatisfy(row -> {
-            assertThat(row).containsEntry("method_version", "published-v1").containsEntry("data_year", 2020);
+            assertThat(row).containsEntry("method_version", "fdle-rate-percentile-v1").containsEntry("data_year", 2020);
             assertThat(row.get("score")).isNotNull();
             assertThat(row.get("source_value")).isNotNull();
             assertThat(row.get("source_name")).isNotNull();

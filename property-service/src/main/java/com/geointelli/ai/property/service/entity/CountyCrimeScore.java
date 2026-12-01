@@ -33,7 +33,7 @@ public class CountyCrimeScore extends AuditableEntity {
     @JoinColumn(name = "county_id", nullable = false)
     private County county;
 
-    /** How the score was obtained, for example {@code published-v1}. */
+    /** How the score was obtained, for example {@code fdle-rate-percentile-v1}. */
     @Column(name = "method_version", nullable = false, length = 32)
     private String methodVersion;
 

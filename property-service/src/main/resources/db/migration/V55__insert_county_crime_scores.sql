@@ -1,4 +1,4 @@
--- SCRUM-207: County crime scores: the first published figures, one row per Florida county (67).--
+-- SCRUM-207: County crime scores: the first scores, one row per Florida county (67), ranked from FDLE's rates.
 -- Source: Florida Department of Law Enforcement (FDLE), "Total Index Crime by County, 1989-2020", sheet 2020
 -- (updated 09/2022), collected on 2026-11-30. Crimes reported to the police, not arrests.
 -- source_value: FDLE's index rate per 100,000 residents (murder, rape, robbery, aggravated assault, burglary,
@@ -12,7 +12,7 @@
 -- Safe to apply again: an unchanged row is not rewritten. New or corrected figures go in a new migration.
 INSERT INTO county_crime_scores (county_id, method_version, score, source_value, source_scale, rating_label,
                                  source_name, source_url, data_year, collected_on)
-SELECT c.id, 'published-v1', v.score, v.rate, 'Index crimes per 100,000 residents', NULL,
+SELECT c.id, 'fdle-rate-percentile-v1', v.score, v.rate, 'Index crimes per 100,000 residents', NULL,
        'Florida Department of Law Enforcement, Total Index Crime by County',
        'https://www.fdle.state.fl.us/home/showpublisheddocument/288/639262234767000000', 2020, DATE '2026-11-30'
 FROM (VALUES
@@ -101,6 +101,6 @@ DO $$
 DECLARE
     loaded INTEGER;
 BEGIN
-    SELECT count(*) INTO loaded FROM county_crime_scores WHERE method_version = 'published-v1';
+    SELECT count(*) INTO loaded FROM county_crime_scores WHERE method_version = 'fdle-rate-percentile-v1';
     RAISE NOTICE 'County crime scores: % of 67 Florida counties', loaded;
 END $$;

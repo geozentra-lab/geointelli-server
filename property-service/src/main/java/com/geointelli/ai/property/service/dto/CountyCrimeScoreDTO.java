@@ -24,7 +24,9 @@ public record CountyCrimeScoreDTO(
         @Schema(description = "AVAILABLE, or NO_DATA when the county has no published figure (not evidence of low "
                 + "crime)", example = STATUS_AVAILABLE)
         String status,
-        @Schema(description = "0 to 100, higher means more reported crime; null when NO_DATA", example = "89.55")
+        @Schema(description = "0 to 100: share of the state's counties whose sourceValue is lower than or equal to "
+                + "this county's, x 100. Ranked from the source's values, not published by the source. Higher means "
+                + "more reported crime; null when NO_DATA", example = "89.55")
         BigDecimal score,
         @Schema(description = "Rating label given by the source; null when it gives none", example = "Low")
         String ratingLabel,
@@ -33,7 +35,7 @@ public record CountyCrimeScoreDTO(
         BigDecimal sourceValue,
         @Schema(description = "Scale of sourceValue", example = "Index crimes per 100,000 residents")
         String sourceScale,
-        @Schema(description = "Source name; null when NO_DATA",
+        @Schema(description = "Source of sourceValue; null when NO_DATA",
                 example = "Florida Department of Law Enforcement, Total Index Crime by County")
         String sourceName,
         @Schema(description = "Source URL; null when NO_DATA")
@@ -43,7 +45,7 @@ public record CountyCrimeScoreDTO(
         @Schema(description = "Day the figures were collected from the source; null when NO_DATA",
                 example = "2026-11-30")
         @JsonFormat(shape = JsonFormat.Shape.STRING) LocalDate collectedOn,
-        @Schema(description = "How the score was obtained; null when NO_DATA", example = "published-v1")
+        @Schema(description = "How the score was obtained; null when NO_DATA", example = "fdle-rate-percentile-v1")
         String methodVersion,
         @Schema(description = "How to read the score", example = NOTE_COUNTY_LEVEL)
         String note

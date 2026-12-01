@@ -21,7 +21,7 @@ Cite as: Florida Department of Law Enforcement. *Crime in Florida, 2020 Florida 
 | `score` | share of the 67 counties whose rate is lower than or equal to the county's, x 100 (1.49 to 100). Higher means more reported crime. Computed once when the migration was written; FDLE publishes no score |
 | `rating_label` | null: FDLE publishes none |
 | `data_year`, `collected_on` | 2020, 2026-11-30 |
-| `method_version` | `published-v1` |
+| `method_version` | `fdle-rate-percentile-v1` |
 
 Checks made on the sheet: 67 counties, no missing value, offenses add up to the total, rate = total / population x
 100,000. The sheet spells Osceola "Osecola". The state total row is left out.
@@ -83,7 +83,7 @@ has no county) and `note`.
     "sourceValue": 2859.58, "sourceScale": "Index crimes per 100,000 residents",
     "sourceName": "Florida Department of Law Enforcement, Total Index Crime by County",
     "sourceUrl": "https://www.fdle.state.fl.us/home/showpublisheddocument/288/639262234767000000",
-    "dataYear": 2020, "collectedOn": "2026-11-30", "methodVersion": "published-v1",
+    "dataYear": 2020, "collectedOn": "2026-11-30", "methodVersion": "fdle-rate-percentile-v1",
     "note": "County-wide figure; not the risk of a specific address."
   },
   "note": "County-wide figure; not the risk of a specific address."

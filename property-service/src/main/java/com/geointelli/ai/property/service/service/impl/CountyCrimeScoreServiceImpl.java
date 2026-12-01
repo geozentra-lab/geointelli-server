@@ -27,8 +27,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class CountyCrimeScoreServiceImpl implements CountyCrimeScoreService {
 
-    /** Method version served by the endpoints; a calculated version will replace it. */
-    static final String METHOD_VERSION = "published-v1";
+    /** Method version served by the endpoints: each county's percentile rank of FDLE's index crime rate (V55). */
+    static final String METHOD_VERSION = "fdle-rate-percentile-v1";
 
     private final CountyCrimeScoreRepository scores;
     private final CountyRepository counties;
