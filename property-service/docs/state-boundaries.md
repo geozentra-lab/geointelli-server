@@ -10,10 +10,10 @@ The application imports nothing: the boundaries are inserted by migrations, appl
 
 | Migration | Content |
 |---|---|
-| `V54__add_state_boundaries.sql` | `states.fips_code` (`CHAR(2)`, unique, two digits), `states.boundary` (`geometry(MultiPolygon, 4326)`, GiST index), `boundary_source`, `boundary_vintage` |
-| `V55__insert_state_boundaries.sql` (6.5 MB) | The 51 states with their FIPS code and boundary |
-| `V56__add_county_boundaries.sql` | `counties.boundary` (GiST index), `boundary_source`, `boundary_vintage`, index on `counties.state_id` (`counties.fips_code` exists since V42) |
-| `V57__insert_county_boundaries.sql` (23.7 MB) | The 3,144 counties of the 50 states and DC with their FIPS code and boundary |
+| `V56__add_state_boundaries.sql` | `states.fips_code` (`CHAR(2)`, unique, two digits), `states.boundary` (`geometry(MultiPolygon, 4326)`, GiST index), `boundary_source`, `boundary_vintage` |
+| `V57__insert_state_boundaries.sql` (6.5 MB) | The 51 states with their FIPS code and boundary |
+| `V58__add_county_boundaries.sql` | `counties.boundary` (GiST index), `boundary_source`, `boundary_vintage`, index on `counties.state_id` (`counties.fips_code` exists since V42) |
+| `V59__insert_county_boundaries.sql` (23.7 MB) | The 3,144 counties of the 50 states and DC with their FIPS code and boundary |
 
 **Source.** US Census Bureau 2024 cartographic boundary files at 1:500,000, public domain:
 `cb_2024_us_state_500k` and `cb_2024_us_county_500k` (https://www2.census.gov/geo/tiger/GENZ2024/shp/). The SQL
@@ -36,7 +36,7 @@ of 526). Puerto Rico and the other territories are not included.
   Fairfax, Franklin, Roanoke; Maryland: Baltimore; Missouri: St. Louis), both keep the full Census name
   (`Richmond city`, `Richmond County`), because county names are unique per state (V10).
 - **Id sequences** are moved past the highest id before inserting (the `states` sequence was behind Florida's id).
-- **V57 stops** with an error when a Census county is still missing after the insert, for example when V55 was not
+- **V59 stops** with an error when a Census county is still missing after the insert, for example when V57 was not
   applied before it.
 - **Never edit these files once applied** (Flyway checks each file's checksum): a newer boundary release goes in a
   new migration.
@@ -127,7 +127,7 @@ query runs. Without `state`, each endpoint behaves exactly as before.
 | `GET /api/opportunities` | New, optional, next to `stateId` | `stateId` keeps working. With both, they must name the same state, otherwise `400` `state and stateId name different states`. `filters.stateId` in the answer shows the state used |
 | Growth data | Not done | There is no growth endpoint by area: growth is only read per property (`/api/predictions/bypropertyid`, `/api/predictions/bulk`). The filter will be added when such an endpoint exists |
 
-`GET /api/locations/states` and `/api/locations/counties?stateId=` already existed. Once V55 and V57 are applied they
+`GET /api/locations/states` and `/api/locations/counties?stateId=` already existed. Once V57 and V59 are applied they
 list every state and every county, not only Florida's, so the location pickers of the user preferences show them
 all.
 
@@ -141,7 +141,7 @@ set `password` and `adminPassword` before running).
 
 | Case | Result |
 |---|---|
-| V54 to V57 applied on a copy with only Florida and three counties, plus a county `SantaRosa` without FIPS and both id sequences set back to 1 | 51 states, 3,144 counties (67 in Florida); Florida and the three counties keep their ids and names; `SantaRosa` gets `12113`, no duplicate; every boundary valid; a point in Miami falls in Miami-Dade |
+| V56 to V59 applied on a copy with only Florida and three counties, plus a county `SantaRosa` without FIPS and both id sequences set back to 1 | 51 states, 3,144 counties (67 in Florida); Florida and the three counties keep their ids and names; `SantaRosa` gets `12113`, no duplicate; every boundary valid; a point in Miami falls in Miami-Dade |
 | Each migration applied a second time | 0 states and 0 counties touched |
 | State boundaries | `200`, 51 features, about 355 KB, `hasData` only for FL, `Cache-Control: private, max-age=3600`, `ETag`; same ETag in `If-None-Match`: `304` without body; no token: `401` |
 | County boundaries `FL`, `fl`, `Florida` | `200`, 67 counties, about 385 KB, `hasData` on the counties with local properties; same ETag: `304`; `TX`: 254 counties |

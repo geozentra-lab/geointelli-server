@@ -1,6 +1,6 @@
 -- SCRUM-208: state boundaries. Adds the state FIPS code and the state outline to states, so a state can be drawn
 -- on a map and data can be limited to one state. The rows themselves (every state with its polygon) are inserted
--- by V55. PostgreSQL + PostGIS only. See docs/state-boundaries.md.
+-- by V57. PostgreSQL + PostGIS only. See docs/state-boundaries.md.
 --
 -- Safe to re-run: every statement checks first, so applying this file twice changes nothing.
 -- Never edit this file once it is applied (Flyway checks its checksum): changes go in a new migration.
@@ -24,7 +24,7 @@ BEGIN
     END IF;
 END $$;
 
--- One state per FIPS code; NULL is allowed until V55 fills it.
+-- One state per FIPS code; NULL is allowed until V57 fills it.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_states_fips_code ON states (fips_code);
 
 -- Spatial index: "which state contains this point / intersects this map view".

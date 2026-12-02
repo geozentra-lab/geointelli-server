@@ -1,4 +1,4 @@
--- SCRUM-208: every US state (50 states + DC) with its FIPS code and boundary. Columns added by V54.
+-- SCRUM-208: every US state (50 states + DC) with its FIPS code and boundary. Columns added by V56.
 -- Source: US Census Bureau, 2024 cartographic boundary file cb_2024_us_state_500k (1:500,000), public domain,
 -- https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_state_500k.zip, downloaded 2026-12-01.
 -- Generated once from that file (coordinates rounded to 6 decimals, about 0.1 m); do not edit by hand.

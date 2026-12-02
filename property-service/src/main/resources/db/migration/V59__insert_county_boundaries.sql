@@ -1,5 +1,5 @@
 -- SCRUM-208: every county of the 50 states and DC (3,144 rows, DC counted as one) with its FIPS code and
--- boundary. Columns added by V56; needs the state FIPS codes of V55.
+-- boundary. Columns added by V58; needs the state FIPS codes of V57.
 -- Source: US Census Bureau, 2024 cartographic boundary file cb_2024_us_county_500k (1:500,000), public domain,
 -- https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_county_500k.zip, downloaded 2026-12-01.
 -- Generated once from that file (coordinates rounded to 6 decimals, about 0.1 m); do not edit by hand.
@@ -3207,7 +3207,7 @@ BEGIN
     SELECT count(*) INTO missing FROM census_counties v
     WHERE NOT EXISTS (SELECT 1 FROM counties c WHERE c.fips_code = v.fips AND c.boundary IS NOT NULL);
     IF missing > 0 THEN
-        RAISE EXCEPTION '% Census counties have no county row with a boundary (are the state FIPS codes of V55 applied?)', missing;
+        RAISE EXCEPTION '% Census counties have no county row with a boundary (are the state FIPS codes of V57 applied?)', missing;
     END IF;
 END $$;
 

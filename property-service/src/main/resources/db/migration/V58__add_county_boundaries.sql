@@ -1,5 +1,5 @@
 -- SCRUM-208: county boundaries. Adds the county outline next to the FIPS code that V42 added, so a county can be
--- drawn on a map. The rows themselves (every county with its polygon) are inserted by V57. PostgreSQL + PostGIS
+-- drawn on a map. The rows themselves (every county with its polygon) are inserted by V59. PostgreSQL + PostGIS
 -- only. See docs/state-boundaries.md.
 --
 -- Safe to re-run: every statement checks first, so applying this file twice changes nothing.
