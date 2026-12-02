@@ -100,7 +100,7 @@ public class CsvImportController {
      * @param dataset properties, addresses, assessments, buildings, lands, sales, taxes, extra-features,
      *                parcels, property-value-predictions or property-images; or the reference datasets
      *                census-tracts, nri-tracts, flood-zones (one county file), storm-events, schools, school-grades
-     *                and school-zones
+     *                and school-zones; places, zcta and neighborhoods (SCRUM-209, one state)
      * @param county the county of the file; required for CSV datasets and flood-zones, omitted for the statewide
      *               reference datasets
      * @param downloadedOn reference datasets only: the date the source was downloaded (data vintage)
@@ -117,11 +117,15 @@ public class CsvImportController {
             + "same county or state. School reference data (SCRUM-202): schools, school-grades and school-zones load "
             + "one statewide file (sourceState, no county) and replace only what the file contains: its counties "
             + "(schools, school-zones) or its school years (school-grades). Large files should be named with "
-            + "stagedFile (the upload limit is 1 GB).")
+            + "stagedFile (the upload limit is 1 GB). Boundary map layers (SCRUM-209): places loads the Census places "
+            + "(cities, towns, villages, CDPs) and zcta the Census ZIP Code Tabulation Areas of one state (sourceState, "
+            + "no county); a row keeps its id, and only that state's rows are replaced. neighborhoods loads one "
+            + "official city neighborhood file (sourceState, no county) and replaces only the sources it contains.")
     @ApiResponse(responseCode = "202", description = "Job queued")
     @ApiResponse(responseCode = "400", description = "Unknown dataset, missing file, missing column, empty file, unknown "
             + "county/state, missing downloadedOn, or a file whose first row belongs to another county or state")
-    @ApiResponse(responseCode = "409", description = "Reference data: migration V42 (or V44 for the school datasets) "
+    @ApiResponse(responseCode = "409", description = "Reference data: migration V42 (V44 for the school datasets, "
+            + "V60 for places, V61 for zcta, V62 for neighborhoods) "
             + "not applied, or a statewide job for the dataset is already queued or running")
     public ResponseEntity<ImportJobDTO> importCsv(
             @Parameter(description = "Dataset path segment, for example extra-features or flood-zones") @PathVariable String dataset,

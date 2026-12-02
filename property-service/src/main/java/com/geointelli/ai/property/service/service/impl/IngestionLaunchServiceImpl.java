@@ -194,9 +194,10 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
         } catch (IllegalStateException unavailable) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, unavailable.getMessage());
         }
-        if (dataset.isSchoolData() && !referenceScopes.hasTable(ReferenceDataSql.targetTable(dataset))) {
+        String migration = ReferenceDataSql.requiredMigration(dataset);
+        if (migration != null && !referenceScopes.hasTable(ReferenceDataSql.targetTable(dataset))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "The table " + ReferenceDataSql.targetTable(dataset) + " is missing: apply migration V44 first");
+                "The table " + ReferenceDataSql.targetTable(dataset) + " is missing: apply migration " + migration + " first");
         }
         if (dataset == IngestionDataset.SCHOOL_GRADES && !FLORIDA_FIPS.equals(scope)) {
             throw new IllegalArgumentException("school-grades loads the FLDOE (Florida) file: use sourceState FL");
@@ -429,6 +430,8 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
             case NRI_TRACTS -> first.get("TRACTFIPS");
             case STORM_EVENTS -> String.format("%2s", first.get("STATE_FIPS").trim()).replace(' ', '0');
             case SCHOOLS, SCHOOL_ZONES -> first.get("fips5");
+            case PLACES -> first.get("geoid");
+            case ZCTA, NEIGHBORHOODS -> first.get("state_fips");
             default -> "";
         };
         boolean matches = dataset == IngestionDataset.FLOOD_ZONES ? scope.equals(key.trim()) : key.trim().startsWith(scope);

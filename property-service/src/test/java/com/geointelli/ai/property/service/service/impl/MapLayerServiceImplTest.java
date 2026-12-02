@@ -8,6 +8,8 @@ import com.geointelli.ai.property.service.enums.MapLayer;
 import com.geointelli.ai.property.service.exception.MapLayerNotFoundException;
 import com.geointelli.ai.property.service.mapper.GeometryMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
+import com.geointelli.ai.property.service.repository.BoundaryLayerReader;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,9 @@ public class MapLayerServiceImplTest {
     @Mock
     GeometryMapper geometryMapper;
 
+    @Mock
+    BoundaryLayerReader boundaryLayerReader;
+
     @InjectMocks
     MapLayerServiceImpl mapLayerService;
 
@@ -43,6 +48,11 @@ public class MapLayerServiceImplTest {
     @Nested
     @DisplayName("getAvailableLayers Tests")
     class GetAvailableLayersTests {
+
+        @BeforeEach
+        void noPlacesLoaded() {
+            lenient().when(boundaryLayerReader.summary(any())).thenReturn(new BoundaryLayerReader.LayerSummary(List.of(), 0, null));
+        }
 
         @Test
         void whenParcelDataExists_thenReturnParcelsLayerWithMetadata() {

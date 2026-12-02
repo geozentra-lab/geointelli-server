@@ -1,0 +1,1388 @@
+{
+  "info": {
+    "_postman_id": "72dcf16f-384b-5e82-9f1c-d24ffa2e4822",
+    "name": "SCRUM-209 Boundary map layers (cities, ZIPs, neighborhoods)",
+    "description": "Manual checks of the boundary map layers: success, filters, the 500 feature limit, areas without coverage, invalid input, and a re-import through the reference-data job without duplicates. Run in order. Set password and adminPassword. Needs places, ZCTAs and neighborhoods loaded for FL (and ZCTAs for AZ); placesFile is relative to INGESTION_STAGING_DIRECTORY. outsideBox is in a state without data (Atlanta). Contract: docs/boundary-map-layers.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for a normal user (Keycloak password grant)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{user}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Token for an admin",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{adminUser}}"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Catalogue lists cities, zips and neighborhoods with their coverage",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers"
+          ]
+        },
+        "description": "Saves the number of cities for the re-import check (request 28)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const layers = pm.response.json(); const byId = Object.fromEntries(layers.map(l => [l.id, l]));",
+              "pm.test('cities covers the loaded states', () => { pm.expect(byId.cities.coverage).to.include('FL'); pm.expect(byId.cities.featureCount).to.be.at.least(1); });",
+              "pm.test('zips covers the loaded states', () => pm.expect(byId.zips.coverage).to.include('FL'));",
+              "pm.test('neighborhoods covers cities, not states', () => { pm.expect(byId.neighborhoods.coverage).to.include('City of Miami, FL'); pm.expect(byId.neighborhoods.coverage).to.include('City of Orlando, FL'); });",
+              "pm.collectionVariables.set('citiesCount', byId.cities.featureCount);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Cities in a Miami box (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('every feature has an id, a MultiPolygon and its labels', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.id).to.be.a('number'); pm.expect(f.geometry.type).to.eql('MultiPolygon'); pm.expect(f.properties).to.have.property('geoid'); pm.expect(f.properties).to.have.property('name'); pm.expect(f.properties).to.have.property('fullName'); pm.expect(f.properties).to.have.property('type'); pm.expect(f.properties).to.have.property('incorporated'); pm.expect(f.properties).to.have.property('state'); pm.expect(f.properties).to.have.property('counties'); pm.expect(f.properties).to.have.property('source'); pm.expect(f.properties).to.have.property('vintage'); }); });",
+              "pm.test('Miami city is in the box, coverage FL', () => { pm.expect(r.features.map(f => f.properties.fullName)).to.include('Miami city'); pm.expect(r.coverage).to.eql(['FL']); pm.expect(r.message).to.eql(undefined); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Cities: incorporated=false returns only CDPs",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{miamiBox}}&incorporated=false",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "incorporated",
+              "value": "false"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('only CDPs, never presented as cities', () => r.features.forEach(f => { pm.expect(f.properties.type).to.eql('CDP'); pm.expect(f.properties.incorporated).to.eql(false); }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Cities: state by name and county filter",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{miamiBox}}&state=Florida&county={{miamiCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "state",
+              "value": "Florida"
+            },
+            {
+              "key": "county",
+              "value": "{{miamiCounty}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('every place lies in the county', () => r.features.forEach(f => pm.expect(f.properties.counties).to.include(pm.collectionVariables.get('miamiCounty'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Cities: a whole-state box hits the 500 limit",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{floridaBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{floridaBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('limit enforced: 500 features and truncated', () => { pm.expect(r.limit).to.eql(500); pm.expect(r.count).to.eql(500); pm.expect(r.truncated).to.eql(true); });",
+              "pm.test('a state-wide box stays light (outlines simplified)', () => pm.expect(JSON.stringify(r).length).to.be.below(1000000));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Cities: a box outside the loaded states (no coverage)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{outsideBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{outsideBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('empty, with no coverage and a message naming what the layer covers', () => { pm.expect(r.count).to.eql(0); pm.expect(r.coverage).to.eql([]); pm.expect(r.message).to.include('the layer covers'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 ZIPs in a Miami box (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/zips/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "zips",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('every feature has an id, a MultiPolygon and its labels', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.id).to.be.a('number'); pm.expect(f.geometry.type).to.eql('MultiPolygon'); pm.expect(f.properties).to.have.property('zcta'); pm.expect(f.properties).to.have.property('name'); pm.expect(f.properties).to.have.property('kind'); pm.expect(f.properties).to.have.property('state'); pm.expect(f.properties).to.have.property('counties'); pm.expect(f.properties).to.have.property('source'); pm.expect(f.properties).to.have.property('vintage'); }); });",
+              "pm.test('labelled as a Census ZCTA, not a USPS boundary', () => pm.expect(r.features[0].properties.kind).to.include('Census ZCTA'));",
+              "pm.test('ZIP 33139 (Miami Beach) is in the box', () => pm.expect(r.features.map(f => f.properties.zcta)).to.include('33139'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 ZIPs in a Phoenix box, state=AZ",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/zips/features?bbox={{phoenixBox}}&state=AZ",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "zips",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{phoenixBox}}"
+            },
+            {
+              "key": "state",
+              "value": "AZ"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('Arizona ZIPs', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => pm.expect(f.properties.state).to.eql('AZ')); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 ZIPs: a box outside the loaded states (no coverage)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/zips/features?bbox={{outsideBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "zips",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{outsideBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('empty, with no coverage and a message naming what the layer covers', () => { pm.expect(r.count).to.eql(0); pm.expect(r.coverage).to.eql([]); pm.expect(r.message).to.include('the layer covers'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Neighborhoods in a Miami box (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('every feature has an id, a MultiPolygon and its labels', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.id).to.be.a('number'); pm.expect(f.geometry.type).to.eql('MultiPolygon'); pm.expect(f.properties).to.have.property('sourceId'); pm.expect(f.properties).to.have.property('name'); pm.expect(f.properties).to.have.property('municipality'); pm.expect(f.properties).to.have.property('state'); pm.expect(f.properties).to.have.property('counties'); pm.expect(f.properties).to.have.property('sourceKey'); pm.expect(f.properties).to.have.property('source'); pm.expect(f.properties).to.have.property('sourceUrl'); pm.expect(f.properties).to.have.property('vintage'); }); });",
+              "pm.test('City of Miami neighborhoods, coverage given per city', () => { pm.expect(r.coverage).to.eql(['City of Miami, FL']); r.features.forEach(f => pm.expect(f.properties.municipality).to.eql('Miami')); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Neighborhoods: sample, downtown Miami",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{brickellPoint}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{brickellPoint}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('downtown Miami is Brickell Business District, as on the City map', () => pm.expect(r.features.map(f => f.properties.name)).to.include('Brickell Business District'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Neighborhoods: sample, downtown Orlando",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{orlandoDowntownPoint}}&county=12095",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{orlandoDowntownPoint}}"
+            },
+            {
+              "key": "county",
+              "value": "12095"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('downtown Orlando is Central Business District, as on the City map', () => pm.expect(r.features.map(f => f.properties.name)).to.include('Central Business District'));",
+              "pm.test('coverage City of Orlando', () => pm.expect(r.coverage).to.eql(['City of Orlando, FL']));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Neighborhoods: Hialeah, next to Miami (no coverage, said explicitly)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{hialeahBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{hialeahBox}}"
+            }
+          ]
+        },
+        "description": "Hialeah is a different city with no neighborhood source: the answer must not look like 'no neighborhood here'."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('empty, with no coverage and a message naming what the layer covers', () => { pm.expect(r.count).to.eql(0); pm.expect(r.coverage).to.eql([]); pm.expect(r.message).to.include('the layer covers'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 Neighborhoods: Miami box with state=AZ",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{miamiBox}}&state=AZ",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "state",
+              "value": "AZ"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('no coverage in another state', () => { pm.expect(r.count).to.eql(0); pm.expect(r.message).to.include('in AZ'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Invalid bbox (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox=1,2,3",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "1,2,3"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"bbox\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Unknown state (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/zips/features?bbox={{miamiBox}}&state=XX",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "zips",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "state",
+              "value": "XX"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"Unknown state: XX\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 County not five digits (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{miamiBox}}&county=12A86",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "county",
+              "value": "12A86"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"five-digit\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 County of another state (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/neighborhoods/features?bbox={{miamiBox}}&state=AZ&county={{miamiCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "neighborhoods",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "state",
+              "value": "AZ"
+            },
+            {
+              "key": "county",
+              "value": "{{miamiCounty}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"is not in the state AZ\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 incorporated on zips (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/zips/features?bbox={{miamiBox}}&incorporated=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "zips",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "incorporated",
+              "value": "true"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"cities layer only\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22 Boundary filters on parcels (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/parcels/features?bbox={{miamiBox}}&county={{miamiCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "parcels",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "county",
+              "value": "{{miamiCounty}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"boundary layers only\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "23 Unknown layer (404)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/parishes/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "parishes",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24 No token (401)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/cities/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "cities",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "25 Import: places file sent for the wrong state (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/places?stagedFile={{placesFile}}&sourceState=AZ&downloadedOn={{downloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "places"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{placesFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "AZ"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{downloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"not the state 04\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "26 Import: re-import the Florida places (202, job queued)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/places?stagedFile={{placesFile}}&sourceState=FL&downloadedOn={{downloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "places"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{placesFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{downloadedOn}}"
+            }
+          ]
+        },
+        "description": "Loads the same file again: rows are upserted on geoid, nothing is duplicated."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27 Import: job completes, every row stored",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        },
+        "description": "Polls every 2 s until the job ends."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28 Import: no duplicates after the re-import",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const c = pm.response.json().find(l => l.id === 'cities');",
+              "pm.test('same number of places as before', () => pm.expect(c.featureCount).to.eql(Number(pm.collectionVariables.get('citiesCount'))));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "miamiBox",
+      "value": "-80.32,25.70,-80.13,25.86"
+    },
+    {
+      "key": "miamiCounty",
+      "value": "12086"
+    },
+    {
+      "key": "floridaBox",
+      "value": "-87.7,24.3,-79.8,31.1"
+    },
+    {
+      "key": "phoenixBox",
+      "value": "-112.3,33.3,-111.9,33.6"
+    },
+    {
+      "key": "outsideBox",
+      "value": "-84.5,33.6,-84.2,33.9"
+    },
+    {
+      "key": "hialeahBox",
+      "value": "-80.33,25.84,-80.27,25.88"
+    },
+    {
+      "key": "brickellPoint",
+      "value": "-80.1920,25.7615,-80.1916,25.7619"
+    },
+    {
+      "key": "orlandoDowntownPoint",
+      "value": "-81.3794,28.5381,-81.3790,28.5385"
+    },
+    {
+      "key": "placesFile",
+      "value": "boundaries/places/florida.csv"
+    },
+    {
+      "key": "downloadedOn",
+      "value": "2026-12-02"
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "citiesCount",
+      "value": ""
+    },
+    {
+      "key": "jobId",
+      "value": ""
+    }
+  ]
+}

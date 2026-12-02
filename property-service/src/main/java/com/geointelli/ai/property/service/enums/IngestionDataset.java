@@ -112,6 +112,30 @@ public enum IngestionDataset {
     SCHOOL_ZONES(ImportJobType.REFERENCE_DATA_IMPORT, "school-zones", null, List.of(
         "fips5", "county", "level", "zone_school_name", "school_key", "school_match", "source_school_id", "source",
         "source_type", "zone_year", "method_fr", "note_fr", "geom_wkt")),
+    /**
+     * Census places of one state: cities, towns, villages and census designated places ({@code place_boundaries},
+     * SCRUM-209, map layer {@code cities}); rows are upserted on {@code geoid} so a place keeps its id, and the
+     * state's places that are no longer in the file are deleted. Other states are never touched.
+     */
+    PLACES(ImportJobType.REFERENCE_DATA_IMPORT, "places", null, List.of(
+        "geoid", "state_fips", "state_code", "name", "full_name", "place_type", "county_fips5s", "land_area_m2",
+        "water_area_m2", "source_url", "vintage", "geom_wkt")),
+    /**
+     * Census ZIP Code Tabulation Areas whose primary state is the state of the file ({@code zcta_boundaries},
+     * SCRUM-209, map layer {@code zips}); upserted on {@code zcta} like {@link #PLACES}, and the state's ZCTAs that
+     * are no longer in the file are deleted. Other states are never touched.
+     */
+    ZCTA(ImportJobType.REFERENCE_DATA_IMPORT, "zcta", null, List.of(
+        "zcta", "state_fips", "state_code", "county_fips5s", "land_area_m2", "water_area_m2", "source_url", "vintage",
+        "geom_wkt")),
+    /**
+     * Official city neighborhoods of one source file ({@code neighborhood_boundaries}, SCRUM-209, map layer
+     * {@code neighborhoods}): upserted on (source_key, source_feature_id), and only the neighborhoods of the file's
+     * sources that are no longer in it are deleted, so another source or city is never touched.
+     */
+    NEIGHBORHOODS(ImportJobType.REFERENCE_DATA_IMPORT, "neighborhoods", null, List.of(
+        "source_key", "source_feature_id", "name", "state_fips", "state_code", "county_fips5s", "municipality",
+        "municipality_geoid", "source_name", "source_url", "vintage", "geom_wkt")),
 
     /**
      * School assignment of a county ({@code property_school_assignments}, SCRUM-203), then school score v2 of the

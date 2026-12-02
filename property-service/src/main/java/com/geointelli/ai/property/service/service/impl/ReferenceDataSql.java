@@ -34,8 +34,23 @@ public final class ReferenceDataSql {
             case SCHOOLS -> "schools";
             case SCHOOL_GRADES -> "school_grades";
             case SCHOOL_ZONES -> "school_attendance_zones";
+            case PLACES -> "place_boundaries";
+            case ZCTA -> "zcta_boundaries";
+            case NEIGHBORHOODS -> "neighborhood_boundaries";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
+    }
+
+    /**
+     * The migration that creates a dataset's table when it is newer than V42 (whose tables every load needs), so a
+     * load is refused with 409 before a job is queued; null when V42 is enough.
+     */
+    public static String requiredMigration(IngestionDataset dataset) {
+        if (dataset.isSchoolData()) return "V44";
+        if (dataset == IngestionDataset.PLACES) return "V60";
+        if (dataset == IngestionDataset.ZCTA) return "V61";
+        if (dataset == IngestionDataset.NEIGHBORHOODS) return "V62";
+        return null;
     }
 
     public static String createStaging(IngestionDataset dataset, List<Column> columns) {
@@ -61,6 +76,9 @@ public final class ReferenceDataSql {
             case STORM_EVENTS -> "event_id";
             case SCHOOLS -> "school_key";
             case SCHOOL_GRADES -> "(state_school_id || ' ' || school_year)";
+            case PLACES -> "geoid";
+            case ZCTA -> "zcta";
+            case NEIGHBORHOODS -> "(source_key || ' ' || source_feature_id)";
             default -> null;
         };
         if (key == null) return null;
@@ -135,6 +153,22 @@ public final class ReferenceDataSql {
             case CENSUS_TRACTS -> "DELETE FROM census_tracts WHERE left(tract_fips, 2) = ?";
             case NRI_TRACTS -> "DELETE FROM nri_tract_risk WHERE left(tract_fips, 2) = ?";
             case STORM_EVENTS -> "DELETE FROM storm_events WHERE state_fips = ?";
+            // Places are upserted afterwards (a place keeps its id): only the state's places that left the file go.
+            case PLACES -> """
+                DELETE FROM place_boundaries t
+                WHERE t.state_fips = ?
+                  AND NOT EXISTS (SELECT 1 FROM stage_place_boundaries s WHERE s.geoid = t.geoid)""";
+            case ZCTA -> """
+                DELETE FROM zcta_boundaries t
+                WHERE t.state_fips = ?
+                  AND NOT EXISTS (SELECT 1 FROM stage_zcta_boundaries s WHERE s.zcta = t.zcta)""";
+            // Only the sources the file contains: another city's neighborhoods are never deleted.
+            case NEIGHBORHOODS -> """
+                DELETE FROM neighborhood_boundaries t
+                WHERE t.state_fips = ?
+                  AND t.source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)
+                  AND NOT EXISTS (SELECT 1 FROM stage_neighborhood_boundaries s
+                                  WHERE s.source_key = t.source_key AND s.source_feature_id = t.source_feature_id)""";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -229,6 +263,59 @@ public final class ReferenceDataSql {
                 FROM stage_school_attendance_zones s
                 LEFT JOIN schools sc ON sc.school_key = s.school_key
                 ORDER BY s.source_row""";
+            // Census files are in NAD83 (EPSG:4269); stored in WGS 84 like every other geometry. Upserted on geoid.
+            case PLACES -> """
+                INSERT INTO place_boundaries (geoid, state_fips, state_code, name, full_name, place_type, incorporated,
+                    county_fips5s, land_area_m2, water_area_m2, geom, source, source_url, vintage, source_file)
+                SELECT s.geoid, s.state_fips, s.state_code, s.name, s.full_name, s.place_type, s.place_type <> 'CDP',
+                    CAST(string_to_array(s.county_fips5s, ' ') AS varchar(5)[]), s.land_area_m2, s.water_area_m2,
+                    ST_Multi(ST_CollectionExtract(ST_MakeValid(
+                        ST_Transform(ST_GeomFromText(s.geom_wkt, 4269), 4326)), 3))::geometry(MultiPolygon, 4326),
+                    CAST(? AS varchar), s.source_url, s.vintage, CAST(? AS varchar)
+                FROM stage_place_boundaries s
+                ORDER BY s.source_row
+                ON CONFLICT (geoid) DO UPDATE SET state_fips = EXCLUDED.state_fips, state_code = EXCLUDED.state_code,
+                    name = EXCLUDED.name, full_name = EXCLUDED.full_name, place_type = EXCLUDED.place_type,
+                    incorporated = EXCLUDED.incorporated, county_fips5s = EXCLUDED.county_fips5s,
+                    land_area_m2 = EXCLUDED.land_area_m2, water_area_m2 = EXCLUDED.water_area_m2, geom = EXCLUDED.geom,
+                    source = EXCLUDED.source, source_url = EXCLUDED.source_url, vintage = EXCLUDED.vintage,
+                    source_file = EXCLUDED.source_file, loaded_at = CURRENT_TIMESTAMP""";
+            // Same conversion and upsert as places, on zcta.
+            case ZCTA -> """
+                INSERT INTO zcta_boundaries (zcta, state_fips, state_code, county_fips5s, land_area_m2, water_area_m2,
+                    geom, source, source_url, vintage, source_file)
+                SELECT s.zcta, s.state_fips, s.state_code, CAST(string_to_array(s.county_fips5s, ' ') AS varchar(5)[]),
+                    s.land_area_m2, s.water_area_m2,
+                    ST_Multi(ST_CollectionExtract(ST_MakeValid(
+                        ST_Transform(ST_GeomFromText(s.geom_wkt, 4269), 4326)), 3))::geometry(MultiPolygon, 4326),
+                    CAST(? AS varchar), s.source_url, s.vintage, CAST(? AS varchar)
+                FROM stage_zcta_boundaries s
+                ORDER BY s.source_row
+                ON CONFLICT (zcta) DO UPDATE SET state_fips = EXCLUDED.state_fips, state_code = EXCLUDED.state_code,
+                    county_fips5s = EXCLUDED.county_fips5s, land_area_m2 = EXCLUDED.land_area_m2,
+                    water_area_m2 = EXCLUDED.water_area_m2, geom = EXCLUDED.geom, source = EXCLUDED.source,
+                    source_url = EXCLUDED.source_url, vintage = EXCLUDED.vintage, source_file = EXCLUDED.source_file,
+                    loaded_at = CURRENT_TIMESTAMP""";
+            // Already in WGS 84 (requested from the source server); repaired like the other polygons. The source
+            // description is the file's source_name; the first parameter (the dataset description) is not used.
+            case NEIGHBORHOODS -> """
+                INSERT INTO neighborhood_boundaries (source_key, source_feature_id, name, state_fips, state_code,
+                    county_fips5s, municipality, municipality_geoid, land_area_m2, geom, source, source_url, vintage,
+                    source_file)
+                SELECT s.source_key, s.source_feature_id, s.name, s.state_fips, s.state_code,
+                    CAST(string_to_array(s.county_fips5s, ' ') AS varchar(5)[]), s.municipality, s.municipality_geoid,
+                    round(ST_Area(g.geom::geography))::bigint, g.geom, COALESCE(s.source_name, CAST(? AS varchar)),
+                    s.source_url, s.vintage, CAST(? AS varchar)
+                FROM stage_neighborhood_boundaries s
+                CROSS JOIN LATERAL (SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(
+                    ST_GeomFromText(s.geom_wkt, 4326)), 3))::geometry(MultiPolygon, 4326) AS geom) g
+                ORDER BY s.source_row
+                ON CONFLICT (source_key, source_feature_id) DO UPDATE SET name = EXCLUDED.name,
+                    state_fips = EXCLUDED.state_fips, state_code = EXCLUDED.state_code,
+                    county_fips5s = EXCLUDED.county_fips5s, municipality = EXCLUDED.municipality,
+                    municipality_geoid = EXCLUDED.municipality_geoid, land_area_m2 = EXCLUDED.land_area_m2,
+                    geom = EXCLUDED.geom, source = EXCLUDED.source, source_url = EXCLUDED.source_url,
+                    vintage = EXCLUDED.vintage, source_file = EXCLUDED.source_file, loaded_at = CURRENT_TIMESTAMP""";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -236,6 +323,12 @@ public final class ReferenceDataSql {
     /** Whether the insert takes the source file name as its parameter. */
     public static boolean insertTakesSourceFile(IngestionDataset dataset) {
         return dataset == IngestionDataset.FLOOD_ZONES || dataset.isSchoolData();
+    }
+
+    /** Whether the insert takes the dataset's source description, then the source file name, as its parameters. */
+    public static boolean insertTakesSourceAndFile(IngestionDataset dataset) {
+        return dataset == IngestionDataset.PLACES || dataset == IngestionDataset.ZCTA
+            || dataset == IngestionDataset.NEIGHBORHOODS;
     }
 
     /**
@@ -260,6 +353,14 @@ public final class ReferenceDataSql {
             case SCHOOL_ZONES -> "SELECT count(*) AS loaded, count(*) AS written, "
                 + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM school_attendance_zones "
                 + "WHERE fips5 IN (SELECT DISTINCT fips5 FROM stage_school_attendance_zones)";
+            case PLACES -> "SELECT count(*) AS loaded, count(*) AS written, "
+                + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM place_boundaries WHERE state_fips = ?";
+            case ZCTA -> "SELECT count(*) AS loaded, count(*) AS written, "
+                + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM zcta_boundaries WHERE state_fips = ?";
+            // Counted for the file's sources only, so the check compares the file with its own rows.
+            case NEIGHBORHOODS -> "SELECT count(*) AS loaded, count(*) AS written, "
+                + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM neighborhood_boundaries "
+                + "WHERE state_fips = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -276,6 +377,10 @@ public final class ReferenceDataSql {
             case CENSUS_TRACTS -> "SELECT count(*) FROM census_tracts WHERE left(tract_fips, 2) = ? AND NOT ST_IsValid(geom)";
             case SCHOOL_ZONES -> "SELECT count(*) FROM school_attendance_zones WHERE fips5 IN "
                 + "(SELECT DISTINCT fips5 FROM stage_school_attendance_zones) AND NOT ST_IsValid(geom)";
+            case PLACES -> "SELECT count(*) FROM place_boundaries WHERE state_fips = ? AND NOT ST_IsValid(geom)";
+            case ZCTA -> "SELECT count(*) FROM zcta_boundaries WHERE state_fips = ? AND NOT ST_IsValid(geom)";
+            case NEIGHBORHOODS -> "SELECT count(*) FROM neighborhood_boundaries WHERE state_fips = ? AND source_key IN "
+                + "(SELECT DISTINCT source_key FROM stage_neighborhood_boundaries) AND NOT ST_IsValid(geom)";
             default -> null;
         };
     }
@@ -300,6 +405,11 @@ public final class ReferenceDataSql {
                 + "www.fldoe.org/accountability/accountability-reporting/school-grades";
             case SCHOOL_ZONES -> "District attendance zone GIS (schools.zip), NCES SABS 2015-16 and Miami-Dade County GIS "
                 + "M-DCPS elementary, middle and high attendance boundaries";
+            case PLACES -> "US Census Bureau cartographic boundary files, Places (cities, towns, villages, CDPs), 1:500,000, "
+                + "www2.census.gov/geo/tiger/GENZ2024/shp";
+            case ZCTA -> "US Census Bureau cartographic boundary files, ZIP Code Tabulation Areas (ZCTA) 2020, 1:500,000, "
+                + "www2.census.gov/geo/tiger/GENZ2020/shp";
+            case NEIGHBORHOODS -> "Official city neighborhood boundaries (source per row: source_name, source_url)";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
