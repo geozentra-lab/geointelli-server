@@ -6,6 +6,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.LenderApplicationPipelineCardService;
 import com.geointelli.ai.property.service.service.LenderApprovedFundedService;
+import com.geointelli.ai.property.service.service.LenderCollateralExposureCardService;
 import com.geointelli.ai.property.service.service.LenderDashboardMortgageContextService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -46,6 +47,9 @@ public class LenderDashboardControllerTest {
 
     @MockBean
     LenderApplicationPipelineCardService applicationPipelineService;
+
+    @MockBean
+    LenderCollateralExposureCardService collateralExposureService;
 
     @MockBean
     CurrentUserService currentUserService;
