@@ -19,6 +19,8 @@ public interface EconomicIndicatorImportService {
      * @param loadedBy user who started the import, recorded in the load history
      * @return the counts of the import
      * @throws IllegalArgumentException for an unknown state or county, or invalid years
+     * @throws org.springframework.web.server.ResponseStatusException 409 when migration V51 is missing or a BLS import
+     *         is already running
      */
     EconomicIndicatorImportResultDTO importBlsLaus(String state, String fips, Integer fromYear, Integer toYear,
                                                    String loadedBy);
@@ -31,6 +33,8 @@ public interface EconomicIndicatorImportService {
      * @param loadedBy user who started the import, recorded in the load history
      * @return the counts of the import
      * @throws IllegalArgumentException for an unknown state, an invalid vintage or one not published yet
+     * @throws org.springframework.web.server.ResponseStatusException 409 when migration V51 is missing or a Census
+     *         import is already running
      */
     EconomicIndicatorImportResultDTO importCensusPopulation(String state, Integer vintage, String loadedBy);
 }

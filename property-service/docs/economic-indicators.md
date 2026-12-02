@@ -68,7 +68,8 @@ With it: 50 series per request and 500 requests a day.
 
 Both imports need the `admin` realm role. Each one is a provider adapter: it reads the provider (outside any
 transaction), then stores everything in one transaction and returns the counts. They are synchronous: a Florida
-import takes a few seconds.
+import takes a few seconds. One import per source runs at a time: a second BLS (or Census) import started
+while one is running answers `409` without calling the provider, so the BLS daily request limit is not spent twice.
 
 ```
 POST /api/admin/economic-indicators/import/bls-laus?state=FL&fips=12086&fromYear=2025&toYear=2026
@@ -180,7 +181,7 @@ shows what is actually stored.
 | 401 | no token, or an invalid one |
 | 403 | import with a token without the `admin` role |
 | 404 | unknown indicator code on the read endpoint |
-| 409 | migration V51 not applied |
+| 409 | migration V51 not applied, or an import from the same source is running (one BLS and one Census import at a time) |
 | 502 | the BLS API or the Census file is unavailable, the BLS daily limit is reached, or the answer is not in the expected format; nothing is stored |
 
 ## Tests
@@ -189,7 +190,7 @@ shows what is actually stored.
 |---|---|
 | `BlsLausProviderServiceImplTest` | reading a BLS answer: months, `M13` skipped, `-` missing, every value an `ESTIMATE` |
 | `CensusPopulationProviderServiceImplTest` | reading a Census file: counties of the state only, 2020 migration skipped, Latin-1 names, empty cells, wrong format |
-| `EconomicIndicatorImportServiceImplTest` | import rules and defaults, counts, one import time, a period given twice |
+| `EconomicIndicatorImportServiceImplTest` | import rules and defaults, counts, one import time, a period given twice, one import per source at a time (409, freed after a failure) |
 | `EconomicIndicatorServiceImplTest` | read rules: `OK`, `EMPTY`, 400, 404 |
 | `EconomicIndicatorSecurityTest` | admin role on the imports (401, 403), reading with any token (401 without), error statuses |
 | `EconomicIndicatorDatabaseTest` | V51 and the SQL on PostgreSQL: revision without duplicate, older vintage, filters, constraints. Opt-in, like `MarketEvidenceDatabaseTest`: it runs only with `ENVIRONMENTAL_TEST_DB_URL` set to a local database whose name ends with `_test` (with `DB_USER` and `DB_PASSWORD`), in a schema of its own that it drops |

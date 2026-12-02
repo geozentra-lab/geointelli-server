@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -22,6 +23,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -269,5 +275,88 @@ class EconomicIndicatorImportServiceImplTest {
 
         assertEquals(20, result.sourceMessages().size());
         assertEquals("message 0", result.sourceMessages().get(0));
+    }
+
+    private static EconomicProviderData bls() {
+        return new EconomicProviderData("https://api.bls.gov/", "2026-11-25", List.of(), 0, List.of());
+    }
+
+    /** Makes the next BLS fetch wait until {@code release} opens, after opening {@code fetching}. */
+    private void blsFetchWaits(CountDownLatch fetching, CountDownLatch release) {
+        when(blsLaus.fetch(any(), anyInt(), anyInt())).thenAnswer(call -> {
+            fetching.countDown();
+            assertTrue(release.await(10, TimeUnit.SECONDS), "the test never released the first import");
+            return bls();
+        }).thenReturn(bls());
+        when(repository.countRun(any(), any())).thenReturn(new RunCounts(0, 0, 0));
+    }
+
+    @Test
+    @DisplayName("When a BLS import is running, then a second one gets 409 without calling the BLS, and runs once the first ends")
+    void whenBlsImportRunning_thenSecondConflicts() throws Exception {
+        CountDownLatch fetching = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blsFetchWaits(fetching, release);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<EconomicIndicatorImportResultDTO> first =
+                    executor.submit(() -> service.importBlsLaus("FL", null, null, null, "admin"));
+            assertTrue(fetching.await(10, TimeUnit.SECONDS), "the first import never reached the BLS");
+
+            ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                    () -> service.importBlsLaus("FL", "12086", 2025, 2026, "other admin"));
+
+            assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+            assertEquals("An import from BLS_LAUS is already running; try again when it ends", error.getReason());
+            verify(blsLaus, times(1)).fetch(any(), anyInt(), anyInt());
+
+            release.countDown();
+            assertEquals("BLS_LAUS", first.get(10, TimeUnit.SECONDS).source());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+
+        service.importBlsLaus("FL", "12086", 2025, 2026, "other admin");
+        verify(blsLaus, times(2)).fetch(any(), anyInt(), anyInt());
+    }
+
+    @Test
+    @DisplayName("When a BLS import is running, then a Census import still runs")
+    void whenBlsImportRunning_thenCensusRuns() throws Exception {
+        CountDownLatch fetching = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        blsFetchWaits(fetching, release);
+        when(censusPopulation.fetch("12", 2025)).thenReturn(census(List.of()));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<EconomicIndicatorImportResultDTO> bls =
+                    executor.submit(() -> service.importBlsLaus("FL", null, null, null, "admin"));
+            assertTrue(fetching.await(10, TimeUnit.SECONDS), "the BLS import never reached the BLS");
+
+            assertEquals("CENSUS_PEP", service.importCensusPopulation("FL", 2025, "admin").source());
+
+            release.countDown();
+            assertEquals("BLS_LAUS", bls.get(10, TimeUnit.SECONDS).source());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("When an import fails, then the next import from the same source runs")
+    void whenImportFails_thenSourceFreed() {
+        when(blsLaus.fetch(any(), anyInt(), anyInt()))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "BLS API unavailable"))
+                .thenReturn(bls());
+        when(repository.countRun(any(), any())).thenReturn(new RunCounts(0, 0, 0));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> service.importBlsLaus("FL", "12086", 2025, 2026, "admin"));
+        assertEquals(HttpStatus.BAD_GATEWAY, error.getStatusCode());
+
+        assertEquals("BLS_LAUS", service.importBlsLaus("FL", "12086", 2025, 2026, "admin").source());
+        verify(blsLaus, times(2)).fetch(any(), anyInt(), anyInt());
     }
 }
