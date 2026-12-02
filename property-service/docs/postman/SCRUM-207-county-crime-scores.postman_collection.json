@@ -1,0 +1,626 @@
+{
+  "info": {
+    "name": "SCRUM-207 County crime scores",
+    "description": "Manual checks of the county crime scores. See docs/county-crime-scores.md. Needs V54 and V55 and a running service. Set access_token (any signed-in user) and the ids in your local environment; never commit a token. stateId: Florida; countyId: a county with a score; propertyId: a property of such a county; idNoDataCounty: a county without a row (skip 04 if there is none). Reads only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "stateId",
+      "value": "1"
+    },
+    {
+      "key": "countyId",
+      "value": "1"
+    },
+    {
+      "key": "propertyId",
+      "value": "1"
+    },
+    {
+      "key": "idNoDataCounty",
+      "value": ""
+    },
+    {
+      "key": "idUnknown",
+      "value": "999999999"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Success",
+      "item": [
+        {
+          "name": "01 Counties of a state (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('not empty', () => pm.expect(r.length).to.be.above(0));",
+                  "pm.test('each county: AVAILABLE with a score, or NO_DATA without', () => r.forEach(c => c.status === 'AVAILABLE' ? pm.expect(c.score, c.countyName).to.be.within(0, 100) : pm.expect([c.status, c.score], c.countyName).to.eql(['NO_DATA', null])));",
+                  "pm.test('county level', () => r.forEach(c => pm.expect(c.geographyLevel).to.eql('COUNTY')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores?stateId={{stateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ],
+              "query": [
+                {
+                  "key": "stateId",
+                  "value": "{{stateId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "02 One county (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('county level, with a note', () => { pm.expect(r.geographyLevel).to.eql('COUNTY'); pm.expect(r.note).to.be.a('string'); });",
+                  "pm.test('score, source, URL and date', () => { pm.expect(r.status).to.eql('AVAILABLE'); pm.expect(r.score).to.be.within(0, 100); pm.expect(r.sourceName).to.be.a('string'); pm.expect(r.sourceUrl).to.match(/^https?:/); pm.expect(r.dataYear).to.be.a('number'); pm.expect(r.collectedOn).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/{{countyId}}/crime-score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "{{countyId}}",
+                "crime-score"
+              ]
+            }
+          }
+        },
+        {
+          "name": "03 Crime of a property (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('county level, with a note', () => { pm.expect(r.geographyLevel).to.eql('COUNTY'); pm.expect(r.note).to.be.a('string'); });",
+                  "pm.test('score, source, URL and date', () => { pm.expect(r.county.status).to.eql('AVAILABLE'); pm.expect(r.county.score).to.be.within(0, 100); pm.expect(r.county.sourceName).to.be.a('string'); pm.expect(r.county.sourceUrl).to.match(/^https?:/); pm.expect(r.county.dataYear).to.be.a('number'); pm.expect(r.county.collectedOn).to.match(/^\\d{4}-\\d{2}-\\d{2}$/); });",
+                  "pm.test('same status as its county', () => pm.expect(r.status).to.eql(r.county.status));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/properties/id/{{propertyId}}/location-intelligence/crime",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "id",
+                "{{propertyId}}",
+                "location-intelligence",
+                "crime"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Missing data",
+      "item": [
+        {
+          "name": "04 County without a row (200 NO_DATA)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('NO_DATA, never 0', () => { pm.expect(r.status).to.eql('NO_DATA'); pm.expect(r.score).to.eql(null); });",
+                  "pm.test('county level, with a note', () => { pm.expect(r.geographyLevel).to.eql('COUNTY'); pm.expect(r.note).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/{{idNoDataCounty}}/crime-score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "{{idNoDataCounty}}",
+                "crime-score"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Invalid and unknown",
+      "item": [
+        {
+          "name": "05 stateId missing (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ]
+            }
+          }
+        },
+        {
+          "name": "06 stateId not a number (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores?stateId=abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ],
+              "query": [
+                {
+                  "key": "stateId",
+                  "value": "abc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "07 stateId 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores?stateId=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ],
+              "query": [
+                {
+                  "key": "stateId",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "08 Unknown state (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores?stateId={{idUnknown}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ],
+              "query": [
+                {
+                  "key": "stateId",
+                  "value": "{{idUnknown}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "09 countyId 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/0/crime-score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "0",
+                "crime-score"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10 Unknown county (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/{{idUnknown}}/crime-score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "{{idUnknown}}",
+                "crime-score"
+              ]
+            }
+          }
+        },
+        {
+          "name": "11 Property id 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/properties/id/0/location-intelligence/crime",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "id",
+                "0",
+                "location-intelligence",
+                "crime"
+              ]
+            }
+          }
+        },
+        {
+          "name": "12 Unknown property (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/properties/id/{{idUnknown}}/location-intelligence/crime",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "id",
+                "{{idUnknown}}",
+                "location-intelligence",
+                "crime"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Access",
+      "item": [
+        {
+          "name": "13 State without token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/crime-scores?stateId={{stateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "crime-scores"
+              ],
+              "query": [
+                {
+                  "key": "stateId",
+                  "value": "{{stateId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "14 County without token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/locations/counties/{{countyId}}/crime-score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "locations",
+                "counties",
+                "{{countyId}}",
+                "crime-score"
+              ]
+            }
+          }
+        },
+        {
+          "name": "15 Property without token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/properties/id/{{propertyId}}/location-intelligence/crime",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "id",
+                "{{propertyId}}",
+                "location-intelligence",
+                "crime"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

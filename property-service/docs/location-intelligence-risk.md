@@ -28,7 +28,7 @@ Rules of the ticket, and how the endpoint applies them:
   returned inside the section, not thrown.
 
 Scope decision (2026-11-24): the neighborhood, amenities and crime sections are postponed; SCRUM-127 delivers the
-risk section only.
+risk section only. The crime section was added later, at county level (SCRUM-207, `docs/county-crime-scores.md`).
 
 ## Location of the property
 

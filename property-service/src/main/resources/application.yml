@@ -15,6 +15,8 @@ spring:
       mandatory: true
 
   jpa:
+    hibernate:
+      ddl-auto: validate
     properties:
       hibernate:
         # Loads lazy associations for up to 100 parents per query instead of one query each.
@@ -91,9 +93,12 @@ contact-requests:
   confirm-timeout-seconds: ${CONTACT_REQUEST_CONFIRM_TIMEOUT_SECONDS:10}
   retry-base-seconds: ${CONTACT_REQUEST_RETRY_BASE_SECONDS:30}
 
-# Admin data-quality report: how long the rule counts (full-table scans) are reused; 0 counts on each request.
+# Admin data-quality report (SCRUM-206): the rule counts (full-table scans) are counted on a background thread and
+# reused for summary-cache-seconds after a count ends (0 starts a recount on each request); requests never wait for
+# them. Each rule's count is stopped after count-timeout-seconds and that rule is then shown without a count.
 data-quality:
   summary-cache-seconds: ${DATA_QUALITY_SUMMARY_CACHE_SECONDS:600}
+  count-timeout-seconds: ${DATA_QUALITY_COUNT_TIMEOUT_SECONDS:120}
 
 # Admin coverage and provider-health dashboard: quality and coverage are recalculated in the background once they
 # are older than this; a request never waits for the full-table counts (provider health is always read live).
@@ -146,3 +151,28 @@ opportunity-scores:
     initial-delay-millis: ${OPPORTUNITY_SCORES_REFRESH_INITIAL_DELAY_MILLIS:60000}
     poll-delay-millis: ${OPPORTUNITY_SCORES_REFRESH_DELAY_MILLIS:900000}
     batch-size: ${OPPORTUNITY_SCORES_BATCH_SIZE:1000}
+
+# SCRUM-204: Keycloak realm roles granted after approval. Uses a dedicated confidential client with a service account
+# (realm-management roles view-users, manage-users, view-realm), never a person's login. While disabled, approvals
+# answer 503 and nothing changes. server-url and realm default to the JWT issuer URI.
+keycloak:
+  role-admin:
+    enabled: ${KEYCLOAK_ROLE_ADMIN_ENABLED:false}
+    server-url: ${KEYCLOAK_ROLE_ADMIN_SERVER_URL:}
+    realm: ${KEYCLOAK_ROLE_ADMIN_REALM:}
+    client-id: ${KEYCLOAK_ROLE_ADMIN_CLIENT_ID:}
+    client-secret: ${KEYCLOAK_ROLE_ADMIN_CLIENT_SECRET:}
+    timeout-seconds: ${KEYCLOAK_ROLE_ADMIN_TIMEOUT_SECONDS:5}
+
+# SCRUM-204: realm roles granted at once on request, without an admin. Empty by default: every investor and lender
+# request waits for an admin approval; list investor and/or lender to grant them at once. Realtor is never
+# self-service: it needs an approved license.
+onboarding:
+  self-service-roles: ${ONBOARDING_SELF_SERVICE_ROLES:}
+
+role-grants:
+  realtor-license-expiry:
+    # Daily revocation of the realtor role once the verified license expired; POST
+    # /api/admin/role-grants/realtor-license-expiry runs it on demand.
+    enabled: ${ROLE_GRANTS_REALTOR_EXPIRY_ENABLED:false}
+    cron: ${ROLE_GRANTS_REALTOR_EXPIRY_CRON:0 15 3 * * *}
