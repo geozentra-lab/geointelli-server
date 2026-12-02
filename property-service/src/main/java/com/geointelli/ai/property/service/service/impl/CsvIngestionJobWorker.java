@@ -33,6 +33,7 @@ import com.geointelli.ai.property.service.service.CsvImportService;
 import com.geointelli.ai.property.service.service.IngestionJobContext;
 import com.geointelli.ai.property.service.service.IngestionJobService.Counters;
 import com.geointelli.ai.property.service.service.IngestionJobWorker;
+import com.geointelli.ai.property.service.service.MarketEvidenceImportService;
 import com.geointelli.ai.property.service.service.PropertyImageService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceException;
@@ -60,14 +61,17 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
         .setSkipHeaderRecord(true).setIgnoreEmptyLines(true).get();
 
     private final CsvImportService csvImportService;
+    private final MarketEvidenceImportService marketEvidenceImportService;
     private final PropertyImageService propertyImageService;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
     private final int batchSize;
 
-    public CsvIngestionJobWorker(CsvImportService csvImportService, PropertyImageService propertyImageService,
-            EntityManager entityManager, ObjectMapper objectMapper, IngestionProperties properties) {
+    public CsvIngestionJobWorker(CsvImportService csvImportService, MarketEvidenceImportService marketEvidenceImportService,
+            PropertyImageService propertyImageService, EntityManager entityManager, ObjectMapper objectMapper,
+            IngestionProperties properties) {
         this.csvImportService = csvImportService;
+        this.marketEvidenceImportService = marketEvidenceImportService;
         this.propertyImageService = propertyImageService;
         this.entityManager = entityManager;
         this.objectMapper = objectMapper;
@@ -108,7 +112,12 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
                             rows.run(file, CsvCheckpoint.PARENTS, csvImportService.parentLinkImporter(county, state), false);
                         }
                     }
+                    case BUILDINGS -> {
+                        rows.run(file, CsvCheckpoint.ROWS, csvImportService.relatedRowImporter(step, county, state), true);
+                        fillYearBuilt(rows);
+                    }
                     case PROPERTY_IMAGES -> importImages(rows, file, county, state);
+                    case MARKET_EVIDENCE -> rows.run(file, CsvCheckpoint.ROWS, marketEvidenceImportService.rowImporter(job.getId()), true);
                     default -> rows.run(file, CsvCheckpoint.ROWS, csvImportService.relatedRowImporter(step, county, state), true);
                 }
                 counters = rows.counters;
@@ -150,6 +159,22 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
             }, count);
         } catch (IllegalArgumentException | IllegalStateException invalid) {
             rows.fail(rowNumber(invalid.getMessage()), reasonFor(invalid), invalid.getMessage());
+        } catch (DataAccessException | PersistenceException databaseError) {
+            rows.fail(null, databaseReason(databaseError), databaseError.getMessage());
+        }
+    }
+
+    /**
+     * After every buildings row is committed: properties whose county year built reads "Multiple (See Building
+     * Info.)" get their first building's year. It counts no row and leaves the checkpoint where it is, so a resumed
+     * job runs it again, which changes nothing once the text is gone.
+     */
+    private void fillYearBuilt(Rows rows) throws InterruptedException {
+        try {
+            rows.commitRows(() -> {
+                csvImportService.fillYearBuiltFromBuildings();
+                return new Delta(0, 0);
+            }, 0);
         } catch (DataAccessException | PersistenceException databaseError) {
             rows.fail(null, databaseReason(databaseError), databaseError.getMessage());
         }

@@ -41,7 +41,8 @@ keeps one row with `geom` NULL, so no source row is lost.
 | `sfha` | `SFHA_TF` | `T` = inside the Special Flood Hazard Area (high risk); NULL if empty |
 | `static_bfe`, `depth`, `velocity` | `STATIC_BFE`, `DEPTH`, `VELOCITY` | `-9999`/`-99999` = none = NULL |
 | `len_unit`, `vel_unit`, `v_datum` | `LEN_UNIT`, `VEL_UNIT`, `V_DATUM` | units/datum of the numbers |
-| `dual_zone`, `study_typ`, `version_id`, `source_cit` | same | `SOURCE_CIT` = FEMA study id |
+| `dual_zone`, `version_id`, `source_cit` | same | `SOURCE_CIT` = FEMA study id |
+| `study_typ` | `STUDY_TYP` | `VARCHAR(50)` since V47: FEMA's values are up to 28 characters (`NP`, `SFHAs WITH MEDIUM FLOOD RISK`, `SFHA with BFE no floodway`, ...) |
 | `geom` | `geom_wkt` | `geometry(MultiPolygon, 4326)`, GIST `idx_flood_zones_geom` |
 
 Index `idx_flood_zones_fips5 (fips5, source_row)` serves the county replacement and the regrouping.
@@ -102,7 +103,7 @@ compared without case, spaces or punctuation and with `Saint`/`St.` alike, so `S
 `De Soto`, `Miami-Dade` and `Miami Dade` all match. The migration **fails** (and rolls back) when a Florida county
 row has no match, listing the names.
 
-## Applying V42
+## Applying V42 and V47
 
 Flyway is disabled locally; apply the migration by hand to each database, **in one transaction**:
 
@@ -114,6 +115,12 @@ psql "host=... dbname=geozentra sslmode=verify-full sslrootcert=..." -v ON_ERROR
 It needs PostGIS (already installed: `parcels.geom`). It only adds tables and one column; it changes no existing
 row except `counties.fips_code`. The application does not map the new tables to JPA entities (`ddl-auto: validate`
 is unaffected).
+
+Then apply `V47__widen_flood_zones_study_typ.sql` the same way. V42 made `flood_zones.study_typ` `VARCHAR(20)`, but
+FEMA's `STUDY_TYP` is up to 28 characters, so without V47 the flood zone load of 46 of the 67 counties fails with
+`value too long for type character varying(20)` (Miami-Dade loads because its files only use `NP`). V47 only widens
+the column: no row is rewritten. It waits for open transactions that read `flood_zones`, so give it a lock timeout
+(`PGOPTIONS='-c lock_timeout=10s'`) and run it again if it times out. Running it twice is harmless.
 
 ## Loading
 
@@ -186,4 +193,40 @@ _To be written and measured on RDS in step 6._
 
 ## Verification log
 
-_Pilot and full load results are recorded here._
+### Full Florida load on RDS (dev), 2026-11-24
+
+Run by SCRUM-127 through `POST /api/ingestion/import/{dataset}` from a laptop (`INGESTION_INPUT_STORAGE=local`,
+`INGESTION_STAGING_DIRECTORY` = the data root), one job at a time, after V42 had been applied by its author as
+`postgres`. Every job ended `COMPLETED` with `completed = total` and `failed = 0`; every row of
+`reference_dataset_loads` has `rows_read = rows_loaded`.
+
+| Dataset | File(s) | Downloaded | Rows read / loaded | Time | Checks on RDS |
+|---|---|---|---|---|---|
+| `census-tracts` | `census_tracts/florida_all.csv` | 2026-11-12 | 5,160 / 5,160 | 39 s | 5,160 distinct `tract_fips`, 67 counties, 0 NULL or invalid geometries, SRID 4326 |
+| `nri-tracts` | `nri/tracts/florida_all.csv` | 2026-11-11 | 5,114 / 5,114 | 25 s | version "December 2025"; "No Rating" stored as NULL (3 overall, 2,413 coastal flood, 1,007 wildfire); every NRI row joins a tract; the 46 tracts without an NRI row are water-only tracts (code 9900) |
+| `storm-events` | `noaa_storm_events/florida_all.csv` | 2026-11-11 | 41,437 / 41,437 | 14 s | 1950-2026; 28,905 with a point; `fips5` NULL for the 7,901 forecast-zone (`cz_type` Z) and 1 marine (`cz_type` M) events, which NOAA assigns to no county |
+| `flood-zones` | 67 county files, 7.9 GB | 2026-11-14 | 594,095 / 594,095 polygons | 7 s (Baker) to 521 s (Citrus) per county, about 2.5 h in total | 3,295,775 parts, max 256 vertices, 0 invalid, 11 parts with `geom` NULL (polygons with no area after repair), `sfha` never NULL, `static_bfe` NULL where FEMA gives none; parts per county match `rows_loaded` of the load record |
+
+Table sizes after the load: `flood_zones` 6,046 MB, `nri_tract_risk` 42 MB, `census_tracts` 22 MB, `storm_events` 17 MB.
+
+Point lookup checked on RDS: three Baker properties resolve through `ST_PointOnSurface(parcels.geom)` to
+"X / AREA OF MINIMAL FLOOD HAZARD, sfha=false, bfe=NULL". A point can fall in two parts of the same FEMA polygon
+(parts share `source_file`, `source_row`), so a lookup must group by those two columns.
+
+Invalid input and missing data (collection folders 2 and 3, plus 1.6) against the same app and RDS: 12 of 12 as
+specified, nothing stored. Note that 3.1 (staged file that does not exist) answers 400, as the collection expects.
+
+Two defects found and fixed during the load:
+
+- **V46** `fix_saint_county_fips_codes` (SCRUM-127 branch): V42 left `counties.fips_code` NULL for "SaintJohns"
+  and "SaintLucie" (names stored without a space; the V42 regex requires one). The V42 guard should have rolled the
+  migration back, so V42 was evidently not run with `-1 -v ON_ERROR_STOP=1`. V42 itself is left as it is (it is
+  already applied); V46 sets the two codes with the same rule and the space made optional (`\s+` -> `\s*`).
+- **V47** `widen_flood_zones_study_typ` (on master, #236, and integration-testing, #235):
+  `flood_zones.study_typ VARCHAR(20)` is too short for FEMA `STUDY_TYP` values up to 28 characters ("SFHAs WITH
+  MEDIUM FLOOD RISK"); 43 county files failed with "value too long for type character varying(20)". Widened to
+  VARCHAR(50) on RDS by the table owner; every other text column fits its V42 size (measured over all 67 files).
+
+Operational note: the app polls queued ingestion jobs only when `alerts.enabled=true` (scheduling is enabled in
+`AlertSchedulingConfig`); otherwise a job runs only if its own submission finds the worker idle, so county files
+must be submitted strictly one after the other.
