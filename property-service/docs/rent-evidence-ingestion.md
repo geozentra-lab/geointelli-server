@@ -10,7 +10,7 @@ Part of SCRUM-55 "Ingest market, rent and economic evidence". Built like market 
 
 ## What is stored
 
-Table `rent_evidence_observations` (migration V50). One row = one source × one rent type × one geography ×
+Table `rent_evidence_observations` (migration V60). One row = one source × one rent type × one geography ×
 one period × one rent period × one bedroom count.
 
 | Group | Columns | Notes |
@@ -112,14 +112,14 @@ listed with their reason in `excluded_tracts.csv` next to the staged file.
 
 | Endpoint | Who | What |
 |---|---|---|
-| `POST /api/admin/rent-evidence/import` | realm role `admin` | Starts an import job for one `rent_evidence.csv`. Multipart `file`, or `stagedFile` (path inside `INGESTION_STAGING_DIRECTORY`). Optional `county` + `sourceState` label the job when the file covers one county: both or neither. Returns `202` with the job and `Location: /api/ingestion/jobs/{id}`. No token `401`, not admin `403`, `409` while another rent evidence import is queued or running or when V50 is not applied. |
+| `POST /api/admin/rent-evidence/import` | realm role `admin` | Starts an import job for one `rent_evidence.csv`. Multipart `file`, or `stagedFile` (path inside `INGESTION_STAGING_DIRECTORY`). Optional `county` + `sourceState` label the job when the file covers one county: both or neither. Returns `202` with the job and `Location: /api/ingestion/jobs/{id}`. No token `401`, not admin `403`, `409` while another rent evidence import is queued or running or when V60 is not applied. |
 | `GET /api/ingestion/jobs/{id}` | realm role `admin` | Job status, counters, failed rows (shared with all ingestion jobs). |
 | `GET /api/rent-evidence` | authenticated (any valid token, `401` without one) | Rent observations of one geography, newest period first, with a coverage report. |
 
 The generic `POST /api/ingestion/import/rent-evidence` is refused with `400`, pointing to the admin endpoint.
 
 The import answers `409` instead of queuing a job when the table `rent_evidence_observations` is missing
-("apply migration V50 first") or when another rent evidence import is already queued or running
+("apply migration V60 first") or when another rent evidence import is already queued or running
 (`DATASET_JOB_ACTIVE`): two imports at once could both insert the same new observation. `county` without
 `sourceState`, or the reverse, is a `400` ("give both or neither").
 
@@ -176,9 +176,18 @@ Missing coverage is always explicit:
 Errors: `400` when the code does not fit the level, the level or another enum value is unknown, `to` is
 before `from`, or the paging is out of range.
 
+## Tests
+
+| Test | Checks |
+|---|---|
+| `RentEvidenceImportServiceImplTest` | row rules: required columns, enum values, code length per level, dates, figures, bedrooms, currency; county and state links by FIPS, state code or county name, a contradicting state refused; a repeated observation updated, not duplicated; one lookup per state and county per job |
+| `RentEvidenceQueryServiceImplTest` | validation before any read, coverage per rent type (`AVAILABLE`, `PARTIAL`, `NO_COVERAGE`), codes and sources upper-cased, the explicit ANNUAL to monthly conversion |
+| `RentEvidenceSecurityTest` | reading needs any valid token (`401` without), importing needs the `admin` role (`403` without), an admin import starts a `RENT_EVIDENCE` job |
+| `RentEvidenceDatabaseTest` | opt-in (`ENVIRONMENTAL_TEST_DB_URL`, a local `_test` database): V60 matches the entity column by column (a `CHAR` currency would stop the application at startup), the table's checks, and one row per observation with `bedrooms` NULL |
+
 ## Verification (local Docker, 2026-11-25)
 
-Run against a local PostgreSQL 16 copy with V50 applied and three Florida counties configured (Miami-Dade,
+Run against a local PostgreSQL 16 copy with V60 applied and three Florida counties configured (Miami-Dade,
 Broward, Palm Beach), on top of master with SCRUM-131 (market evidence) and SCRUM-94 (role permissions)
 merged. RDS was not reachable at the time. Postman collection:
 `docs/postman/SCRUM-132-rent-evidence.postman_collection.json`, sample files under
@@ -197,7 +206,7 @@ freshly emptied table; reads use a normal user's token.
 | Import with no token / non-admin user | `401` / `403` |
 | Read with no token | `401` |
 | Second import while the Census job is running | `409` `DATASET_JOB_ACTIVE` |
-| Import while the table is missing (renamed for the test) | `409` `The table rent_evidence_observations is missing: apply migration V50 first` |
+| Import while the table is missing (renamed for the test) | `409` `The table rent_evidence_observations is missing: apply migration V60 first` |
 | Generic import endpoint | `400` pointing to the admin endpoint |
 | Read a tract with Census and sample asking rows | `AVAILABLE`, both rows kept separate |
 | Read a tract with Census only | `PARTIAL`, `missingTypes = [ASKING]` |
@@ -206,4 +215,4 @@ freshly emptied table; reads use a normal user's token.
 | Read county 12086 with `asMonthly=true` | ANNUAL row returned as MONTHLY 2500, `convertedFrom = ANNUAL` |
 | Wrong code length, unknown level, inverted window, `size=500` | `400` each |
 
-Before V50 is applied on RDS, confirm that RDS runs PostgreSQL 15 or later (`NULLS NOT DISTINCT`).
+Before V60 is applied on RDS, confirm that RDS runs PostgreSQL 15 or later (`NULLS NOT DISTINCT`).

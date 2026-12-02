@@ -31,7 +31,8 @@ CREATE TABLE rent_evidence_observations (
     period_end DATE NOT NULL,
     -- ACTUAL: observed by the provider; ESTIMATE: a provider value marked as modelled, preliminary or a survey estimate
     observation_kind VARCHAR(16) NOT NULL DEFAULT 'ACTUAL' CHECK (observation_kind IN ('ACTUAL', 'ESTIMATE')),
-    currency CHAR(3) NOT NULL DEFAULT 'USD',
+    -- VARCHAR, not CHAR: the entity maps a String, and Hibernate's schema validation refuses bpchar for it
+    currency VARCHAR(3) NOT NULL DEFAULT 'USD',
     -- Unit of every amount on this row. Never mixed: a reader converts explicitly (ANNUAL / 12) and flags it.
     rent_period VARCHAR(8) NOT NULL CHECK (rent_period IN ('MONTHLY', 'ANNUAL')),
     -- Number of bedrooms the figures refer to; NULL = all sizes together

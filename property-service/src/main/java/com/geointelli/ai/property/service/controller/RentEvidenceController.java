@@ -67,7 +67,7 @@ public class RentEvidenceController {
     @ApiResponse(responseCode = "401", description = "No token")
     @ApiResponse(responseCode = "403", description = "Caller is not an admin")
     @ApiResponse(responseCode = "409", description = "Another rent evidence import is queued or running, or "
-            + "migration V50 is not applied")
+            + "migration V60 is not applied")
     public ResponseEntity<ImportJobDTO> importRentEvidence(
             @RequestParam(required = false) MultipartFile file,
             @RequestParam(required = false) String stagedFile,

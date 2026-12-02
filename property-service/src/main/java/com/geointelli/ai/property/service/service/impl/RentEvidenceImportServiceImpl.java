@@ -161,7 +161,8 @@ public class RentEvidenceImportServiceImpl implements RentEvidenceImportService 
         County county = null;
         if (level == RentGeographyLevel.COUNTY || level == RentGeographyLevel.TRACT) {
             String fips = row.getGeographyCode().substring(0, 5);
-            county = countyCache.computeIfAbsent("fips/" + fips, k -> counties.findByFipsCode(fips)).orElse(null);
+            county = countyCache.computeIfAbsent("fips/" + fips,
+                k -> counties.findIdByFipsCode(fips).flatMap(counties::findById)).orElse(null);
             if (county != null) {
                 State countyState = county.getState();
                 if (state != null && !state.getId().equals(countyState.getId())) {

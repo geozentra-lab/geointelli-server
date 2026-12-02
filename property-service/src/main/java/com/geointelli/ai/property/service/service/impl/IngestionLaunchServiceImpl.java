@@ -62,7 +62,7 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
     static final String DATASET_JOB_ACTIVE = "DATASET_JOB_ACTIVE";
     /** Table of migration V48 that market evidence imports write. */
     static final String MARKET_EVIDENCE_TABLE = "market_evidence_observations";
-    /** Table of migration V50 that rent evidence imports write. */
+    /** Table of migration V60 that rent evidence imports write. */
     static final String RENT_EVIDENCE_TABLE = "rent_evidence_observations";
     private static final CSVFormat HEADER_FORMAT = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get();
     private static final java.util.regex.Pattern REFERENCE_FILE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_.-]{1,120}\\.csv");
@@ -148,7 +148,7 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
         if (dataset == IngestionDataset.RENT_EVIDENCE) {
             if (!referenceScopes.hasTable(RENT_EVIDENCE_TABLE)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "The table " + RENT_EVIDENCE_TABLE + " is missing: apply migration V50 first");
+                    "The table " + RENT_EVIDENCE_TABLE + " is missing: apply migration V60 first");
             }
             // Same reason as market evidence: two imports could both insert the same new observation
             requireNoActiveJob(dataset);
