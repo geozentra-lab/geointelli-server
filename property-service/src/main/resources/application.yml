@@ -128,6 +128,12 @@ alerts:
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
 
+# Economic indicators (SCRUM-133, docs/economic-indicators.md). Needs the V51 tables.
+economic-indicators:
+  bls:
+    # Optional free key (https://data.bls.gov/registrationEngine/): 50 series and 500 requests a day instead of 25 and 25.
+    api-key: ${BLS_API_KEY:}
+
 valuation:
   refresh:
     # Enable only after V33, initial Python history seeding and worker deployment.
