@@ -86,7 +86,7 @@ public class MapLayerControllerTest {
         void whenValidRequest_thenReturn200WithFeatures() throws Exception {
             //Arrange
             MapFeatureDTO feature = new MapFeatureDTO(1L, "0101000000010", new GeometryDTO("MultiPolygon", List.of()));
-            when(mapLayerService.getLayerFeatures("parcels", BBOX, null))
+            when(mapLayerService.getLayerFeatures("parcels", BBOX, null, null, null))
                     .thenReturn(new MapLayerFeaturesDTO("parcels", 500, 1, false, List.of(feature)));
 
             //Act & Assert
@@ -104,7 +104,7 @@ public class MapLayerControllerTest {
         @Test
         void whenNoFeatures_thenReturn200WithEmptyList() throws Exception {
             //Arrange
-            when(mapLayerService.getLayerFeatures("parcels", BBOX, null))
+            when(mapLayerService.getLayerFeatures("parcels", BBOX, null, null, null))
                     .thenReturn(new MapLayerFeaturesDTO("parcels", 500, 0, false, List.of()));
 
             //Act & Assert
@@ -117,7 +117,7 @@ public class MapLayerControllerTest {
         @Test
         void whenLayerNotSupported_thenReturn404() throws Exception {
             //Arrange
-            when(mapLayerService.getLayerFeatures("risk", BBOX, null))
+            when(mapLayerService.getLayerFeatures("risk", BBOX, null, null, null))
                     .thenThrow(new MapLayerNotFoundException("Map layer not supported: risk"));
 
             //Act & Assert
@@ -129,7 +129,7 @@ public class MapLayerControllerTest {
         @Test
         void whenBboxInvalid_thenReturn400() throws Exception {
             //Arrange
-            when(mapLayerService.getLayerFeatures("parcels", "1,2,3", null))
+            when(mapLayerService.getLayerFeatures("parcels", "1,2,3", null, null, null))
                     .thenThrow(new IllegalArgumentException("bbox must have 4 values: minLng,minLat,maxLng,maxLat"));
 
             //Act & Assert

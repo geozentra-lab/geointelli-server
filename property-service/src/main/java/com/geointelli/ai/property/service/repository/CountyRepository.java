@@ -73,4 +73,11 @@ public interface CountyRepository extends JpaRepository<County, Long> {
     /** ID of the county with this five-digit FIPS code ({@code counties.fips_code}, migration V42). */
     @Query(value = "SELECT id FROM counties WHERE fips_code = :fips", nativeQuery = true)
     Optional<Long> findIdByFipsCode(@Param("fips") String fips);
+
+    /** The county of a property, with its state; empty when the property is missing or has no county. */
+    @Query("""
+        SELECT c FROM County c JOIN FETCH c.state
+        WHERE c.id = (SELECT p.county.id FROM Property p WHERE p.id = :propertyId)
+        """)
+    Optional<County> findByPropertyId(@Param("propertyId") Long propertyId);
 }
