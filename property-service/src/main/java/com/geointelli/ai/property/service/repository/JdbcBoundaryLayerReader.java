@@ -23,8 +23,8 @@ import com.geointelli.ai.property.service.enums.MapLayer;
 import lombok.RequiredArgsConstructor;
 
 /**
- * JdbcTemplate implementation of {@link BoundaryLayerReader} over {@code place_boundaries} (V60),
- * {@code zcta_boundaries} (V61) and {@code neighborhood_boundaries} (V62). The bounding box uses the GiST index ({@code &&}) and then {@code ST_Intersects};
+ * JdbcTemplate implementation of {@link BoundaryLayerReader} over {@code place_boundaries} (V61),
+ * {@code zcta_boundaries} (V62) and {@code neighborhood_boundaries} (V63). The bounding box uses the GiST index ({@code &&}) and then {@code ST_Intersects};
  * the county filter uses the GIN index on {@code county_fips5s}. Geometries are simplified in SQL when a tolerance
  * is given ({@code ST_SimplifyPreserveTopology}, which keeps every polygon valid) and written as GeoJSON with
  * 5 decimals ({@code ST_AsGeoJSON}), which becomes the feature geometry as is. Table and column names are constants
@@ -83,6 +83,9 @@ public class JdbcBoundaryLayerReader implements BoundaryLayerReader {
             FROM %s
             """;
 
+    /** Resolved on the search path, like the unqualified table names of the queries. */
+    private static final String TABLE_EXISTS = "SELECT to_regclass(?) IS NOT NULL";
+
     private static final String STATE_CODE =
             "SELECT code FROM states WHERE upper(code) = upper(?) OR lower(name) = lower(?) ORDER BY id LIMIT 1";
 
@@ -137,6 +140,11 @@ public class JdbcBoundaryLayerReader implements BoundaryLayerReader {
             return new LayerSummary(List.copyOf(states), rs.getLong("features"),
                     last == null ? null : last.toLocalDateTime());
         });
+    }
+
+    @Override
+    public boolean hasTable(MapLayer layer) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(TABLE_EXISTS, Boolean.class, table(layer)));
     }
 
     @Override

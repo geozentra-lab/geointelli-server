@@ -63,14 +63,14 @@ ZIP or municipal boundary is relabelled as a neighborhood. An area without data 
 
 | Migration | Table | Stable identifier | Replaced by an import |
 |---|---|---|---|
-| `V60__add_place_boundaries.sql` | `place_boundaries` | `geoid` (unique) | the places of the file's state |
-| `V61__add_zcta_boundaries.sql` | `zcta_boundaries` | `zcta` (unique) | the ZCTAs of the file's state |
-| `V62__add_neighborhood_boundaries.sql` | `neighborhood_boundaries` | (`source_key`, `source_feature_id`) (unique) | the neighborhoods of the file's sources only |
+| `V61__add_place_boundaries.sql` | `place_boundaries` | `geoid` (unique) | the places of the file's state |
+| `V62__add_zcta_boundaries.sql` | `zcta_boundaries` | `zcta` (unique) | the ZCTAs of the file's state |
+| `V63__add_neighborhood_boundaries.sql` | `neighborhood_boundaries` | (`source_key`, `source_feature_id`) (unique) | the neighborhoods of the file's sources only |
 
 Each table stores the name and jurisdiction (state, counties, and for neighborhoods the municipality and its Census
 place GEOID), a `geometry(MultiPolygon, 4326)` that cannot be empty, `source`, `source_url`, `vintage`,
 `source_file` and `loaded_at`, with a GiST index on the geometry, an index on the state and a GIN index on the
-counties. Apply each by hand in one transaction (`psql -1 -f ...`), V60, V61, V62 in order; they add tables only.
+counties. Apply each by hand in one transaction (`psql -1 -f ...`), V61, V62, V63 in order; they add tables only.
 Load history (dataset, source, download date, file, rows read and loaded, job) goes to `reference_dataset_loads`.
 
 ## Loading and refreshing
@@ -97,7 +97,7 @@ POST /api/ingestion/import/neighborhoods?stagedFile=boundaries/neighborhoods/mia
   the same scope that are no longer in the file are deleted. A places or ZCTA file touches only its state; a
   neighborhood file touches only its own sources, so re-importing Miami never changes Orlando.
 - **Checked before a job starts** (400): missing or future `downloadedOn`, a county given, a missing column, an empty
-  file, a first row of another state. 409 when the table's migration is missing ("apply migration V60 first").
+  file, a first row of another state. 409 when the table's migration is missing ("apply migration V61 first").
 - **Checked row by row** (the job fails with `INVALID_ROW file:row`, nothing is changed): identifiers and FIPS
   codes, the state of every row, place types, areas, the WKT shape.
 - **Checked after the load** (the whole file rolls back otherwise): rows stored = rows read; every stored polygon
@@ -118,8 +118,9 @@ its Census place GEOID), run it and import the new file. The catalogue and the c
 All map-layer endpoints need a token (`401` without).
 
 ### `GET /api/map/layers`
-A boundary layer is listed only when its table holds data, with its coverage: the loaded states (`cities`, `zips`)
-or cities (`neighborhoods`), its feature count and the time of the last load.
+A boundary layer is listed only when its table exists (its migration is applied) and holds data, with its coverage:
+the loaded states (`cities`, `zips`) or cities (`neighborhoods`), its feature count and the time of the last load.
+Before V61 to V63 are applied the boundary layers are simply missing; the list, and `parcels`, keep answering `200`.
 
 ```json
 [ { "id": "parcels", "...": "..." },
@@ -186,12 +187,13 @@ When it is empty, `message` says so and names what the layer covers:
 | `state`, `county` or `incorporated` on `parcels` | `400` |
 | Unknown layer | `404` |
 | A box with no coverage | `200`, empty `features`, `coverage: []`, `message` |
+| A boundary layer whose migration is not applied, or with nothing loaded | `200`, empty `features`, `coverage: []`, `message` `No cities data is loaded yet` |
 
 ## Verification (local Docker, 2026-12-02)
 
-Run against a local PostgreSQL 16 + PostGIS 3.4 copy of the schema on master f659f27 with V60 to V62 applied, and
-Keycloak on `localhost:8090` (`lic_user_a`, admin `lic_admin`). RDS was not used (it was down). As agreed for this
-ticket the checks are manual (Postman), not automated tests; existing tests were only adjusted to compile.
+Run against a local PostgreSQL 16 + PostGIS 3.4 copy of the schema on master f659f27 with V61 to V63 applied, and
+Keycloak on `localhost:8090` (`lic_user_a`, admin `lic_admin`). RDS was not used (it was down). Automated tests are
+listed in [Tests](#tests).
 Postman collection: `docs/postman/SCRUM-209-boundary-map-layers.postman_collection.json`, 28 requests, **28 / 28
 passed** (set `password` and `adminPassword` before running).
 
@@ -208,3 +210,10 @@ passed** (set `password` and `adminPassword` before running).
 | No coverage | Atlanta box (cities, zips), Hialeah, Kendall and Phoenix boxes (neighborhoods): `200`, empty, `coverage: []`, message |
 | Invalid input | bbox, state, county (format, unknown, other state), `incorporated` on zips, filters on parcels: `400`; unknown layer `404`; no token `401` |
 | Parcels | answer unchanged (`id`, `folio`, `geometry` only) |
+
+## Tests
+
+| Test | Checks |
+|---|---|
+| `MapLayerServiceImplTest` (reader mocked) | a layer whose table is missing is not listed and never queried; loaded layers follow `parcels` with coverage, count and load time, an empty one is left out; features: missing table gives the "not loaded" answer without a query, exact outlines in a small box, span / 2000 in a wide one, 500 and `truncated`, the no-coverage message with and without a state, every invalid filter refused before a read |
+| `BoundaryLayerDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only) | V61 to V63 and the three imports on PostgreSQL + PostGIS: without the tables the list still answers; places stored with their kind, WGS 84, valid MultiPolygons; features largest first, filtered by `incorporated`, county, state and limit; coverage and the Hialeah message; state and county lookup; a re-import keeps ids, removes what left the file and leaves another neighborhood source alone |

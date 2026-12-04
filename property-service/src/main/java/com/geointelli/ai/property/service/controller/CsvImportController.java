@@ -125,7 +125,7 @@ public class CsvImportController {
     @ApiResponse(responseCode = "400", description = "Unknown dataset, missing file, missing column, empty file, unknown "
             + "county/state, missing downloadedOn, or a file whose first row belongs to another county or state")
     @ApiResponse(responseCode = "409", description = "Reference data: migration V42 (V44 for the school datasets, "
-            + "V60 for places, V61 for zcta, V62 for neighborhoods) "
+            + "V61 for places, V62 for zcta, V63 for neighborhoods) "
             + "not applied, or a statewide job for the dataset is already queued or running")
     public ResponseEntity<ImportJobDTO> importCsv(
             @Parameter(description = "Dataset path segment, for example extra-features or flood-zones") @PathVariable String dataset,

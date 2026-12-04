@@ -43,6 +43,8 @@ public class MapLayerServiceImpl implements MapLayerService {
                 parcelRepository.findMaxUpdatedAt());
         List<MapLayerDTO> layers = new ArrayList<>(List.of(parcelsLayer));
         for (MapLayer boundary : MapLayer.BOUNDARY_LAYERS) {
+            // Before its migration a layer is simply not listed: the catalogue (and the parcels) must keep working
+            if (!boundaryLayerReader.hasTable(boundary)) continue;
             LayerSummary loaded = boundaryLayerReader.summary(boundary);
             if (loaded.featureCount() > 0) {
                 layers.add(new MapLayerDTO(boundary.getId(), boundary.getName(), boundary.getType(), boundary.getSource(),
@@ -124,6 +126,10 @@ public class MapLayerServiceImpl implements MapLayerService {
         }
 
         int limit = BOUNDARY_FEATURE_LIMIT;
+        if (!boundaryLayerReader.hasTable(layer)) {
+            // Migration not applied: the same answer as a layer with nothing loaded, without querying the table
+            return new MapLayerFeaturesDTO(layer.getId(), limit, 0, false, List.of(), List.of(), notLoaded(layer));
+        }
         double span = Math.max(box[2] - box[0], box[3] - box[1]);
         double tolerance = span <= EXACT_OUTLINE_MAX_SPAN_DEGREES ? 0 : span / SIMPLIFY_SPAN_DIVISOR;
         List<BoundaryRow> rows = boundaryLayerReader.findWithinBoundingBox(layer, box[0], box[1], box[2], box[3],
@@ -143,12 +149,16 @@ public class MapLayerServiceImpl implements MapLayerService {
         if (coverage.isEmpty()) {
             List<String> loaded = boundaryLayerReader.summary(layer).coverage();
             message = loaded.isEmpty()
-                    ? "No " + layer.getId() + " data is loaded yet"
+                    ? notLoaded(layer)
                     : "No " + layer.getId() + " data for this area"
                       + (stateCode == null ? "" : " in " + stateCode.toUpperCase(Locale.ROOT))
                       + "; the layer covers " + String.join("; ", loaded);
         }
         return new MapLayerFeaturesDTO(layer.getId(), limit, features.size(), truncated, features, coverage, message);
+    }
+
+    private static String notLoaded(MapLayer layer) {
+        return "No " + layer.getId() + " data is loaded yet";
     }
 
     private double[] parseBbox(String bbox) {

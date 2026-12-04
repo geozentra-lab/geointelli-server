@@ -10,8 +10,8 @@ import com.geointelli.ai.property.service.enums.MapLayer;
 
 /**
  * Read access to the boundary map layers of SCRUM-209, loaded by the reference-data import: {@code cities}
- * ({@code place_boundaries}, migration V60: Census places), {@code zips} ({@code zcta_boundaries}, migration V61:
- * Census ZIP Code Tabulation Areas) and {@code neighborhoods} ({@code neighborhood_boundaries}, migration V62:
+ * ({@code place_boundaries}, migration V61: Census places), {@code zips} ({@code zcta_boundaries}, migration V62:
+ * Census ZIP Code Tabulation Areas) and {@code neighborhoods} ({@code neighborhood_boundaries}, migration V63:
  * official city neighborhoods). Coverage is counted in areas: states for cities and zips (e.g. {@code FL}), cities
  * for neighborhoods (e.g. {@code City of Miami, FL}), because a neighborhood source covers one city only. The tables are not JPA entities, so the implementation uses native SQL.
  * Every method is a read.
@@ -68,6 +68,14 @@ public interface BoundaryLayerReader {
 
     /** What a boundary layer holds; an empty summary when nothing is loaded. */
     LayerSummary summary(MapLayer layer);
+
+    /**
+     * Whether the table of a boundary layer exists, i.e. its migration (V61, V62 or V63) is applied. The other
+     * methods of a layer query its table, so they are called only when this is true.
+     *
+     * @throws IllegalArgumentException if the layer is not a boundary layer
+     */
+    boolean hasTable(MapLayer layer);
 
     /**
      * The two-letter code of a state given by code or name, any case.

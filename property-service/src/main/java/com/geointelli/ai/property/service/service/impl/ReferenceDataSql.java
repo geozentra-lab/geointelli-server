@@ -47,9 +47,9 @@ public final class ReferenceDataSql {
      */
     public static String requiredMigration(IngestionDataset dataset) {
         if (dataset.isSchoolData()) return "V44";
-        if (dataset == IngestionDataset.PLACES) return "V60";
-        if (dataset == IngestionDataset.ZCTA) return "V61";
-        if (dataset == IngestionDataset.NEIGHBORHOODS) return "V62";
+        if (dataset == IngestionDataset.PLACES) return "V61";
+        if (dataset == IngestionDataset.ZCTA) return "V62";
+        if (dataset == IngestionDataset.NEIGHBORHOODS) return "V63";
         return null;
     }
 
