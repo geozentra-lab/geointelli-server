@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -23,6 +24,7 @@ import com.geointelli.ai.property.service.repository.*;
 import com.geointelli.ai.property.service.service.CountyService;
 import com.geointelli.ai.property.service.service.PropertyImageService;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 
 class CsvImportServiceImplTest {
     @TempDir Path directory;
@@ -62,12 +64,38 @@ class CsvImportServiceImplTest {
     }
 
     @Test
+    void importsLandAdjustmentsWithoutIntegerCoercion() throws Exception {
+        Path path = csv("property_id,adjusted_unit_price,calculated_value,depth,front_feet,land_use,landline_type,message,muni_zone,muni_zone_description,pa_zone_description,percent_condition,roll_year,total_adjustments,unit_type,units,use_code,zone\n"
+                + "12,10.5,100,10,20,Residential,Primary,,,,,90,2025,107.52,SF,20,RES,A\n");
+
+        service.importLands(path, "county", "state");
+
+        ArgumentCaptor<Land> captor = ArgumentCaptor.forClass(Land.class);
+        verify(entityManager).persist(captor.capture());
+        assertEquals("107.52", captor.getValue().getTotalAdjustments());
+        assertSame(property, captor.getValue().getProperty());
+    }
+
+    @Test
+    void importsFractionalExtraFeatureUnitsWithoutTruncation() throws Exception {
+        Path path = csv("property_id,actual_year_built,adjusted_unit_price,depreciated_value,description,message,percent_condition,roll_year,units,use_code\n"
+                + "12,2020,10.5,100,Fence,,90,2025,107.52,FENCE\n");
+
+        service.importExtraFeatures(path, "county", "state");
+
+        ArgumentCaptor<ExtraFeature> captor = ArgumentCaptor.forClass(ExtraFeature.class);
+        verify(entityManager).persist(captor.capture());
+        assertEquals(107.52, captor.getValue().getUnits(), 0.000001);
+        assertSame(property, captor.getValue().getProperty());
+    }
+
+    @Test
     void importsSalesUsingDatabaseCsvHeaders() throws Exception {
         Path path = csv("property_id,sale_id,sale_date,sale_price,sale_type,instrument_number,"
                 + "official_record_book,official_record_page,encoded_record_book_and_page,sale_instrument,"
                 + "document_stamps,qualified_flag,qualification_description,qualifiedsyear,qualified_source_code,"
                 + "reason_code,review_code,grantor_name1,grantor_name2,grantee_name1,grantee_name2,vacant_flag,message\n"
-                + "12,7,2025-01-02,125000.50, Residential , 000123 ,100,20,100/20,WD,100,Y,Qualified,2025,PA,"
+                + "12,0007-A,2025-01-02,125000.50, Residential , 000123 ,100,20,100/20,WD,100,Y,Qualified,2025,PA,"
                 + "R,V,Seller,,Buyer,,false,Imported\n");
 
         service.importSales(path, "county", "state");
@@ -75,6 +103,7 @@ class CsvImportServiceImplTest {
         ArgumentCaptor<Sale> captor = ArgumentCaptor.forClass(Sale.class);
         verify(entityManager).persist(captor.capture());
         Sale sale = captor.getValue();
+        assertEquals("0007-A", sale.getSaleId());
         assertSame(property, sale.getProperty());
         assertEquals("Residential", sale.getSaleType());
         assertEquals("000123", sale.getInstrumentNumber());
@@ -289,6 +318,21 @@ class CsvImportServiceImplTest {
     }
 
     @Test
+    void importsFractionalOwnershipWithoutTruncation() throws Exception {
+        assignOwnerIds();
+        Path owners = directory.resolve("owners.csv");
+        Files.writeString(owners, "id,name,description,role,percentage_own,short_description,tenancy_cd,married_flag,message\n"
+                + "1,Jane Doe,,OWNER,33.33,short,JT,Y,\n");
+        Path links = csv("property_id,owner_id\n12,1\n");
+
+        service.importOwners(owners, links, "county", "state");
+
+        ArgumentCaptor<Owner> captor = ArgumentCaptor.forClass(Owner.class);
+        verify(entityManager).persist(captor.capture());
+        assertEquals(new java.math.BigDecimal("33.33"), captor.getValue().getPercentageOwn());
+    }
+
+    @Test
     void rejectsOwnerMissingFromOwnersCsv() throws Exception {
         assignOwnerIds();
         Path owners = ownersCsv();
@@ -353,6 +397,28 @@ class CsvImportServiceImplTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.importOwners(path, directory.resolve("links.csv"), "county", "state"));
         verify(entityManager, never()).persist(any());
+    }
+
+    @Test
+    void importsBuildingsThenFillsYearBuiltFromThem() throws Exception {
+        Query fill = mock(Query.class);
+        when(entityManager.createNativeQuery(CsvImportServiceImpl.FILL_YEAR_BUILT_FROM_BUILDINGS)).thenReturn(fill);
+        when(fill.executeUpdate()).thenReturn(1);
+
+        service.importBuildings(csv("property_id,actual,actual_area,adjusted_base_price,building_no,depreciated_value,"
+                + "effective,effective_area,gross_area,heated_area,improvement_model_desc,message,percent_comp,"
+                + "percentage_good,replacement_cost_new,roll_year,seg_no,total_adjusted_points,traverse_points\n"
+                + "12,1970,1407,,1,,1970,,,,Single Family Residential,,,,,2025,1,,\n"), "county", "state");
+
+        ArgumentCaptor<Building> captor = ArgumentCaptor.forClass(Building.class);
+        InOrder order = inOrder(entityManager, fill);
+        order.verify(entityManager).persist(captor.capture());
+        order.verify(entityManager).flush();
+        order.verify(entityManager).createNativeQuery(CsvImportServiceImpl.FILL_YEAR_BUILT_FROM_BUILDINGS);
+        order.verify(fill).executeUpdate();
+        order.verify(entityManager).clear();
+        assertEquals(1970, captor.getValue().getActual());
+        assertSame(property, captor.getValue().getProperty());
     }
 
     @Test
