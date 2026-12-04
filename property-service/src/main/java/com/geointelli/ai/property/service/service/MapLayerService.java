@@ -27,15 +27,20 @@ public interface MapLayerService {
      * At most 500 features are returned; {@code truncated} is {@code true}
      * when more features exist in the area. An area without data returns
      * an empty feature list.
+     * <p>
+     * The five-argument method without the {@code county} and {@code incorporated} filters.
      *
      * @param layerId catalog layer identifier, e.g. {@code parcels}
      * @param bbox    bounding box as {@code minLng,minLat,maxLng,maxLat} (WGS84)
+     * @param state   optional state filter: two-letter code or name, any case; for {@code parcels} (SCRUM-208) null
+     *                or blank means every state, otherwise only features of properties in that state are returned
      * @return the bounded features of the layer
      * @throws com.geointelli.ai.property.service.exception.MapLayerNotFoundException
      *         if the layer is unknown or not supported
-     * @throws IllegalArgumentException if the bounding box is malformed, out of range or not ordered
+     * @throws IllegalArgumentException if the bounding box is malformed, out of range or not ordered, or the
+     *         state is unknown
      */
-    MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox);
+    MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox, String state);
 
     /**
      * Returns the features of a supported map layer that intersect a bounding box, with the filters of the boundary
@@ -50,11 +55,13 @@ public interface MapLayerService {
      * box (a whole county or state) gets outlines simplified in proportion to its span (span / 
      * {@value #SIMPLIFY_SPAN_DIVISOR} degrees), like the state boundaries. {@code coverage} lists the loaded states the box reaches; when it is empty the box is outside the
      * layer's data and {@code message} says so, so an empty list never reads as "no city here".
-     * {@code parcels}: the filters are not supported and must be omitted.
+     * {@code parcels}: {@code state} (SCRUM-208) keeps the parcels of properties in that state, and a null or blank
+     * state means every state; {@code county} and {@code incorporated} are not supported and must be omitted.
      *
      * @param layerId      catalog layer identifier, e.g. {@code cities}
      * @param bbox         bounding box as {@code minLng,minLat,maxLng,maxLat} (WGS84)
-     * @param state        optional state code or name, e.g. {@code FL} or {@code Florida}
+     * @param state        optional state code or name, e.g. {@code FL} or {@code Florida}; for {@code parcels}, the
+     *                     state of the parcels' properties
      * @param county       optional five-digit county FIPS code, e.g. {@code 12086}
      * @param incorporated cities only, optional: {@code true} for municipalities only, {@code false} for CDPs only
      * @return the bounded features of the layer

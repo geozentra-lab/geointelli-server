@@ -95,7 +95,8 @@ class PropertySearchValidationServiceImplTest {
     @Test
     void ordinarySearchValidatesBeforeTouchingTheDatabase() {
         EntityManager entityManager = mock(EntityManager.class);
-        PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation);
+        PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
+            mock(com.geointelli.ai.property.service.service.LocationService.class));
         PropertySearchRequest request = new PropertySearchRequest();
         request.setMinLotSize(BigDecimal.TEN);
         request.setMaxLotSize(BigDecimal.ONE);
