@@ -58,6 +58,10 @@ public class MarketInventoryDemandDTO {
     @Schema(description = "Observations of the provider marked ESTIMATE, left out", example = "0")
     private int estimatesExcluded;
 
+    @Schema(description = "Actual observations of the provider that do not cover exactly one calendar month (weekly, "
+            + "quarterly or yearly figures), left out: every indicator counts calendar months", example = "0")
+    private int nonMonthlyExcluded;
+
     @Schema(description = "How much is on the market: listings, supply, time on market and price reductions")
     private List<IndicatorDTO> inventory = new ArrayList<>();
 

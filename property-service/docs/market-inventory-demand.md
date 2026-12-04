@@ -26,8 +26,8 @@ user's property, file or organization, so every signed-in user may read every ma
 |---|---|---|
 | `level` | yes | `STATE`, `COUNTY` or `ZIP` (upper case) |
 | `code` | yes | Two-letter state (`fl` is accepted for `FL`), five-digit county FIPS (`12086`) or five-digit ZIP (`33139`) |
-| `from`, `to` | no | `yyyy-MM-dd`, both or neither. Only observations whose whole period lies inside the window are used. Without them, the period is the 12 calendar months ending with the newest month that has an actual observation for the market. |
-| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most months in the period. |
+| `from`, `to` | no | `yyyy-MM-dd`, both or neither. Only observations whose whole period lies inside the window are used. Without them, the period is the 12 calendar months ending with the newest calendar month that has an actual observation for the market (of `source`, when given). |
+| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most calendar months in the period. |
 
 Errors:
 
@@ -46,7 +46,7 @@ Errors:
 {
   "geographyLevel": "COUNTY", "geographyCode": "12099", "geographyName": "Palm Beach",
   "periodFrom": "2025-11-01", "periodTo": "2026-10-31", "defaultPeriod": true,
-  "source": "TEST_135_A", "otherSources": ["TEST_135_B"], "estimatesExcluded": 1,
+  "source": "TEST_135_A", "otherSources": ["TEST_135_B"], "estimatesExcluded": 1, "nonMonthlyExcluded": 0,
   "inventory": [
     {
       "code": "MONTHS_OF_SUPPLY", "name": "Months of supply",
@@ -69,6 +69,7 @@ Errors:
 |---|---|
 | `source`, `otherSources` | The one provider every market indicator is computed from, and the others that have observations for the market and period (not used, so the same homes are never counted twice). |
 | `estimatesExcluded` | Observations of that provider marked `ESTIMATE`, left out. Only `ACTUAL` market observations are used. |
+| `nonMonthlyExcluded` | `ACTUAL` observations of that provider that do not cover exactly one calendar month (weekly, quarterly or yearly figures), left out. Market evidence accepts any period, but every indicator counts months: a weekly figure read as a month would make months of supply about four times too high and the absorption rate four times too low. |
 | `unit` | `COUNT`, `PERCENT`, `MONTHS`, `DAYS` or `PERSONS` |
 | `period` | `NEWEST_MONTH`, `PERIOD_TOTAL`, `PERIOD_MONTHLY_AVERAGE`, `YEAR_OVER_YEAR` or `NEWEST_YEAR`; `periodStart`/`periodEnd` give the exact dates the value covers |
 | `previousValue`, `previousPeriodStart`, `previousPeriodEnd` | For a `YEAR_OVER_YEAR` indicator, the value it is compared with; null otherwise |
@@ -77,8 +78,9 @@ Errors:
 
 ## Indicators and periods
 
-"Newest month" is the newest month of the period with an actual observation of the chosen provider that reports
-the figure. Percentages and ratios are rounded to one decimal.
+"Newest month" is the newest calendar month of the period with an actual observation of the chosen provider that
+reports the figure. A month is an observation from the first to the last day of one calendar month; any other period
+is left out (`nonMonthlyExcluded`). Percentages and ratios are rounded to one decimal.
 
 ### Inventory
 
@@ -105,7 +107,9 @@ the figure. Percentages and ratios are rounded to one decimal.
 
 The three county indicators use the newest values that end on or before the end of the period (any value when the
 market has no period). They are published per county only: for a `STATE` or `ZIP` market they are `NO_DATA` with
-the reason `Published per county only: ask for level=COUNTY with the county's FIPS code`. Their sources publish
+the reason `Published per county only: ask for level=COUNTY with the county's FIPS code`. On a database without the
+economic indicator table (migration V51) they are `NO_DATA` with the reason `Economic indicators are not set up on
+this server yet (migration V51 not applied)`, and the market indicators still answer. Their sources publish
 estimates only (see `economic-indicators.md`), which the definitions say.
 
 ## Status rules
@@ -148,7 +152,7 @@ county indicators follow the economic indicator imports.
 | Controller | `controller/MarketInventoryDemandController` |
 | Service | `service/MarketInventoryDemandService` (definitions, rules and constants `MIN_MONTHS`, `MIN_SAMPLE`, `DEFAULT_PERIOD_MONTHS` in the Javadoc), `service/impl/MarketInventoryDemandServiceImpl` |
 | Response | `dto/MarketInventoryDemandDTO` |
-| Queries | `MarketEvidenceObservationRepository.findLatestPeriodEnd` and `findInPeriod` (shared with SCRUM-134), `EconomicIndicatorJdbcRepository.findObservations` |
+| Queries | `MarketEvidenceObservationRepository.findMarket` (newest calendar month for the default period), `findInPeriod` (shared with SCRUM-134), `EconomicIndicatorJdbcRepository.findObservations`, `ReferenceDataScopeService.hasTable` (V51 present) |
 | Security | `SecurityConfig`: `GET /api/market-statistics/**` authenticated |
 
 ## Manual verification
@@ -176,5 +180,21 @@ environment.
 
 Local Docker database with V48 and V51 and the test rows, application from this branch with the local Keycloak:
 19 of 19 requests, 60 of 60 checks passing. The values of request 02 were also recomputed by hand from the test rows.
-The existing market evidence, economic indicator and security tests still pass. No automated tests were added
-(ticket rule).
+The existing market evidence, economic indicator and security tests still pass.
+
+## Tests
+
+`MarketInventoryDemandServiceImplTest` (repositories mocked):
+
+| Case | Checks |
+|---|---|
+| invalid input | no level, only one of `from`/`to`, `to` before `from`: `400`, nothing read |
+| monthly data of one provider | every market indicator and its period, sample size and value, by hand from the rows |
+| weekly rows next to monthly ones | weekly rows left out and counted in `nonMonthlyExcluded`; the figures are those of the months |
+| weekly rows only | every market indicator `NO_DATA`, the reason says observations of other periods are not used |
+| default period | placed on the newest calendar month (a newer weekly row is ignored), on the given provider's newest month with `source` |
+| provider choice | the provider with the most months; the others in `otherSources`, its estimates counted |
+| fewer than 3 months or 10 listings | `INSUFFICIENT_DATA` with the reason, value null |
+| no listings, or no sales | the missing side `NO_DATA`, never 0 |
+| year-over-year sales | compared with the same calendar month a year earlier only, not a weekly row starting that day |
+| county context | `NO_DATA` per county only for a ZIP; values and year-over-year changes for a county; `NO_DATA` without V51, not queried |

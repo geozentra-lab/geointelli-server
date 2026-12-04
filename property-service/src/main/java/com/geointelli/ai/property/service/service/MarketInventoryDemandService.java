@@ -44,10 +44,13 @@ import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
  * <p>Rules applied by every implementation:
  * <ul>
  *   <li>Only market observations the provider marks as ACTUAL are used; ESTIMATE observations are counted and left
- *       out. All indicators of the market evidence come from one provider: the {@code source} argument when given,
- *       otherwise the one with the most months in the period; the others are listed in {@code otherSources}.</li>
+ *       out. Only observations covering exactly one calendar month are months: weekly, quarterly or yearly
+ *       observations are counted in {@code nonMonthlyExcluded} and left out, never read as a month. All indicators
+ *       of the market evidence come from one provider: the {@code source} argument when given, otherwise the one
+ *       with the most calendar months in the period; the others are listed in {@code otherSources}.</li>
  *   <li>Without {@code from} and {@code to}, the period is the {@value #DEFAULT_PERIOD_MONTHS} months ending with the
- *       newest month that has an actual observation for the geography.</li>
+ *       newest calendar month that has an actual observation for the geography (of the {@code source} provider,
+ *       when given).</li>
  *   <li>An indicator is NO_DATA when the figures it needs were not imported, never zero: missing listings are not
  *       read as an empty market nor as high demand. It is INSUFFICIENT_DATA when a period figure has fewer than
  *       {@value #MIN_MONTHS} months, or when a ratio or a change would divide by fewer than {@value #MIN_SAMPLE}
@@ -55,7 +58,8 @@ import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
  *   <li>Ratios use figures of the same provider and the same month (months of supply uses the period's average
  *       sales). Recorded sales and asking prices are never compared: a sale-to-list ratio is not given.</li>
  *   <li>Population, migration and employment are published per county: for a STATE or ZIP market they are NO_DATA
- *       with a reason. They are the newest values ending on or before the end of the period.</li>
+ *       with a reason, as they are when the economic indicator table (migration V51) is missing. They are the newest
+ *       values ending on or before the end of the period.</li>
  *   <li>Demand measures without a supporting source (pending sales, buyer activity, sale-to-list ratio, rental
  *       demand, financing activity) are never estimated; they are listed in {@code omittedMeasures} with the
  *       reason.</li>

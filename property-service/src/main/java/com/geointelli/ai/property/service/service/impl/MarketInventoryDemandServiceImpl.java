@@ -12,9 +12,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.geointelli.ai.property.service.dto.EconomicIndicatorObservationDTO;
@@ -28,11 +32,13 @@ import com.geointelli.ai.property.service.entity.MarketObservationKind;
 import com.geointelli.ai.property.service.repository.EconomicIndicatorJdbcRepository;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
 import com.geointelli.ai.property.service.service.MarketInventoryDemandService;
+import com.geointelli.ai.property.service.service.ReferenceDataScopeService;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Computes the inventory and demand sections of a market summary (SCRUM-135). The market observations of the
- * period are read once; one provider is kept and only its ACTUAL observations, one per month and evidence type.
+ * period are read once; one provider is kept and only its ACTUAL observations that cover exactly one calendar month,
+ * one per month and evidence type: a weekly, quarterly or yearly figure is never counted as a month.
  * Each indicator takes the provider's figures as they are and states the month or months it covers; a figure the
  * provider did not give leaves the indicator NO_DATA instead of counting it as zero. County population, migration
  * and employment come from the economic indicators of SCRUM-133.
@@ -47,6 +53,10 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
     private static final String PERIOD_TOTAL = "PERIOD_TOTAL";
     private static final String YEAR_OVER_YEAR = "YEAR_OVER_YEAR";
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    /** Rows read per page while looking for the newest calendar month; a market has a few rows per month. */
+    private static final int LATEST_MONTH_PAGE = 100;
+    /** Table of the economic indicators (migration V51), read for the county context. */
+    static final String ECONOMIC_INDICATOR_TABLE = "economic_indicator_observations";
 
     /** Demand measures no imported evidence supports; returned with every answer. */
     private static final List<OmittedMeasureDTO> OMITTED = List.of(
@@ -66,6 +76,7 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
 
     private final MarketEvidenceObservationRepository observations;
     private final EconomicIndicatorJdbcRepository economicIndicators;
+    private final ReferenceDataScopeService scopes;
 
     @Override
     @Transactional(readOnly = true)
@@ -87,11 +98,11 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
         result.setGeographyCode(normalisedCode);
         result.getOmittedMeasures().addAll(OMITTED);
 
-        // default period: the 12 calendar months ending with the newest month that has actual data
+        // default period: the 12 calendar months ending with the newest month that has actual monthly data (of the
+        // requested provider, when one is given)
         if (from == null) {
             result.setDefaultPeriod(true);
-            Optional<LocalDate> latest = observations.findLatestPeriodEnd(level, normalisedCode,
-                    MarketObservationKind.ACTUAL);
+            Optional<LocalDate> latest = latestMonthEnd(level, normalisedCode, normalisedSource);
             if (latest.isPresent()) {
                 to = latest.get();
                 from = to.withDayOfMonth(1).minusMonths(DEFAULT_PERIOD_MONTHS - 1L);
@@ -114,6 +125,30 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
 
     // ---------------------------------------------------------------- provider and months
 
+    /** Whether the observation covers exactly one calendar month, the unit every indicator counts in. */
+    static boolean isCalendarMonth(MarketEvidenceObservation o) {
+        return o.getPeriodStart().getDayOfMonth() == 1
+                && o.getPeriodEnd().equals(YearMonth.from(o.getPeriodStart()).atEndOfMonth());
+    }
+
+    /**
+     * End of the newest calendar month with an actual observation of the market (of the provider, when given). The
+     * rows come newest period first, so the first monthly actual one is the newest month.
+     */
+    private Optional<LocalDate> latestMonthEnd(MarketGeographyLevel level, String code, String source) {
+        Pageable page = PageRequest.of(0, LATEST_MONTH_PAGE);
+        while (true) {
+            Page<MarketEvidenceObservation> rows = observations.findMarket(level, code, null, source, null, null, page);
+            for (MarketEvidenceObservation o : rows.getContent()) {
+                if (o.getObservationKind() == MarketObservationKind.ACTUAL && isCalendarMonth(o)) {
+                    return Optional.of(o.getPeriodEnd());
+                }
+            }
+            if (!rows.hasNext()) return Optional.empty();
+            page = rows.nextPageable();
+        }
+    }
+
     /**
      * The chosen provider's actual observations, one per month: sales and listings separately, oldest first.
      *
@@ -123,12 +158,19 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
             TreeMap<LocalDate, MarketEvidenceObservation> listings, String noDataReason) {
     }
 
-    /** Chooses the provider (the given one, or the one with the most months) and fills the provenance fields. */
+    /**
+     * Chooses the provider (the given one, or the one with the most calendar months) and fills the provenance
+     * fields. Only calendar-month observations are months: a weekly or quarterly figure read as a month would make
+     * the sales and listings counts, and every ratio built on them, wrong.
+     */
     private static Months selectProvider(MarketInventoryDemandDTO result, List<MarketEvidenceObservation> rows,
             String source) {
         Map<String, TreeSet<LocalDate>> monthsBySource = new LinkedHashMap<>();
+        Set<String> actualSources = new TreeSet<>();
         for (MarketEvidenceObservation o : rows) {
-            if (o.getObservationKind() == MarketObservationKind.ACTUAL) {
+            if (o.getObservationKind() != MarketObservationKind.ACTUAL) continue;
+            actualSources.add(o.getSource());
+            if (isCalendarMonth(o)) {
                 monthsBySource.computeIfAbsent(o.getSource(), s -> new TreeSet<>()).add(o.getPeriodStart());
             }
         }
@@ -138,23 +180,35 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
                 .map(Map.Entry::getKey).orElse(null);
 
         result.setSource(chosen);
-        monthsBySource.keySet().stream().filter(s -> !s.equals(chosen)).sorted().forEach(result.getOtherSources()::add);
+        actualSources.stream().filter(s -> !s.equals(chosen)).forEach(result.getOtherSources()::add);
         result.setEstimatesExcluded((int) rows.stream()
                 .filter(o -> o.getObservationKind() == MarketObservationKind.ESTIMATE)
                 .filter(o -> chosen == null || chosen.equals(o.getSource())).count());
+        result.setNonMonthlyExcluded((int) rows.stream()
+                .filter(o -> o.getObservationKind() == MarketObservationKind.ACTUAL && !isCalendarMonth(o))
+                .filter(o -> chosen == null || chosen.equals(o.getSource())).count());
 
-        // one row per month and type; rows come oldest first and, within a start date, shortest period first
+        // one row per calendar month and type (the table holds one per source, type, market and period)
         TreeMap<LocalDate, MarketEvidenceObservation> sales = new TreeMap<>();
         TreeMap<LocalDate, MarketEvidenceObservation> listings = new TreeMap<>();
         for (MarketEvidenceObservation o : rows) {
-            if (o.getObservationKind() != MarketObservationKind.ACTUAL || !o.getSource().equals(chosen)) continue;
+            if (o.getObservationKind() != MarketObservationKind.ACTUAL || !o.getSource().equals(chosen)
+                    || !isCalendarMonth(o)) continue;
             (o.getEvidenceType() == MarketEvidenceType.SALE ? sales : listings).putIfAbsent(o.getPeriodStart(), o);
         }
         String reason = null;
         if (sales.isEmpty() && listings.isEmpty()) {
-            reason = rows.isEmpty() && result.getPeriodFrom() == null
-                    ? "No actual market evidence has been imported for this market (estimates are not used)"
-                    : "No actual market evidence for this market and period" + (source != null ? " from " + source : "");
+            String from = source != null ? " from " + source : "";
+            if (result.getPeriodFrom() == null) {
+                reason = "No actual calendar-month market evidence has been imported for this market" + from
+                        + " (estimates and weekly, quarterly or yearly figures are not used)";
+            } else if (result.getNonMonthlyExcluded() > 0) {
+                reason = "No actual calendar-month market evidence for this market and period" + from + "; "
+                        + result.getNonMonthlyExcluded() + " observations of other periods (weekly, quarterly or "
+                        + "yearly) are not used";
+            } else {
+                reason = "No actual market evidence for this market and period" + from;
+            }
         }
         return new Months(chosen, sales, listings, reason);
     }
@@ -253,7 +307,7 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
                 .findInPeriod(level, code, yearEarlier, YearMonth.from(yearEarlier).atEndOfMonth()).stream()
                 .filter(o -> o.getObservationKind() == MarketObservationKind.ACTUAL)
                 .filter(o -> o.getEvidenceType() == MarketEvidenceType.SALE && o.getSource().equals(m.source()))
-                .filter(o -> o.getPeriodStart().equals(yearEarlier) && o.getSaleCount() != null)
+                .filter(o -> isCalendarMonth(o) && o.getPeriodStart().equals(yearEarlier) && o.getSaleCount() != null)
                 .findFirst().orElse(null);
         i.setPreviousPeriodStart(yearEarlier);
         i.setPreviousPeriodEnd(previous != null ? previous.getPeriodEnd() : YearMonth.from(yearEarlier).atEndOfMonth());
@@ -317,6 +371,12 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
 
         if (level != MarketGeographyLevel.COUNTY) {
             String reason = "Published per county only: ask for level=COUNTY with the county's FIPS code";
+            List.of(population, migration, employment).forEach(i -> noData(i, reason));
+            return;
+        }
+        if (!scopes.hasTable(ECONOMIC_INDICATOR_TABLE)) {
+            // migration V51 not applied on this database: the market indicators still answer
+            String reason = "Economic indicators are not set up on this server yet (migration V51 not applied)";
             List.of(population, migration, employment).forEach(i -> noData(i, reason));
             return;
         }
