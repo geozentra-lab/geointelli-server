@@ -47,7 +47,8 @@ public class MarketEvidenceQueryServiceImpl implements MarketEvidenceQueryServic
             .map(MarketEvidenceObservationDTO::from));
     }
 
-    private static String normaliseCode(MarketGeographyLevel level, String code) {
+    /** Checks the code against the level and normalises it; also used by the price statistics (SCRUM-134). */
+    static String normaliseCode(MarketGeographyLevel level, String code) {
         if (code == null || code.isBlank()) throw new IllegalArgumentException("code is required");
         String value = code.trim();
         return switch (level) {

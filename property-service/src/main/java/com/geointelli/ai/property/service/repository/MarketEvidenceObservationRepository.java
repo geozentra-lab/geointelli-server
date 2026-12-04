@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.repository;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,8 +11,12 @@ import org.springframework.data.repository.query.Param;
 import com.geointelli.ai.property.service.entity.MarketEvidenceObservation;
 import com.geointelli.ai.property.service.entity.MarketEvidenceType;
 import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
+import com.geointelli.ai.property.service.entity.MarketObservationKind;
 
-/** Market evidence rows (SCRUM-131): the idempotent lookup used by imports and the paged read by market. */
+/**
+ * Market evidence rows (SCRUM-131): the idempotent lookup used by imports, the paged read by market and the
+ * period read of the price statistics (SCRUM-134).
+ */
 public interface MarketEvidenceObservationRepository extends JpaRepository<MarketEvidenceObservation, Long> {
 
     /**
@@ -47,4 +52,27 @@ public interface MarketEvidenceObservationRepository extends JpaRepository<Marke
                                                @Param("from") LocalDate from,
                                                @Param("to") LocalDate to,
                                                Pageable pageable);
+
+    /**
+     * End of the newest period with an observation of the given kind for one market, any evidence type and
+     * source. Used by the price statistics (SCRUM-134) to place the default period on the newest data.
+     */
+    @Query("SELECT MAX(o.periodEnd) FROM MarketEvidenceObservation o WHERE o.geographyLevel = :level "
+        + "AND o.geographyCode = :code AND o.observationKind = :kind")
+    Optional<LocalDate> findLatestPeriodEnd(@Param("level") MarketGeographyLevel level,
+                                            @Param("code") String code,
+                                            @Param("kind") MarketObservationKind kind);
+
+    /**
+     * Every observation of one market whose whole period lies inside the window (starts on or after
+     * {@code from} and ends on or before {@code to}), all evidence types, sources and kinds, oldest period
+     * first. Read by the price statistics (SCRUM-134), which separate them by type, source and kind.
+     */
+    @Query("SELECT o FROM MarketEvidenceObservation o WHERE o.geographyLevel = :level AND o.geographyCode = :code "
+        + "AND o.periodStart >= :from AND o.periodEnd <= :to "
+        + "ORDER BY o.periodStart ASC, o.periodEnd ASC, o.evidenceType ASC, o.source ASC, o.id ASC")
+    List<MarketEvidenceObservation> findInPeriod(@Param("level") MarketGeographyLevel level,
+                                                 @Param("code") String code,
+                                                 @Param("from") LocalDate from,
+                                                 @Param("to") LocalDate to);
 }
