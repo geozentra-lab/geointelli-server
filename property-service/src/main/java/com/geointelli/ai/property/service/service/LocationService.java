@@ -41,8 +41,10 @@ public interface LocationService {
     /**
      * Returns the counties of one state that have a boundary, as a GeoJSON FeatureCollection (SCRUM-208): per
      * county its id, name, FIPS code, state code, boundary source and vintage, and hasData (at least one
-     * property). Geometries are simplified for display ({@code COUNTY_BOUNDARIES_TOLERANCE_DEGREES}). Read on each
-     * call: one state takes about 0.1 s.
+     * property). Geometries are simplified for display ({@code COUNTY_BOUNDARIES_TOLERANCE_DEGREES}). Kept in memory
+     * per state for {@code BOUNDARIES_CACHE} like the state boundaries: reading one state takes about 1.5 s on half a
+     * million properties (finding which counties hold properties reads the properties table once), and all states
+     * together hold about 14 MB.
      *
      * @param state two-letter state code or state name, any case
      * @return the FeatureCollection and its ETag; an empty FeatureCollection when the state has no county boundary

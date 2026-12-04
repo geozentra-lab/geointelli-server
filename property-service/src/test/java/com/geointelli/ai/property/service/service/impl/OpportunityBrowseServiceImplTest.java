@@ -6,9 +6,11 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.geointelli.ai.property.service.dto.OpportunityBrowseRequest;
 import com.geointelli.ai.property.service.dto.OpportunityPageDTO;
 import com.geointelli.ai.property.service.dto.OpportunityScoreDTO;
+import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.entity.PropertyOpportunityScore;
 import com.geointelli.ai.property.service.repository.PropertyOpportunityScoreRepository;
 import com.geointelli.ai.property.service.repository.PropertyOpportunityScoreRepository.PropertyRow;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.OpportunityScoringService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -35,8 +37,9 @@ class OpportunityBrowseServiceImplTest {
     private static final ObjectMapper JSON = JsonMapper.builder().addModule(new JavaTimeModule()).build();
 
     private final PropertyOpportunityScoreRepository repository = mock(PropertyOpportunityScoreRepository.class);
+    private final LocationService locationService = mock(LocationService.class);
     private final OpportunityBrowseServiceImpl service = new OpportunityBrowseServiceImpl(repository, JSON,
-            org.mockito.Mockito.mock(com.geointelli.ai.property.service.service.LocationService.class));
+            locationService);
 
     private static OpportunityBrowseRequest request(String sort) {
         return new OpportunityBrowseRequest(0, 20, null, null, null, null, null, sort);
@@ -264,6 +267,75 @@ class OpportunityBrowseServiceImplTest {
         @DisplayName("A missing request is rejected")
         void missingRequest_isRejected() {
             assertThrows(IllegalArgumentException.class, () -> service.browse(null));
+        }
+    }
+
+    @Nested
+    @DisplayName("State filter (SCRUM-208)")
+    class StateFilter {
+
+        private OpportunityBrowseRequest byState(Long stateId, String state) {
+            return new OpportunityBrowseRequest(0, 20, null, stateId, state, null, null, null, null);
+        }
+
+        private void florida() {
+            StateDTO florida = new StateDTO();
+            florida.setId(12L);
+            when(locationService.requireState("fl")).thenReturn(florida);
+        }
+
+        @Test
+        @DisplayName("A state code is resolved to its ID, used by the query and echoed")
+        void stateResolved() {
+            florida();
+            returns(List.of(), 0);
+
+            OpportunityPageDTO page = service.browse(byState(null, "fl"));
+
+            verify(repository).browse(eq(VERSION), isNull(), eq(12L), isNull(), isNull(), isNull(), any());
+            assertEquals(12L, page.filters().stateId());
+        }
+
+        @Test
+        @DisplayName("state and stateId naming the same state are accepted")
+        void sameStateTwice() {
+            florida();
+            returns(List.of(), 0);
+
+            service.browse(byState(12L, "fl"));
+
+            verify(repository).browse(eq(VERSION), isNull(), eq(12L), isNull(), isNull(), isNull(), any());
+        }
+
+        @Test
+        @DisplayName("state and stateId naming different states are refused before the query")
+        void differentStates() {
+            florida();
+
+            assertEquals("state and stateId name different states", assertThrows(IllegalArgumentException.class,
+                    () -> service.browse(byState(48L, "fl"))).getMessage());
+            verifyNoInteractions(repository);
+        }
+
+        @Test
+        @DisplayName("An unknown state is refused before the query")
+        void unknownState() {
+            when(locationService.requireState("ZZ")).thenThrow(new IllegalArgumentException("Unknown state: ZZ"));
+
+            assertThrows(IllegalArgumentException.class, () -> service.browse(byState(null, "ZZ")));
+            verifyNoInteractions(repository);
+        }
+
+        @Test
+        @DisplayName("Without state, or with a blank one, stateId is used as before")
+        void stateIdAlone() {
+            returns(List.of(), 0);
+
+            service.browse(byState(48L, null));
+            service.browse(byState(48L, " "));
+
+            verify(repository, times(2)).browse(eq(VERSION), isNull(), eq(48L), isNull(), isNull(), isNull(), any());
+            verifyNoInteractions(locationService);
         }
     }
 }

@@ -41,9 +41,13 @@ of 526). Puerto Rico and the other territories are not included.
 - **Never edit these files once applied** (Flyway checks each file's checksum): a newer boundary release goes in a
   new migration.
 
-**For future imports.** New counties use the Census names (`Santa Cruz`, `St. Lucie`). An import that names a county
-differently (`SantaCruz`) does not find it and creates a second county without a boundary, because imports look
-counties up by name.
+**For future imports.** New counties use the Census names (`Santa Cruz`, `St. Lucie`). Imports find a county by
+name (`CountyRepository.findByCountyAndState`, used by the county setup and the market and rent evidence imports):
+the exact name without case first, as before; otherwise the name is compared like the migrations compare it (no case,
+spaces, punctuation or accents, "Saint" = "St.", `CountyNames`), so `SantaCruz`, `Saint Lucie` or `Dona Ana` find
+`Santa Cruz`, `St. Lucie` and `Doña Ana` instead of creating a second county without FIPS code, boundary or crime
+score. When two counties of a state compare equal, the one with a FIPS code wins, then the oldest. `Richmond city`
+and `Richmond County` stay apart.
 
 ## Who may call the endpoints
 
@@ -64,7 +68,9 @@ sorted by code.
 
 The geometry is a MultiPolygon simplified for display (`ST_SimplifyPreserveTopology`, 0.02 degrees, about 2 km,
 invisible on a map of the whole country); the whole answer is about 355 KB. There is no property count: counting
-millions of properties on each call is not worth it, `hasData` stops at the first property.
+millions of properties on each call is not worth it. The states and counties holding properties are found once per
+answer (one pass over `properties`), not with a check per state or county: a check per county read the whole table
+for every county without a property (65 s for Florida with every local property in one county; 1.4 s now).
 
 ```json
 { "type": "FeatureCollection",
@@ -106,8 +112,11 @@ Boundaries change only with a new migration, so both answers are cacheable:
   carries the user's token).
 - `ETag`: a fingerprint of the exact answer (first 128 bits of its SHA-256). A request with `If-None-Match` set to
   the current ETag gets `304 Not Modified` with no body.
-- The server also keeps the state answer in memory for an hour, so RDS builds it at most once an hour. The county
-  answer of one state is read on each call (about 0.1 s).
+- The server also keeps the state answer, and the county answer of each state asked for, in memory for an hour, so
+  RDS builds each at most once an hour and a `304` costs no query. Building one answer reads `properties` once to
+  find which states or counties hold data: on a local copy with 582,000 properties, 2.8 s for the states and 1.4 s
+  for Florida's counties. Every state's county answer together is about 14 MB. `hasData` can lag behind an import
+  by up to an hour.
 
 The two simplification values are `BOUNDARIES_TOLERANCE_DEGREES` and `COUNTY_BOUNDARIES_TOLERANCE_DEGREES` in
 `LocationService`; the database keeps the full 1:500,000 outlines.
@@ -134,8 +143,8 @@ all.
 ## Verification (local Docker, 2026-12-01)
 
 Run against a local PostgreSQL 16 + PostGIS 3.4 copy of the schema on master 46b1eb8, with Keycloak on
-`localhost:8090` (normal user `lic_user_a`, admin `lic_admin`). RDS was not used (it was down). As agreed for this
-ticket, the checks are manual (Postman), not automated tests; existing tests were only adjusted to compile.
+`localhost:8090` (normal user `lic_user_a`, admin `lic_admin`). RDS was not used (it was down). Automated tests are
+listed in [Tests](#tests).
 Postman collection: `docs/postman/SCRUM-208-state-boundaries.postman_collection.json` (21 requests, 21 / 21 passed;
 set `password` and `adminPassword` before running).
 
@@ -150,3 +159,13 @@ set `password` and `adminPassword` before running).
 | Parcels in view, same box, no state / `FL` / `GA` / `XX` | 6 / 6 / 0 / `400` |
 | Map features, same box, no state / `FL` / `GA` / `XX` | 6 / 6 / 0 / `400` |
 | Opportunities (admin) `state=FL` / `fl` / `GA` / `XX` / `stateId=1` / `state=FL&stateId=1` / `state=FL&stateId=12` | 5 / 5 / 0 (`NO_MATCHES`) / `400` / 5 / 5 / `400`; normal user `403` (unchanged) |
+
+## Tests
+
+| Test | Checks |
+|---|---|
+| `LocationServiceImplTest` | state by code or name, trimmed; blank, missing and unknown state refused with their messages; county boundaries read once per state and kept (a second call, by code or name, costs no query; other states are read separately); state boundaries kept; an unknown state never reaches the boundary query; the ETag format |
+| `LocationControllerTest` | both boundary endpoints: `200` with `application/geo+json`, `ETag` and `Cache-Control: max-age=3600, private`; `304` without body for the current ETag, `200` for an old one; `400` for an unknown, blank or missing state |
+| `LocationBoundariesDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only) | the real county and state boundary queries on PostgreSQL + PostGIS: features with a boundary only, sorted, `hasData` only where properties are (a property without county ignored), empty collection for a state without county boundaries; every geometry a MultiPolygon (a single-part boundary used to come out of the simplification as a Polygon: 2,966 of 3,144 counties and 23 of 51 states); the county name query of the import lookup |
+| `CountyNamesTest`, `CountyLookupTest` (H2) | import spellings (`PalmBeach`, `Saint Lucie`, `De Soto`, `Dona Ana`, `Miami Dade`) find the Census county; the exact name still wins; among equal names the county with a FIPS code, then the oldest; `Richmond city` and `Richmond County` stay apart; nothing for another state |
+| `ParcelCountyTest`, `MapLayerServiceImplTest`, `AlertPropertyScanTest`, `OpportunityBrowseServiceImplTest` | the `state` filter: no or blank state reads every state; a code reads that state only; an unknown state is refused before the query (background runs of saved searches match nothing instead); opportunities: `state` and `stateId` must name the same state |

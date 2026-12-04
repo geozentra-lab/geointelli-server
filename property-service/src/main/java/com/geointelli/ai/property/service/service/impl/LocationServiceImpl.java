@@ -6,6 +6,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,12 @@ public class LocationServiceImpl implements LocationService {
     /** Last boundaries read and when; volatile so every request thread sees the newest copy. */
     private volatile CachedBoundaries boundaries;
 
+    /** Last county boundaries read per state ID, and when. */
+    private final Map<Long, CachedBoundaries> countyBoundaries = new ConcurrentHashMap<>();
+
+    /** One lock per state ID, so a state's counties are read once at a time without blocking other states. */
+    private final Map<Long, Object> countyLocks = new ConcurrentHashMap<>();
+
     /** {@inheritDoc} Ordered by state name. */
     @Override
     public List<StateDTO> getStates() {
@@ -57,13 +65,13 @@ public class LocationServiceImpl implements LocationService {
     @Override
     public BoundariesGeoJsonDTO getStateBoundaries() {
         CachedBoundaries cached = boundaries;
-        if (cached != null && cached.readAt().plus(BOUNDARIES_CACHE).isAfter(Instant.now())) {
+        if (fresh(cached)) {
             return cached.value();
         }
         synchronized (this) {
             // another request may have refreshed the copy while this one waited
             cached = boundaries;
-            if (cached != null && cached.readAt().plus(BOUNDARIES_CACHE).isAfter(Instant.now())) {
+            if (fresh(cached)) {
                 return cached.value();
             }
             String geoJson = states.findBoundariesGeoJson(BOUNDARIES_TOLERANCE_DEGREES);
@@ -73,12 +81,32 @@ public class LocationServiceImpl implements LocationService {
         }
     }
 
-    /** {@inheritDoc} The ETag is computed the same way as for the state boundaries. */
+    /**
+     * {@inheritDoc} Kept in memory per state like the state boundaries, so a request whose ETag is current (304) is
+     * answered without a query; the ETag is computed the same way.
+     */
     @Override
     public BoundariesGeoJsonDTO getCountyBoundaries(String state) {
-        StateDTO resolved = requireState(state);
-        String geoJson = counties.findBoundariesGeoJson(resolved.getId(), COUNTY_BOUNDARIES_TOLERANCE_DEGREES);
-        return new BoundariesGeoJsonDTO(geoJson, etag(geoJson));
+        Long stateId = requireState(state).getId();
+        CachedBoundaries cached = countyBoundaries.get(stateId);
+        if (fresh(cached)) {
+            return cached.value();
+        }
+        synchronized (countyLocks.computeIfAbsent(stateId, id -> new Object())) {
+            // another request may have refreshed this state while this one waited
+            cached = countyBoundaries.get(stateId);
+            if (fresh(cached)) {
+                return cached.value();
+            }
+            String geoJson = counties.findBoundariesGeoJson(stateId, COUNTY_BOUNDARIES_TOLERANCE_DEGREES);
+            BoundariesGeoJsonDTO value = new BoundariesGeoJsonDTO(geoJson, etag(geoJson));
+            countyBoundaries.put(stateId, new CachedBoundaries(value, Instant.now()));
+            return value;
+        }
+    }
+
+    private static boolean fresh(CachedBoundaries cached) {
+        return cached != null && cached.readAt().plus(BOUNDARIES_CACHE).isAfter(Instant.now());
     }
 
     /** {@inheritDoc} The code is tried first, then the name, both without case. */

@@ -57,4 +57,22 @@ class AlertPropertyScanTest {
         assertThrows(IllegalArgumentException.class,()->search.findMatchingIds(new PropertySearchRequest(),-1,100));
         assertThrows(IllegalArgumentException.class,()->search.findMatchingIds(new PropertySearchRequest(),0,1001));
     }
+    @Test void stateFilterKeepsOnlyThatStatesProperties() {
+        jdbc.update("INSERT INTO states VALUES(2,'GA','Georgia')");
+        jdbc.update("INSERT INTO counties VALUES(40,'Fulton',2)");
+        jdbc.update("INSERT INTO properties VALUES(900,40,3)");
+        jdbc.update("INSERT INTO addresses VALUES(900,900,'Atlanta')");
+        PropertySearchRequest everyState=new PropertySearchRequest();
+        PropertySearchRequest florida=new PropertySearchRequest(); florida.setState("fl");
+        assertEquals(206,search.findMatchingIds(everyState,0,1000).size());
+        List<Long> floridaIds=search.findMatchingIds(florida,0,1000);
+        assertEquals(205,floridaIds.size()); assertFalse(floridaIds.contains(900L));
+    }
+    @Test void unknownStateIsRefusedBySearchButMatchesNothingInBackgroundRuns() {
+        org.mockito.Mockito.when(locationService.requireState("ZZ"))
+            .thenThrow(new IllegalArgumentException("Unknown state: ZZ"));
+        PropertySearchRequest request=new PropertySearchRequest(); request.setState("ZZ");
+        assertEquals("Unknown state: ZZ",assertThrows(IllegalArgumentException.class,()->search.search(request)).getMessage());
+        assertEquals(List.of(),search.findMatchingIds(request,0,100));
+    }
 }
