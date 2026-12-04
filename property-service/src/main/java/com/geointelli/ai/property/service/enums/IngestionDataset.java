@@ -65,6 +65,14 @@ public enum IngestionDataset {
      */
     MARKET_EVIDENCE(ImportJobType.CSV_IMPORT, "market-evidence", "market_evidence.csv", List.of(
         "source", "evidence_type", "geography_level", "geography_code", "period_start", "period_end")),
+    /**
+     * Rent observations by geography, period and rent type (SCRUM-132). Not a county file: one file may cover
+     * many states, counties, ZIP codes and tracts, so the job carries no county. Started from
+     * {@code POST /api/admin/rent-evidence/import}, never from the generic county import endpoint.
+     */
+    RENT_EVIDENCE(ImportJobType.CSV_IMPORT, "rent-evidence", "rent_evidence.csv", List.of(
+        "source", "evidence_type", "geography_level", "geography_code", "period_start", "period_end",
+        "rent_period")),
     /** All county files in one job, in the order {@code CsvFolderImportService} uses. */
     FOLDER(ImportJobType.CSV_IMPORT, "folder", null, List.of()),
 
@@ -112,6 +120,30 @@ public enum IngestionDataset {
     SCHOOL_ZONES(ImportJobType.REFERENCE_DATA_IMPORT, "school-zones", null, List.of(
         "fips5", "county", "level", "zone_school_name", "school_key", "school_match", "source_school_id", "source",
         "source_type", "zone_year", "method_fr", "note_fr", "geom_wkt")),
+    /**
+     * Census places of one state: cities, towns, villages and census designated places ({@code place_boundaries},
+     * SCRUM-209, map layer {@code cities}); rows are upserted on {@code geoid} so a place keeps its id, and the
+     * state's places that are no longer in the file are deleted. Other states are never touched.
+     */
+    PLACES(ImportJobType.REFERENCE_DATA_IMPORT, "places", null, List.of(
+        "geoid", "state_fips", "state_code", "name", "full_name", "place_type", "county_fips5s", "land_area_m2",
+        "water_area_m2", "source_url", "vintage", "geom_wkt")),
+    /**
+     * Census ZIP Code Tabulation Areas whose primary state is the state of the file ({@code zcta_boundaries},
+     * SCRUM-209, map layer {@code zips}); upserted on {@code zcta} like {@link #PLACES}, and the state's ZCTAs that
+     * are no longer in the file are deleted. Other states are never touched.
+     */
+    ZCTA(ImportJobType.REFERENCE_DATA_IMPORT, "zcta", null, List.of(
+        "zcta", "state_fips", "state_code", "county_fips5s", "land_area_m2", "water_area_m2", "source_url", "vintage",
+        "geom_wkt")),
+    /**
+     * Official city neighborhoods of one source file ({@code neighborhood_boundaries}, SCRUM-209, map layer
+     * {@code neighborhoods}): upserted on (source_key, source_feature_id), and only the neighborhoods of the file's
+     * sources that are no longer in it are deleted, so another source or city is never touched.
+     */
+    NEIGHBORHOODS(ImportJobType.REFERENCE_DATA_IMPORT, "neighborhoods", null, List.of(
+        "source_key", "source_feature_id", "name", "state_fips", "state_code", "county_fips5s", "municipality",
+        "municipality_geoid", "source_name", "source_url", "vintage", "geom_wkt")),
 
     /**
      * School assignment of a county ({@code property_school_assignments}, SCRUM-203), then school score v2 of the
@@ -159,9 +191,9 @@ public enum IngestionDataset {
         return jobType == ImportJobType.CSV_IMPORT && this != FOLDER;
     }
 
-    /** Whether a job for this dataset must name the county its rows belong to; market files cover many. */
+    /** Whether a job for this dataset must name the county its rows belong to; market and rent files cover many. */
     public boolean requiresCounty() {
-        return this != MARKET_EVIDENCE;
+        return this != MARKET_EVIDENCE && this != RENT_EVIDENCE;
     }
 
     /** Whether this is a reference dataset loaded with COPY: environmental (SCRUM-201) or school (SCRUM-202). */

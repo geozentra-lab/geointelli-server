@@ -95,7 +95,9 @@ public class ReferenceDataImportServiceImpl implements ReferenceDataImportServic
         int deleted = dataset.isSchoolData()
             ? jdbc.update(ReferenceDataSql.deleteSchoolScope(dataset))
             : jdbc.update(ReferenceDataSql.deleteScope(dataset), scope);
-        if (ReferenceDataSql.insertTakesSourceFile(dataset)) {
+        if (ReferenceDataSql.insertTakesSourceAndFile(dataset)) {
+            jdbc.update(ReferenceDataSql.insert(dataset), ReferenceDataSql.source(dataset), request.sourceFile());
+        } else if (ReferenceDataSql.insertTakesSourceFile(dataset)) {
             jdbc.update(ReferenceDataSql.insert(dataset), request.sourceFile());
         } else {
             jdbc.update(ReferenceDataSql.insert(dataset));

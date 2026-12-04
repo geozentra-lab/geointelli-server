@@ -62,6 +62,8 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
     static final String DATASET_JOB_ACTIVE = "DATASET_JOB_ACTIVE";
     /** Table of migration V48 that market evidence imports write. */
     static final String MARKET_EVIDENCE_TABLE = "market_evidence_observations";
+    /** Table of migration V60 that rent evidence imports write. */
+    static final String RENT_EVIDENCE_TABLE = "rent_evidence_observations";
     private static final CSVFormat HEADER_FORMAT = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get();
     private static final java.util.regex.Pattern REFERENCE_FILE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_.-]{1,120}\\.csv");
     /** FLDOE school grades are Florida's: their load must be for this state. */
@@ -143,6 +145,14 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
             // Two imports at once could both insert the same new observation: one at a time
             requireNoActiveJob(dataset);
         }
+        if (dataset == IngestionDataset.RENT_EVIDENCE) {
+            if (!referenceScopes.hasTable(RENT_EVIDENCE_TABLE)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The table " + RENT_EVIDENCE_TABLE + " is missing: apply migration V60 first");
+            }
+            // Same reason as market evidence: two imports could both insert the same new observation
+            requireNoActiveJob(dataset);
+        }
 
         IngestionJob job = new IngestionJob();
         job.setId(UUID.randomUUID());
@@ -194,9 +204,10 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
         } catch (IllegalStateException unavailable) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, unavailable.getMessage());
         }
-        if (dataset.isSchoolData() && !referenceScopes.hasTable(ReferenceDataSql.targetTable(dataset))) {
+        String migration = ReferenceDataSql.requiredMigration(dataset);
+        if (migration != null && !referenceScopes.hasTable(ReferenceDataSql.targetTable(dataset))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "The table " + ReferenceDataSql.targetTable(dataset) + " is missing: apply migration V44 first");
+                "The table " + ReferenceDataSql.targetTable(dataset) + " is missing: apply migration " + migration + " first");
         }
         if (dataset == IngestionDataset.SCHOOL_GRADES && !FLORIDA_FIPS.equals(scope)) {
             throw new IllegalArgumentException("school-grades loads the FLDOE (Florida) file: use sourceState FL");
@@ -331,7 +342,7 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
 
     /**
      * Properties and folder imports may create the county; the related files need it to exist already. A
-     * dataset that does not belong to one county (market evidence) runs without one and returns null; its
+     * dataset that does not belong to one county (market or rent evidence) runs without one and returns null; its
      * optional county label needs its state, and the state needs a county.
      */
     private County resolveCounty(IngestionDataset dataset, String county, String state) {
@@ -429,6 +440,8 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
             case NRI_TRACTS -> first.get("TRACTFIPS");
             case STORM_EVENTS -> String.format("%2s", first.get("STATE_FIPS").trim()).replace(' ', '0');
             case SCHOOLS, SCHOOL_ZONES -> first.get("fips5");
+            case PLACES -> first.get("geoid");
+            case ZCTA, NEIGHBORHOODS -> first.get("state_fips");
             default -> "";
         };
         boolean matches = dataset == IngestionDataset.FLOOD_ZONES ? scope.equals(key.trim()) : key.trim().startsWith(scope);

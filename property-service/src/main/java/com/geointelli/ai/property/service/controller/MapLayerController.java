@@ -30,14 +30,21 @@ public class MapLayerController {
     /**
      * Returns the features of a supported map layer within a bounding box.
      *
-     * @param layerId catalog layer identifier, e.g. {@code parcels}
-     * @param bbox    bounding box as {@code minLng,minLat,maxLng,maxLat}
-     * @return 200 with at most 500 features; 400 if the bbox is missing or invalid;
-     *         404 if the layer is unknown or not supported
+     * @param layerId      catalog layer identifier, e.g. {@code parcels}, {@code cities}, {@code zips} or {@code neighborhoods}
+     * @param bbox         bounding box as {@code minLng,minLat,maxLng,maxLat}
+     * @param state        boundary layers, optional: state code or name, e.g. {@code FL}
+     * @param county       boundary layers, optional: five-digit county FIPS code, e.g. {@code 12086}
+     * @param incorporated cities only, optional: {@code true} for municipalities, {@code false} for CDPs
+     * @return 200 with at most 500 features (boundary layers: with the coverage of the box, and a message when the box is
+     *         outside the loaded states); 400 if the bbox is missing or invalid, a filter is invalid or unknown, or a
+     *         filter is given for parcels; 404 if the layer is unknown or not supported
      */
     @GetMapping("/layers/{layerId}/features")
-    public ResponseEntity<MapLayerFeaturesDTO> getLayerFeatures(@PathVariable String layerId, @RequestParam String bbox) {
-        MapLayerFeaturesDTO layerFeatures = mapLayerService.getLayerFeatures(layerId, bbox);
+    public ResponseEntity<MapLayerFeaturesDTO> getLayerFeatures(@PathVariable String layerId, @RequestParam String bbox,
+                                                                @RequestParam(required = false) String state,
+                                                                @RequestParam(required = false) String county,
+                                                                @RequestParam(required = false) Boolean incorporated) {
+        MapLayerFeaturesDTO layerFeatures = mapLayerService.getLayerFeatures(layerId, bbox, state, county, incorporated);
         return ResponseEntity.ok(layerFeatures);
     }
 }

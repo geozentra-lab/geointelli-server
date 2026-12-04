@@ -93,6 +93,8 @@ public class SecurityConfig {
                     "/api/predictions/bulk")
                     .authenticated();
             requests.requestMatchers(HttpMethod.DELETE, "/api/properties/*/favorite").authenticated();
+            // SCRUM-132: rent evidence reads need any signed-in account; its import is under /api/admin/**
+            requests.requestMatchers(HttpMethod.GET, "/api/rent-evidence").authenticated();
             requests.anyRequest().denyAll();
         });
 
