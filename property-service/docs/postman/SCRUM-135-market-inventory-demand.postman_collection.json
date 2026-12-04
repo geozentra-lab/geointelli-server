@@ -1,0 +1,992 @@
+{
+  "info": {
+    "_postman_id": "4fb1c3df-1ad5-5853-b7ea-f685372d7348",
+    "name": "SCRUM-135 Market inventory and demand indicators",
+    "description": "Manual checks of GET /api/market-statistics/inventory-demand: every indicator available, a chosen period and provider, insufficient and missing data (never read as zero), the omitted demand measures, invalid input and authentication. Run in order and set password. The expected values come from the TEST_135 rows of docs/postman/samples/market-inventory-demand/test_data.sql, for a local test database only. Contract: docs/market-inventory-demand.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for a normal user (Keycloak password grant)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{user}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 County with full evidence: every indicator AVAILABLE, default 12 months",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=COUNTY&code={{fullCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "{{fullCounty}}"
+            }
+          ]
+        },
+        "description": "Test data: county 12099 with 24 months of sales and listings from TEST_135_A, 3 months of sales from TEST_135_B and one ESTIMATE row; county population, migration and employment."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"default period = 12 months ending with the newest month\", () => { pm.expect(r.defaultPeriod).to.eql(true); pm.expect(r.periodFrom).to.eql('2025-11-01'); pm.expect(r.periodTo).to.eql('2026-10-31'); });",
+              "pm.test(\"one provider used, the other listed, the estimate left out\", () => { pm.expect(r.source).to.eql('TEST_135_A'); pm.expect(r.otherSources).to.eql(['TEST_135_B']); pm.expect(r.estimatesExcluded).to.eql(1); });",
+              "pm.test(\"13 indicators: 6 inventory, 7 demand\", () => { pm.expect(r.inventory.map(i => i.code)).to.eql([\"ACTIVE_LISTINGS\", \"ACTIVE_LISTINGS_AVERAGE\", \"NEW_LISTINGS\", \"MEDIAN_DAYS_ON_MARKET\", \"PRICE_REDUCED_SHARE\", \"MONTHS_OF_SUPPLY\"]); pm.expect(r.demand.map(i => i.code)).to.eql([\"RECORDED_SALES\", \"RECORDED_SALES_TOTAL\", \"RECORDED_SALES_CHANGE\", \"ABSORPTION_RATE\", \"POPULATION_CHANGE\", \"NET_MIGRATION\", \"EMPLOYMENT_CHANGE\"]); });",
+              "pm.test(\"each indicator is defined: definition, unit, period, dates, source\", () => { r.inventory.concat(r.demand).forEach(i => { pm.expect(i.definition).to.be.a('string').and.not.empty; pm.expect(i.unit).to.be.oneOf(['COUNT','PERCENT','MONTHS','DAYS','PERSONS']); pm.expect(i.period).to.be.oneOf(['NEWEST_MONTH','PERIOD_TOTAL','PERIOD_MONTHLY_AVERAGE','YEAR_OVER_YEAR','NEWEST_YEAR']); pm.expect(i.periodStart).to.be.a('string'); pm.expect(i.status).to.eql('AVAILABLE'); pm.expect(i.statusReason).to.eql(null); pm.expect(i.source).to.be.a('string'); }); });",
+              "pm.test(\"inventory values\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('AVAILABLE'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(4770);pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('AVAILABLE'); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.value).to.eql(4825.0);pm.expect(ind.NEW_LISTINGS.status).to.eql('AVAILABLE'); pm.expect(ind.NEW_LISTINGS.value).to.eql(14610);pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('AVAILABLE'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(63.0);pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('AVAILABLE'); pm.expect(ind.PRICE_REDUCED_SHARE.value).to.eql(14.7);pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('AVAILABLE'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(3.5); });",
+              "pm.test(\"demand values\", () => { pm.expect(ind.RECORDED_SALES.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES.value).to.eql(1460);pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(16200);pm.expect(ind.RECORDED_SALES_CHANGE.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES_CHANGE.value).to.eql(19.7);pm.expect(ind.ABSORPTION_RATE.status).to.eql('AVAILABLE'); pm.expect(ind.ABSORPTION_RATE.value).to.eql(30.6); });",
+              "pm.test(\"year over year shows what it compares with\", () => { pm.expect(ind.RECORDED_SALES_CHANGE.previousValue).to.eql(1220); pm.expect(ind.RECORDED_SALES_CHANGE.previousPeriodStart).to.eql('2025-10-01'); pm.expect(ind.RECORDED_SALES_CHANGE.periodStart).to.eql('2026-10-01'); });",
+              "pm.test(\"county population, migration, employment\", () => { pm.expect(ind.POPULATION_CHANGE.status).to.eql('AVAILABLE'); pm.expect(ind.POPULATION_CHANGE.value).to.eql(2.0);pm.expect(ind.NET_MIGRATION.status).to.eql('AVAILABLE'); pm.expect(ind.NET_MIGRATION.value).to.eql(24000.0);pm.expect(ind.EMPLOYMENT_CHANGE.status).to.eql('AVAILABLE'); pm.expect(ind.EMPLOYMENT_CHANGE.value).to.eql(2.0); pm.expect(ind.EMPLOYMENT_CHANGE.source).to.eql('BLS_LAUS'); pm.expect(ind.POPULATION_CHANGE.source).to.eql('CENSUS_PEP'); });",
+              "pm.test(\"unsupported demand measures are omitted with a reason\", () => { pm.expect(r.omittedMeasures.map(o => o.code)).to.eql(['PENDING_SALES','BUYER_ACTIVITY','SALE_TO_LIST_RATIO','RENTAL_DEMAND','FINANCING_ACTIVITY']); r.omittedMeasures.forEach(o => pm.expect(o.reason).to.be.a('string').and.not.empty); pm.expect(ind).to.not.have.property('PENDING_SALES'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Chosen period (from + to)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=COUNTY&code={{fullCounty}}&from=2026-08-01&to=2026-10-31",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "{{fullCounty}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-08-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-10-31"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"the given period is used\", () => { pm.expect(r.defaultPeriod).to.eql(false); pm.expect(r.periodFrom).to.eql('2026-08-01'); pm.expect(r.periodTo).to.eql('2026-10-31'); });",
+              "pm.test(\"period figures cover only those 3 months\", () => { pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(4320); pm.expect(ind.RECORDED_SALES_TOTAL.observations).to.eql(3); pm.expect(ind.RECORDED_SALES_TOTAL.periodStart).to.eql('2026-08-01'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Chosen provider with sales only: inventory NO_DATA, sales still given",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=COUNTY&code={{fullCounty}}&source=test_135_b",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "{{fullCounty}}"
+            },
+            {
+              "key": "source",
+              "value": "test_135_b"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"source upper-cased and used, the other listed\", () => { pm.expect(r.source).to.eql('TEST_135_B'); pm.expect(r.otherSources).to.eql(['TEST_135_A']); });",
+              "pm.test(\"no listings from this provider: inventory NO_DATA, never zero\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(null); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.value).to.eql(null); pm.expect(ind.NEW_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.NEW_LISTINGS.value).to.eql(null); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('NO_DATA'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(null); pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('NO_DATA'); pm.expect(ind.PRICE_REDUCED_SHARE.value).to.eql(null); pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('NO_DATA'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(null); pm.expect(ind.ACTIVE_LISTINGS.statusReason).to.include('listing'); });",
+              "pm.test(\"its sales are used\", () => { pm.expect(ind.RECORDED_SALES.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES.value).to.eql(920);pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(2730); });",
+              "pm.test(\"absorption needs listings of the same provider\", () => { pm.expect(ind.ABSORPTION_RATE.status).to.eql('NO_DATA'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Small ZIP, 2 months: INSUFFICIENT_DATA with the sample",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"single-month counts are given\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('AVAILABLE'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(6);pm.expect(ind.RECORDED_SALES.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES.value).to.eql(4); });",
+              "pm.test(\"period figures need 3 months\", () => { pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('INSUFFICIENT_DATA');pm.expect(ind.NEW_LISTINGS.status).to.eql('INSUFFICIENT_DATA');pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('INSUFFICIENT_DATA'); pm.expect(ind.NEW_LISTINGS.value).to.eql(null); pm.expect(ind.NEW_LISTINGS.observations).to.eql(2); pm.expect(ind.NEW_LISTINGS.statusReason).to.include('at least 3'); });",
+              "pm.test(\"ratios need 10 listings\", () => { pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('INSUFFICIENT_DATA');pm.expect(ind.ABSORPTION_RATE.status).to.eql('INSUFFICIENT_DATA'); pm.expect(ind.ABSORPTION_RATE.statusReason).to.include('6 active listings'); });",
+              "pm.test(\"no month one year earlier to compare with\", () => { pm.expect(ind.RECORDED_SALES_CHANGE.status).to.eql('INSUFFICIENT_DATA'); pm.expect(ind.RECORDED_SALES_CHANGE.statusReason).to.include('2025-10'); });",
+              "pm.test(\"a figure the provider does not report is NO_DATA\", () => { pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('NO_DATA'); });",
+              "pm.test(\"county context is per county only\", () => { pm.expect(ind.POPULATION_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.POPULATION_CHANGE.value).to.eql(null); pm.expect(ind.NET_MIGRATION.status).to.eql('NO_DATA'); pm.expect(ind.NET_MIGRATION.value).to.eql(null); pm.expect(ind.EMPLOYMENT_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.EMPLOYMENT_CHANGE.value).to.eql(null); pm.expect(ind.POPULATION_CHANGE.statusReason).to.include('per county'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 ZIP with listings but no sales: demand NO_DATA, not inferred",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{listingsOnlyZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{listingsOnlyZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"listings are reported\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('AVAILABLE'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(300);pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('AVAILABLE'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(90.0); });",
+              "pm.test(\"no sales: demand and months of supply NO_DATA\", () => { pm.expect(ind.RECORDED_SALES.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES.value).to.eql(null); pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(null); pm.expect(ind.RECORDED_SALES_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_CHANGE.value).to.eql(null); pm.expect(ind.ABSORPTION_RATE.status).to.eql('NO_DATA'); pm.expect(ind.ABSORPTION_RATE.value).to.eql(null); pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('NO_DATA'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(null); pm.expect(ind.RECORDED_SALES.statusReason).to.include('recorded-sales'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 ZIP with sales but no listings: inventory NO_DATA, never zero",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{salesOnlyZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{salesOnlyZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"missing listings are NO_DATA, not 0\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(null); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.value).to.eql(null); pm.expect(ind.NEW_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.NEW_LISTINGS.value).to.eql(null); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('NO_DATA'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(null); pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('NO_DATA'); pm.expect(ind.PRICE_REDUCED_SHARE.value).to.eql(null); pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('NO_DATA'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(null); });",
+              "pm.test(\"sales are reported\", () => { pm.expect(ind.RECORDED_SALES.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES.value).to.eql(25);pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('AVAILABLE'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(150); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Market with nothing imported: 200, everything NO_DATA",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{emptyZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{emptyZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"no period, no provider\", () => { pm.expect(r.periodFrom).to.eql(null); pm.expect(r.periodTo).to.eql(null); pm.expect(r.source).to.eql(null); });",
+              "pm.test(\"every indicator NO_DATA with a reason, no zero\", () => { r.inventory.concat(r.demand).forEach(i => { pm.expect(i.status).to.eql('NO_DATA'); pm.expect(i.value).to.eql(null); pm.expect(i.statusReason).to.be.a('string'); }); });",
+              "pm.test(\"omitted measures still listed\", () => { pm.expect(r.omittedMeasures.length).to.eql(5); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 County with one population year only",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=COUNTY&code={{partialCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "{{partialCounty}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"population change needs the year before\", () => { pm.expect(ind.POPULATION_CHANGE.status).to.eql('INSUFFICIENT_DATA'); pm.expect(ind.POPULATION_CHANGE.observations).to.eql(1); });",
+              "pm.test(\"migration and employment not imported\", () => { pm.expect(ind.NET_MIGRATION.status).to.eql('NO_DATA');pm.expect(ind.EMPLOYMENT_CHANGE.status).to.eql('NO_DATA'); });",
+              "pm.test(\"market evidence missing\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(null); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.value).to.eql(null); pm.expect(ind.NEW_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.NEW_LISTINGS.value).to.eql(null); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('NO_DATA'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(null); pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('NO_DATA'); pm.expect(ind.PRICE_REDUCED_SHARE.value).to.eql(null); pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('NO_DATA'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(null); pm.expect(ind.RECORDED_SALES.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES.value).to.eql(null); pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(null); pm.expect(ind.RECORDED_SALES_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_CHANGE.value).to.eql(null); pm.expect(ind.ABSORPTION_RATE.status).to.eql('NO_DATA'); pm.expect(ind.ABSORPTION_RATE.value).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 State with an ESTIMATE row only: estimates are not used",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=STATE&code=fl",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "STATE"
+            },
+            {
+              "key": "code",
+              "value": "fl"
+            }
+          ]
+        },
+        "description": "The local SCRUM-131 sample has one ESTIMATE ASKING row for FL; adjust if your database has actual FL rows."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const ind = Object.fromEntries(r.inventory.concat(r.demand).map(i => [i.code, i]));",
+              "pm.test(\"code upper-cased\", () => { pm.expect(r.geographyCode).to.eql('FL'); });",
+              "pm.test(\"no actual evidence: NO_DATA\", () => { pm.expect(ind.ACTIVE_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS.value).to.eql(null); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.status).to.eql('NO_DATA'); pm.expect(ind.ACTIVE_LISTINGS_AVERAGE.value).to.eql(null); pm.expect(ind.NEW_LISTINGS.status).to.eql('NO_DATA'); pm.expect(ind.NEW_LISTINGS.value).to.eql(null); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.status).to.eql('NO_DATA'); pm.expect(ind.MEDIAN_DAYS_ON_MARKET.value).to.eql(null); pm.expect(ind.PRICE_REDUCED_SHARE.status).to.eql('NO_DATA'); pm.expect(ind.PRICE_REDUCED_SHARE.value).to.eql(null); pm.expect(ind.MONTHS_OF_SUPPLY.status).to.eql('NO_DATA'); pm.expect(ind.MONTHS_OF_SUPPLY.value).to.eql(null); pm.expect(ind.RECORDED_SALES.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES.value).to.eql(null); pm.expect(ind.RECORDED_SALES_TOTAL.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_TOTAL.value).to.eql(null); pm.expect(ind.RECORDED_SALES_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.RECORDED_SALES_CHANGE.value).to.eql(null); pm.expect(ind.ABSORPTION_RATE.status).to.eql('NO_DATA'); pm.expect(ind.ABSORPTION_RATE.value).to.eql(null); });",
+              "pm.test(\"county context per county only\", () => { pm.expect(ind.POPULATION_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.POPULATION_CHANGE.value).to.eql(null); pm.expect(ind.NET_MIGRATION.status).to.eql('NO_DATA'); pm.expect(ind.NET_MIGRATION.value).to.eql(null); pm.expect(ind.EMPLOYMENT_CHANGE.status).to.eql('NO_DATA'); pm.expect(ind.EMPLOYMENT_CHANGE.value).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Unknown level -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=TOWN&code=33401",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "TOWN"
+            },
+            {
+              "key": "code",
+              "value": "33401"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"level\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 ZIP code with 4 digits -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code=3340",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "3340"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"five-digit ZIP\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 County code not a FIPS -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=COUNTY&code=Palm",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "Palm"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"five-digit FIPS\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Missing code -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"code is required\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Only from -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}&from=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"both from and to\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 to before from -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}&from=2026-05-01&to=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-05-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"to must not be before from\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Invalid date -> 400",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}&from=2026-13-01&to=2026-14-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-13-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-14-01"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"from\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 No token -> 401",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 Invalid token -> 401",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer not-a-token"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/inventory-demand?level=ZIP&code={{smallZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "inventory-demand"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "fullCounty",
+      "value": "12099"
+    },
+    {
+      "key": "partialCounty",
+      "value": "12011"
+    },
+    {
+      "key": "smallZip",
+      "value": "33401"
+    },
+    {
+      "key": "listingsOnlyZip",
+      "value": "33480"
+    },
+    {
+      "key": "salesOnlyZip",
+      "value": "33405"
+    },
+    {
+      "key": "emptyZip",
+      "value": "33499"
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    }
+  ]
+}
