@@ -11,6 +11,7 @@ import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader.BoundaryRow;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSummary;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.MapLayerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ public class MapLayerServiceImpl implements MapLayerService {
     private static final Pattern COUNTY_FIPS = Pattern.compile("[0-9]{5}");
 
     private final GeometryMapper geometryMapper;
+    private final LocationService locationService;
     private final BoundaryLayerReader boundaryLayerReader;
 
     @Override
@@ -55,8 +57,8 @@ public class MapLayerServiceImpl implements MapLayerService {
     }
 
     @Override
-    public MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox) {
-        return getLayerFeatures(layerId, bbox, null, null, null);
+    public MapLayerFeaturesDTO getLayerFeatures(String layerId, String bbox, String state) {
+        return getLayerFeatures(layerId, bbox, state, null, null);
     }
 
     @Override
@@ -70,11 +72,13 @@ public class MapLayerServiceImpl implements MapLayerService {
         if (MapLayer.BOUNDARY_LAYERS.contains(layer)) {
             return boundaryFeatures(layer, coordinates, state, county, incorporated);
         }
-        if (state != null || county != null || incorporated != null) {
-            throw new IllegalArgumentException("state, county and incorporated filter the boundary layers only (cities, zips, neighborhoods)");
+        if (county != null || incorporated != null) {
+            throw new IllegalArgumentException("county and incorporated filter the boundary layers only (cities, zips, neighborhoods)");
         }
+        // unknown state -> 400 before the spatial query runs
+        Long stateId = state == null || state.isBlank() ? null : locationService.requireState(state).getId();
 
-        List<Parcel> parcels = parcelRepository.findFeaturesWithinBoundingBox(coordinates[0], coordinates[1], coordinates[2], coordinates[3], FEATURE_LIMIT + 1);
+        List<Parcel> parcels = parcelRepository.findFeaturesWithinBoundingBox(coordinates[0], coordinates[1], coordinates[2], coordinates[3], FEATURE_LIMIT + 1, stateId);
         boolean truncated = parcels.size() > FEATURE_LIMIT;
         if (truncated) parcels = parcels.subList(0, FEATURE_LIMIT);
 

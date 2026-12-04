@@ -19,8 +19,16 @@ import lombok.AllArgsConstructor;
 public class ParcelController {
     private final ParcelService parcelService;
 
+    /**
+     * Parcels in the visible map area.
+     *
+     * @param bbox {@code minLon,minLat,maxLon,maxLat}
+     * @param state optional state filter (SCRUM-208): two-letter code such as {@code FL}, any case
+     * @return up to 500 parcels; with {@code state}, only that state's parcels; 400 when the state is unknown
+     */
     @GetMapping
-    public ResponseEntity<List<ParcelDTO>> getParcels(@RequestParam String bbox) {
+    public ResponseEntity<List<ParcelDTO>> getParcels(@RequestParam String bbox,
+                                                      @RequestParam(required = false) String state) {
 
         String[] coords = bbox.split(",");
 
@@ -29,7 +37,7 @@ public class ParcelController {
         double xmax = Double.parseDouble(coords[2]);
         double ymax = Double.parseDouble(coords[3]);
 
-        List<ParcelDTO> parcels = parcelService.getParcelsWithinBoundingBox(xmin, ymin, xmax, ymax);
+        List<ParcelDTO> parcels = parcelService.getParcelsWithinBoundingBox(xmin, ymin, xmax, ymax, state);
 
         return ResponseEntity.ok(parcels);
     }

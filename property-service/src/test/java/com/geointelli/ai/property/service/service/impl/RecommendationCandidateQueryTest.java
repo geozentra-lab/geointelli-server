@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.geointelli.ai.property.service.dto.PropertySearchItem;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
 /** Executes the actual Criteria projection against an isolated database, including nullable child folios. */
@@ -32,6 +33,8 @@ class RecommendationCandidateQueryTest {
     private JdbcTemplate jdbc;
     @MockBean
     private PropertySearchValidationService validation;
+    @MockBean
+    private LocationService locationService;
 
     @BeforeEach
     void schema() {

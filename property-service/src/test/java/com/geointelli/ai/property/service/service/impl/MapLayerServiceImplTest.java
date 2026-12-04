@@ -3,12 +3,14 @@ package com.geointelli.ai.property.service.service.impl;
 import com.geointelli.ai.property.service.dto.GeometryDTO;
 import com.geointelli.ai.property.service.dto.MapLayerDTO;
 import com.geointelli.ai.property.service.dto.MapLayerFeaturesDTO;
+import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.enums.MapLayer;
 import com.geointelli.ai.property.service.exception.MapLayerNotFoundException;
 import com.geointelli.ai.property.service.mapper.GeometryMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader;
+import com.geointelli.ai.property.service.service.LocationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -40,6 +42,9 @@ public class MapLayerServiceImplTest {
 
     @Mock
     BoundaryLayerReader boundaryLayerReader;
+
+    @Mock
+    LocationService locationService;
 
     @InjectMocks
     MapLayerServiceImpl mapLayerService;
@@ -147,12 +152,12 @@ public class MapLayerServiceImplTest {
         void whenParcelsInBbox_thenReturnFeatures() {
             //Arrange
             GeometryDTO geometry = new GeometryDTO("MultiPolygon", List.of());
-            when(parcelRepository.findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501))
+            when(parcelRepository.findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, null))
                     .thenReturn(List.of(parcel(1L), parcel(2L)));
             when(geometryMapper.toDTO(any())).thenReturn(geometry);
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(MapLayer.PARCELS.getId(), result.layerId());
@@ -168,11 +173,11 @@ public class MapLayerServiceImplTest {
         void whenMoreParcelsThanLimit_thenTruncateTo500() {
             //Arrange
             List<Parcel> parcels = LongStream.rangeClosed(1, 501).mapToObj(this::parcel).toList();
-            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt()))
+            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt(), isNull()))
                     .thenReturn(parcels);
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(500, result.count());
@@ -183,11 +188,11 @@ public class MapLayerServiceImplTest {
         @Test
         void whenNoParcelsInBbox_thenReturnEmptyFeatures() {
             //Arrange
-            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt()))
+            when(parcelRepository.findFeaturesWithinBoundingBox(anyDouble(), anyDouble(), anyDouble(), anyDouble(), anyInt(), isNull()))
                     .thenReturn(List.of());
 
             //Act
-            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX);
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, null);
 
             //Assert
             assertEquals(0, result.count());
@@ -198,10 +203,53 @@ public class MapLayerServiceImplTest {
         @Test
         void whenBboxHasSpaces_thenAccept() {
             //Act
-            mapLayerService.getLayerFeatures("parcels", "-80.3, 25.7, -80.1, 25.9");
+            mapLayerService.getLayerFeatures("parcels", "-80.3, 25.7, -80.1, 25.9", null);
 
             //Assert
-            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501);
+            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, null);
+        }
+
+        @Test
+        @DisplayName("When a state is given for parcels, then only the parcels of that state's properties are read (SCRUM-208)")
+        void whenStateGiven_thenFilterParcelsByState() {
+            //Arrange
+            StateDTO florida = new StateDTO();
+            florida.setId(12L);
+            florida.setCode("FL");
+            when(locationService.requireState("fl")).thenReturn(florida);
+            when(parcelRepository.findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, 12L))
+                    .thenReturn(List.of(parcel(1L)));
+
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("parcels", BBOX, "fl", null, null);
+
+            //Assert
+            assertEquals(1, result.count());
+            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, 12L);
+            verifyNoInteractions(boundaryLayerReader);
+        }
+
+        @Test
+        @DisplayName("When the parcels state is blank, then every state is read")
+        void whenStateBlank_thenNoStateFilter() {
+            //Act
+            mapLayerService.getLayerFeatures("parcels", BBOX, " ");
+
+            //Assert
+            verify(parcelRepository).findFeaturesWithinBoundingBox(-80.3, 25.7, -80.1, 25.9, 501, null);
+            verifyNoInteractions(locationService);
+        }
+
+        @Test
+        @DisplayName("When the parcels state is unknown, then 400 before the spatial query")
+        void whenStateUnknown_thenThrowBadRequest() {
+            //Arrange
+            when(locationService.requireState("Atlantis")).thenThrow(new IllegalArgumentException("Unknown state: Atlantis"));
+
+            //Act & Assert
+            assertEquals("Unknown state: Atlantis", assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("parcels", BBOX, "Atlantis")).getMessage());
+            verifyNoInteractions(parcelRepository);
         }
 
         @ParameterizedTest
@@ -209,7 +257,7 @@ public class MapLayerServiceImplTest {
         void whenLayerNotSupported_thenThrowNotFound(String layerId) {
             //Act & Assert
             MapLayerNotFoundException ex = assertThrows(MapLayerNotFoundException.class,
-                    () -> mapLayerService.getLayerFeatures(layerId, BBOX));
+                    () -> mapLayerService.getLayerFeatures(layerId, BBOX, null));
             assertEquals("Map layer not supported: " + layerId, ex.getMessage());
             verifyNoInteractions(parcelRepository);
         }
@@ -233,7 +281,7 @@ public class MapLayerServiceImplTest {
         void whenBboxInvalid_thenThrowBadRequest(String bbox) {
             //Act & Assert
             assertThrows(IllegalArgumentException.class,
-                    () -> mapLayerService.getLayerFeatures("parcels", bbox));
+                    () -> mapLayerService.getLayerFeatures("parcels", bbox, null));
             verifyNoInteractions(parcelRepository);
         }
     }
@@ -426,8 +474,12 @@ public class MapLayerServiceImplTest {
                     () -> mapLayerService.getLayerFeatures("zips", MIAMI, "AZ", "12086", null)).getMessage());
             assertEquals("incorporated filters the cities layer only", assertThrows(IllegalArgumentException.class,
                     () -> mapLayerService.getLayerFeatures("zips", MIAMI, null, null, true)).getMessage());
-            assertThrows(IllegalArgumentException.class,
-                    () -> mapLayerService.getLayerFeatures("parcels", MIAMI, "FL", null, null));
+            String parcelsOnly = "county and incorporated filter the boundary layers only (cities, zips, neighborhoods)";
+            assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("parcels", MIAMI, "FL", "12086", null)).getMessage());
+            assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("parcels", MIAMI, null, null, true)).getMessage());
+            verifyNoInteractions(locationService);
             verify(boundaryLayerReader, never()).hasTable(any());
             verify(boundaryLayerReader, never()).findWithinBoundingBox(any(), anyDouble(), anyDouble(), anyDouble(),
                     anyDouble(), any(), any(), any(), anyDouble(), anyInt());

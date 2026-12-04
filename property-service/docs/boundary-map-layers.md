@@ -136,7 +136,7 @@ Before V61 to V63 are applied the boundary layers are simply missing; the list, 
 | Parameter | Layers | Rule |
 |---|---|---|
 | `bbox` | all | Required; four numbers, WGS 84, in range, min before max |
-| `state` | boundary layers | Optional; code or name, any case (`FL`, `Florida`) |
+| `state` | all | Optional; code or name, any case (`FL`, `Florida`); on `parcels` (SCRUM-208) the state of the parcels' properties, blank meaning every state |
 | `county` | boundary layers | Optional; five-digit county FIPS (`12086`); must be in `state` when both are given |
 | `incorporated` | `cities` | Optional; `true` municipalities only, `false` CDPs only |
 
@@ -145,8 +145,8 @@ Before V61 to V63 are applied the boundary layers are simply missing; the list, 
   (`EXACT_OUTLINE_MAX_SPAN_DEGREES`); a wider box gets outlines simplified by its span / 2000 degrees
   (`SIMPLIFY_SPAN_DIVISOR`; a whole state: about 400 m, under one screen pixel). The tables keep the full outlines.
   Measured: a whole-Florida box 621 KB for `cities`, 601 KB for `zips`; a Miami box 34 KB.
-- `parcels` is unchanged: no `properties`, `coverage` or `message` in its answer, and the boundary filters are
-  refused for it (400).
+- `parcels` keeps its answer: no `properties`, `coverage` or `message`. It takes the `state` filter of SCRUM-208
+  ([state-boundaries.md](state-boundaries.md)); `county` and `incorporated` are refused for it (400).
 
 Feature properties:
 
@@ -184,7 +184,7 @@ When it is empty, `message` says so and names what the layer covers:
 | Unknown state, blank state | `400` `Unknown state: XX` / `state must not be blank` |
 | County not five digits / unknown / in another state | `400` `county must be a five-digit county FIPS code` / `Unknown county: 99999` / `county 12086 is not in the state AZ` |
 | `incorporated` on `zips` or `neighborhoods` | `400` `incorporated filters the cities layer only` |
-| `state`, `county` or `incorporated` on `parcels` | `400` |
+| `county` or `incorporated` on `parcels` | `400` `county and incorporated filter the boundary layers only (cities, zips, neighborhoods)` |
 | Unknown layer | `404` |
 | A box with no coverage | `200`, empty `features`, `coverage: []`, `message` |
 | A boundary layer whose migration is not applied, or with nothing loaded | `200`, empty `features`, `coverage: []`, `message` `No cities data is loaded yet` |
@@ -208,12 +208,12 @@ passed** (set `password` and `adminPassword` before running).
 | Bounding boxes | Miami box: 22 places, 33 ZIPs, 104 neighborhoods; Phoenix box: 15 places, 61 ZIPs; Orlando box: 96 neighborhoods |
 | Limit | whole-Florida box: 500 features, `truncated: true`, 621 KB |
 | No coverage | Atlanta box (cities, zips), Hialeah, Kendall and Phoenix boxes (neighborhoods): `200`, empty, `coverage: []`, message |
-| Invalid input | bbox, state, county (format, unknown, other state), `incorporated` on zips, filters on parcels: `400`; unknown layer `404`; no token `401` |
+| Invalid input | bbox, state, county (format, unknown, other state), `incorporated` on zips, `county` on parcels: `400`; unknown layer `404`; no token `401` |
 | Parcels | answer unchanged (`id`, `folio`, `geometry` only) |
 
 ## Tests
 
 | Test | Checks |
 |---|---|
-| `MapLayerServiceImplTest` (reader mocked) | a layer whose table is missing is not listed and never queried; loaded layers follow `parcels` with coverage, count and load time, an empty one is left out; features: missing table gives the "not loaded" answer without a query, exact outlines in a small box, span / 2000 in a wide one, 500 and `truncated`, the no-coverage message with and without a state, every invalid filter refused before a read |
+| `MapLayerServiceImplTest` (reader mocked) | a layer whose table is missing is not listed and never queried; loaded layers follow `parcels` with coverage, count and load time, an empty one is left out; features: missing table gives the "not loaded" answer without a query, exact outlines in a small box, span / 2000 in a wide one, 500 and `truncated`, the no-coverage message with and without a state, every invalid filter refused before a read; on `parcels` the SCRUM-208 state filter is applied (blank: every state; unknown: refused before a read) and `county` and `incorporated` are refused |
 | `BoundaryLayerDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only) | V61 to V63 and the three imports on PostgreSQL + PostGIS: without the tables the list still answers; places stored with their kind, WGS 84, valid MultiPolygons; features largest first, filtered by `incorporated`, county, state and limit; coverage and the Hialeah message; state and county lookup; a re-import keeps ids, removes what left the file and leaves another neighborhood source alone |
