@@ -39,6 +39,9 @@ applications of that organization are read: another organization's applications 
   are left out: they are no longer an exposure.
 - The most recent 200 (highest id first). `totalApplications` is the number in those stages; `analyzedApplications`
   the number analysed; `truncated` is true when there are more than 200.
+- An application whose analysis fails (removed while the card was built, or an error such as an unreadable valuation)
+  is counted in `failedApplications` and in no other figure; the failure is logged with the application id. One
+  application never fails the whole card.
 - A snapshot at `generatedAt`, not filtered by date.
 
 ## How the figures are built
@@ -70,8 +73,9 @@ Rules:
 - **No approval wording.** The card has no "acceptable", "low risk" or "approved" label and no threshold.
 - Every list gives every value in a fixed order, 0 included. A value not listed (for example a new FEMA rating) is
   added at the end.
-- `status`: `OK` with at least one application, `EMPTY` without; `ERROR` is reserved for the composed dashboard
-  (SCRUM-117).
+- `status`: `OK` with at least one application analysed, `EMPTY` without applications, `ERROR` (with `error`) when
+  there are applications but none could be analysed; the composed dashboard (SCRUM-117) also uses `ERROR` when it
+  cannot load the card.
 
 ## Response
 
@@ -79,7 +83,7 @@ Rules:
 {
   "organizationId": 42, "status": "OK", "error": null, "generatedAt": "2026-12-02T10:00:00Z",
   "includedStages": ["DRAFT", "SUBMITTED", "UNDER_REVIEW", "APPROVED", "FUNDED"],
-  "totalApplications": 4, "analyzedApplications": 4, "truncated": false, "currency": "USD",
+  "totalApplications": 4, "analyzedApplications": 4, "failedApplications": 0, "truncated": false, "currency": "USD",
   "collateral": {
     "applicationsWithLtv": 2, "applicationsWithLimitedLtv": 1, "applicationsWithoutLtv": 1,
     "loanAmountWithLtv": 1000000.00, "collateralValueWithLtv": 1200000.00, "aggregateLtvPercent": 83.33,
@@ -137,11 +141,29 @@ Without applications in progress: `status` `EMPTY`, `totalApplications` 0, every
 | Reused | `LenderCollateralAnalysisService.analyze` (SCRUM-180 / SCRUM-181), `LenderOrganizationService.requireAccess` |
 | DTO | `dto/LenderCollateralExposureCardDTO.java` with nested `Collateral`, `Geography`, `RiskSummary`, `Count`, `Exposure`, `CountyExposure` |
 
-No migration, no security change (`/api/dashboards/lender/**` already requires the lender or admin role). No new
-automated tests (ticket); `LenderDashboardControllerTest` only receives a mock of the new service.
+No migration, no security change (`/api/dashboards/lender/**` already requires the lender or admin role).
 
 Cost: one analysis per application (valuation without comparables, location and risk context), at most 200 per call,
-without one long transaction.
+without one long transaction. The risk context takes about 0.1–0.3 s per property, so an organization with 200
+applications in progress waits about 20–60 s for the card; a few applications take well under a second.
+
+## Tests
+
+`LenderCollateralExposureCardServiceImplTest` (organization, applications and analysis mocked):
+
+| Case | Checks |
+|---|---|
+| non-member or unknown organization | the 404 of `requireAccess`, no application read |
+| no application in progress | `EMPTY`, every count 0, `aggregateLtvPercent` null, only the included stages read |
+| applications with and without an LTV | counts by LTV status, totals and aggregate LTV of the applications with an LTV only, reasons of the others |
+| LTV bands | 60, 80 and 100 in the lower band; 60.01, 80.01 and 100.01 in the next |
+| geography and FEMA values | counties by loan amount with a `null` line for an unknown location, risk coverage, missing sections, flood zone and rating as published, `UNKNOWN` when missing, an unlisted rating added at the end |
+| more than 200 applications | the 200 most recent read, `truncated` |
+| one analysis fails (404 or an error) | counted in `failedApplications`, in no other figure; the others are counted; `OK` |
+| every analysis fails | `ERROR` with `error`, every count 0 |
+
+`LenderDashboardControllerTest.CollateralExposureTest`: 200 with the card of the current user, 400 when
+`organizationId` is missing, not a number or rejected, 404 for a non-member.
 
 ## Manual checks (Postman)
 

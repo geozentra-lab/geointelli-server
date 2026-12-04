@@ -258,4 +258,77 @@ public class LenderDashboardControllerTest {
                     .andExpect(status().isNotFound());
         }
     }
+
+    @Nested
+    @DisplayName("Test Collateral Exposure Card Endpoint")
+    class CollateralExposureTest {
+
+        private static final String URL = "/api/dashboards/lender/collateral-exposure";
+
+        private void givenCurrentUser() {
+            User user = new User();
+            user.setId(7L);
+            when(currentUserService.getCurrentUserEntity()).thenReturn(user);
+        }
+
+        @Test
+        @DisplayName("When the organization is given, then return 200 with the card of the current user's organization")
+        void whenValid_thenReturnCard() throws Exception {
+            // Arrange
+            givenCurrentUser();
+            LenderCollateralExposureCardDTO card = new LenderCollateralExposureCardDTO(42L,
+                    LenderCollateralExposureCardDTO.STATUS_OK, null, Instant.parse("2026-12-02T10:00:00Z"),
+                    List.of(), 3, 2, 1, false, "USD",
+                    new LenderCollateralExposureCardDTO.Collateral(1, 1, 0, new BigDecimal("800000.00"),
+                            new BigDecimal("1000000.00"), new BigDecimal("80.00"), List.of(), List.of()),
+                    new LenderCollateralExposureCardDTO.Geography(List.of(), List.of(), List.of()),
+                    new LenderCollateralExposureCardDTO.RiskSummary(List.of(), List.of()), "note",
+                    LenderCollateralAnalysisDTO.DISCLAIMER);
+            when(collateralExposureService.getCard(7L, 42L)).thenReturn(card);
+
+            // Act & Assert
+            mockMvc.perform(get(URL).param("organizationId", "42"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.organizationId").value(42))
+                    .andExpect(jsonPath("$.status").value("OK"))
+                    .andExpect(jsonPath("$.analyzedApplications").value(2))
+                    .andExpect(jsonPath("$.failedApplications").value(1))
+                    .andExpect(jsonPath("$.collateral.aggregateLtvPercent").value(80.00))
+                    .andExpect(jsonPath("$.generatedAt").value("2026-12-02T10:00:00Z"))
+                    .andExpect(jsonPath("$.disclaimer").value(LenderCollateralAnalysisDTO.DISCLAIMER));
+        }
+
+        @Test
+        @DisplayName("When organizationId is missing or not a number, then return 400 without calling the service")
+        void whenOrganizationInvalid_thenReturn400() throws Exception {
+            // Act & Assert
+            mockMvc.perform(get(URL)).andExpect(status().isBadRequest());
+            mockMvc.perform(get(URL).param("organizationId", "abc")).andExpect(status().isBadRequest());
+            verifyNoInteractions(collateralExposureService);
+        }
+
+        @Test
+        @DisplayName("When the service rejects the organization id, then return 400")
+        void whenServiceRejectsId_thenReturn400() throws Exception {
+            // Arrange
+            givenCurrentUser();
+            when(collateralExposureService.getCard(7L, 0L))
+                    .thenThrow(new IllegalArgumentException("organizationId must be positive"));
+
+            // Act & Assert
+            mockMvc.perform(get(URL).param("organizationId", "0")).andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("When the user is not a member, then return 404")
+        void whenNotMember_thenReturn404() throws Exception {
+            // Arrange
+            givenCurrentUser();
+            when(collateralExposureService.getCard(7L, 9L))
+                    .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Organization not found"));
+
+            // Act & Assert
+            mockMvc.perform(get(URL).param("organizationId", "9")).andExpect(status().isNotFound());
+        }
+    }
 }

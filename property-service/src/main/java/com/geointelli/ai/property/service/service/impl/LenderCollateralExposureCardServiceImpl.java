@@ -12,6 +12,7 @@ import com.geointelli.ai.property.service.repository.LenderApplicationRepository
 import com.geointelli.ai.property.service.service.LenderCollateralAnalysisService;
 import com.geointelli.ai.property.service.service.LenderCollateralExposureCardService;
 import com.geointelli.ai.property.service.service.LenderOrganizationService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -30,8 +31,10 @@ import java.util.Map;
 /**
  * Calls the collateral analysis for each application in progress, then counts the results. Nothing is calculated
  * again: the LTV, the location and the FEMA values are those of the analysis. Each repository read runs in its own
- * read-only transaction, as in the analysis.
+ * read-only transaction, as in the analysis. An application whose analysis fails (removed meanwhile, or an error) is
+ * counted in failedApplications and left out of the other figures, so one application never fails the whole card.
  */
+@Slf4j
 @Service
 public class LenderCollateralExposureCardServiceImpl implements LenderCollateralExposureCardService {
 
@@ -42,6 +45,8 @@ public class LenderCollateralExposureCardServiceImpl implements LenderCollateral
     static final String NOTE = "Sum of the collateral analysis of each application in progress or funded, as of "
             + "generatedAt. Applications without a value or without risk data are counted apart, never as 0 or as "
             + "low risk. The flood zone and the hazard rating are FEMA's own values; GeoZentra adds no score.";
+
+    static final String ALL_FAILED = "No application could be analysed; try again later";
 
     static final String SFHA_IN = "IN_SPECIAL_FLOOD_HAZARD_AREA";
     static final String SFHA_OUT = "OUTSIDE_SPECIAL_FLOOD_HAZARD_AREA";
@@ -97,9 +102,19 @@ public class LenderCollateralExposureCardServiceImpl implements LenderCollateral
         Map<String, Exposure> hazardRating = exposures("Very High", "Relatively High", "Relatively Moderate",
                 "Relatively Low", "Very Low", LenderCollateralExposureCardDTO.UNKNOWN);
 
+        int failed = 0;
         for (LenderApplication application : recent) {
             // Reuse: the same analysis as GET /api/lender/applications/{id}/collateral-analysis
-            LenderCollateralAnalysisDTO analysis = analyses.analyze(actor, organizationId, application.getId());
+            LenderCollateralAnalysisDTO analysis;
+            try {
+                analysis = analyses.analyze(actor, organizationId, application.getId());
+            } catch (RuntimeException e) {
+                // Removed while the card was built (404), or an error: counted apart, never in the other figures
+                failed++;
+                log.warn("Collateral analysis of application {} of organization {} failed for the exposure card",
+                        application.getId(), organizationId, e);
+                continue;
+            }
             BigDecimal loan = analysis.loanAmount();
 
             // Collateral and LTV
@@ -145,10 +160,19 @@ public class LenderCollateralExposureCardServiceImpl implements LenderCollateral
         List<CountyExposure> counties = new ArrayList<>(byCounty.values());
         counties.sort(Comparator.comparing(CountyExposure::loanAmount).reversed());
 
-        String status = total == 0 ? LenderCollateralExposureCardDTO.STATUS_EMPTY
-                : LenderCollateralExposureCardDTO.STATUS_OK;
-        return new LenderCollateralExposureCardDTO(organizationId, status, null, clock.instant(), INCLUDED_STAGES,
-                total, recent.size(), total > recent.size(), "USD",
+        int analyzed = recent.size() - failed;
+        String status;
+        String error = null;
+        if (total == 0) {
+            status = LenderCollateralExposureCardDTO.STATUS_EMPTY;
+        } else if (analyzed == 0 && failed > 0) {
+            status = LenderCollateralExposureCardDTO.STATUS_ERROR;
+            error = ALL_FAILED;
+        } else {
+            status = LenderCollateralExposureCardDTO.STATUS_OK;
+        }
+        return new LenderCollateralExposureCardDTO(organizationId, status, error, clock.instant(), INCLUDED_STAGES,
+                total, analyzed, failed, total > recent.size(), "USD",
                 new LenderCollateralExposureCardDTO.Collateral(withLtv, withLimitedLtv, withoutLtv, loanWithLtv,
                         valueWithLtv, aggregateLtv, counts(ltvBands), counts(missingValuation)),
                 new LenderCollateralExposureCardDTO.Geography(List.copyOf(counties), counts(riskCoverage),

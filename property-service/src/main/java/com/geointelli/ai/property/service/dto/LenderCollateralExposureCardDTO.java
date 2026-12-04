@@ -17,8 +17,9 @@ import java.util.List;
 public record LenderCollateralExposureCardDTO(
         @Schema(description = "Organization the applications belong to", example = "42")
         Long organizationId,
-        @Schema(description = "OK with at least one application, EMPTY otherwise, ERROR when the composed dashboard "
-                + "could not load this card", example = STATUS_OK)
+        @Schema(description = "OK with at least one application analysed, EMPTY without applications, ERROR when "
+                + "no application could be analysed (or when the composed dashboard could not load this card)",
+                example = STATUS_OK)
         String status,
         @Schema(description = "Why the card failed; null unless status is ERROR")
         String error,
@@ -30,9 +31,12 @@ public record LenderCollateralExposureCardDTO(
         List<LenderApplicationStage> includedStages,
         @Schema(description = "Applications of the organization in the included stages", example = "6")
         long totalApplications,
-        @Schema(description = "Applications analysed: the most recent ones, at most " + MAX_APPLICATIONS,
-                example = "6")
+        @Schema(description = "Applications analysed: the most recent ones, at most " + MAX_APPLICATIONS
+                + ", without the failed ones", example = "6")
         int analyzedApplications,
+        @Schema(description = "Applications whose analysis could not be read (removed while the card was built, or "
+                + "an error); they are in no other figure", example = "0")
+        int failedApplications,
         @Schema(description = "True when only the most recent " + MAX_APPLICATIONS + " applications were analysed")
         boolean truncated,
         @Schema(description = "Currency of every amount", example = "USD")
