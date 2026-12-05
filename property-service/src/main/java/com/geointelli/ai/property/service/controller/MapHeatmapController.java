@@ -38,11 +38,13 @@ public class MapHeatmapController {
     @Operation(summary = "ZIP heatmap of a county", description = "One feature per ZIP area of the county (Census "
             + "ZCTA, by ZIP code) with its outline simplified for display, a label point inside it and six values: "
             + "price (median asking price), pricePerSqft, activeListings and priceChange12m (against the same month "
-            + "one year earlier) from the ZIP's newest calendar month of listing evidence; rent (newest median rent "
-            + "per month, all sizes) and grossYield (rent x 12 / price x 100). One listing provider and one rent "
-            + "provider serve the whole answer, so the ZIPs compare. Each value has its unit, period, source and a "
-            + "status: AVAILABLE, INSUFFICIENT_DATA (prices behind fewer than 10 active listings) or NO_DATA with "
-            + "the reason, never 0. legend gives the smallest and largest available value of each metric.")
+            + "one year earlier) from the ZIP's newest calendar month of listing evidence; rent (median rent per "
+            + "month of the newest calendar month, all sizes) and grossYield (rent x 12 / price x 100). One listing "
+            + "provider and one rent provider serve the whole answer, so the ZIPs compare. Each value has its unit, "
+            + "period, source and a status: AVAILABLE, INSUFFICIENT_DATA (a price for which the provider reports "
+            + "fewer than 10 active listings, a rent behind fewer than 10 reported listings, leases or survey units, "
+            + "or a yield whose rent and price months are more than 12 months apart) or NO_DATA with the reason, "
+            + "never 0. legend gives the smallest and largest available value of each metric.")
     @ApiResponse(responseCode = "200", description = "The ZIP areas and their values; no features and a message "
             + "when no ZIP area is loaded for the county")
     @ApiResponse(responseCode = "400", description = "county missing, not five digits or unknown")

@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -68,11 +69,14 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
             new MetricDefinitionDTO(ACTIVE_LISTINGS, "Homes for sale", COUNT, "Active listings of the same month"),
             new MetricDefinitionDTO(PRICE_CHANGE, "12 month price change", PERCENT, "Median asking price of the same "
                     + "month compared with the same month one year earlier, in percent"),
-            new MetricDefinitionDTO(RENT, "Median rent", USD_PER_MONTH, "Newest median rent per month of the ZIP, all "
-                    + "sizes together"),
+            new MetricDefinitionDTO(RENT, "Median rent", USD_PER_MONTH, "Median rent per month of the ZIP's newest "
+                    + "calendar month with a rent, all sizes together"),
             new MetricDefinitionDTO(GROSS_YIELD, "Estimated gross rental yield", PERCENT, "Median rent x 12 divided by "
-                    + "the median asking price, times 100: an estimate before vacancy, expenses and financing"));
+                    + "the median asking price, times 100, each from its newest calendar month and at most "
+                    + MAX_YIELD_MONTHS_APART + " months apart: an estimate from two sources, before vacancy, expenses "
+                    + "and financing"));
 
+    private static final String ASKING = "ASKING";
     private static final Pattern COUNTY_FIPS = Pattern.compile("[0-9]{5}");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal TWELVE = BigDecimal.valueOf(12);
@@ -133,7 +137,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
     }
 
     /**
-     * The rent provider, its rent type and its newest median rent per ZIP.
+     * The rent provider, its rent type and its newest calendar month's median rent per ZIP.
      *
      * @param missing why a ZIP without a rent has no rent value
      */
@@ -174,8 +178,9 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
                 .map(c -> c.source() + " (" + c.evidenceType() + ")").sorted()
                 .forEach(sources.getOtherRentSources()::add);
         if (chosen.isEmpty()) {
-            return new Rents(null, null, Map.of(), zip -> "No median rent (ACTUAL observations, monthly amounts, all "
-                    + "sizes) is imported for the ZIPs of " + place + "; estimates such as survey figures are not used");
+            return new Rents(null, null, Map.of(), zip -> "No actual monthly median rent of all home sizes over one "
+                    + "calendar month is imported for the ZIPs of " + place + " (estimates, annual amounts, "
+                    + "per-bedroom figures and rows of other periods, e.g. ACS 5-year figures, are not used)");
         }
         SourceCoverage rent = chosen.get();
         sources.setRent(rent.source());
@@ -183,13 +188,18 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
         sources.setRentZips(rent.zipCount());
         Map<String, RentObservation> observations = reader.newestRents(fips, rent.source(), rent.evidenceType())
                 .stream().collect(Collectors.toMap(RentObservation::zcta, o -> o, (first, second) -> first));
-        return new Rents(rent.source(), rent.evidenceType(), observations, zip -> "No ACTUAL monthly median rent for "
-                + "all sizes from " + rent.source() + " (" + rent.evidenceType() + ") for ZIP " + zip);
+        return new Rents(rent.source(), rent.evidenceType(), observations, zip -> "No actual monthly median rent of "
+                + "all home sizes over one calendar month from " + rent.source() + " (" + rent.evidenceType()
+                + ") for ZIP " + zip);
     }
 
-    /** The provider covering the most ZIPs; on a tie the first by code (then by rent type). */
+    /**
+     * The provider covering the most ZIPs; on a tie ASKING rents before ACHIEVED ones (as the area summary of
+     * SCRUM-217), then the first by code.
+     */
     private static Optional<SourceCoverage> widest(List<SourceCoverage> coverage) {
         return coverage.stream().min(Comparator.comparingInt(SourceCoverage::zipCount).reversed()
+                .thenComparingInt(c -> ASKING.equals(c.evidenceType()) ? 0 : 1)
                 .thenComparing(SourceCoverage::source)
                 .thenComparing(c -> Objects.requireNonNullElse(c.evidenceType(), "")));
     }
@@ -219,7 +229,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
         return feature;
     }
 
-    /** A price figure of the newest month, given only when at least MIN_SAMPLE active listings stand behind it. */
+    /** A price figure of the newest month; INSUFFICIENT_DATA when the provider reports too few active listings. */
     private static MetricValueDTO askingFigure(Listings listings, String zip, ListingMonth month, BigDecimal figure,
             String unit, String what) {
         MetricValueDTO v = value(unit, listings.source());
@@ -230,7 +240,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
                     + label(month.periodStart()));
         }
         v.setSampleSize(month.activeListings());
-        String tooFew = tooFewListings(listings.source(), month.activeListings(), month.periodStart());
+        String tooFew = tooFewListings(month.activeListings(), month.periodStart());
         return tooFew != null ? insufficient(v, tooFew) : available(v, figure);
     }
 
@@ -255,7 +265,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
                     + label(month.periodStart()));
         }
         v.setSampleSize(month.activeListings());
-        String tooFew = tooFewListings(listings.source(), month.activeListings(), month.periodStart());
+        String tooFew = tooFewListings(month.activeListings(), month.periodStart());
         if (tooFew != null) return insufficient(v, tooFew);
 
         LocalDate yearEarlier = month.periodStart().minusYears(1);
@@ -271,7 +281,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
                     + " for " + label(yearEarlier));
         }
         v.setPreviousValue(previous);
-        String previousTooFew = tooFewListings(listings.source(), month.previousActiveListings(), yearEarlier);
+        String previousTooFew = tooFewListings(month.previousActiveListings(), yearEarlier);
         if (previousTooFew != null) return insufficient(v, previousTooFew);
         if (previous.signum() <= 0) {
             return insufficient(v, "The median asking price of " + label(yearEarlier) + " is zero");
@@ -280,6 +290,7 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
                 .divide(previous, 1, RoundingMode.HALF_UP));
     }
 
+    /** The newest month's median rent; INSUFFICIENT_DATA when the provider reports too small a sample. */
     private static MetricValueDTO rent(Rents rents, String zip) {
         MetricValueDTO v = value(USD_PER_MONTH, rents.source());
         v.setRentType(rents.type());
@@ -287,10 +298,19 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
         if (observation == null) return noData(v, rents.missing().apply(zip));
         v.setPeriodStart(observation.periodStart());
         v.setPeriodEnd(observation.periodEnd());
+        v.setSampleSize(observation.sampleCount());
+        if (observation.sampleCount() != null && observation.sampleCount() < MIN_SAMPLE) {
+            return insufficient(v, observation.sampleCount() + " listings, leases or survey units behind the median "
+                    + "rent of " + label(observation.periodStart()) + ", at least " + MIN_SAMPLE + " are needed");
+        }
         return available(v, observation.medianRent());
     }
 
-    /** Median rent x 12 / median asking price x 100; each part keeps its own period and provider. */
+    /**
+     * Median rent x 12 / median asking price x 100; each part keeps its own period and provider, and the two months
+     * may be at most {@link MapHeatmapService#MAX_YIELD_MONTHS_APART} apart. The checks run in the order of the area summary
+     * (SCRUM-217): rent, price, months apart.
+     */
     private static MetricValueDTO grossYield(MetricValueDTO price, MetricValueDTO rent) {
         MetricValueDTO v = value(PERCENT, price.getSource());
         v.setPeriodStart(price.getPeriodStart());
@@ -300,26 +320,36 @@ public class MapHeatmapServiceImpl implements MapHeatmapService {
         v.setRentType(rent.getRentType());
         v.setRentPeriodStart(rent.getPeriodStart());
         v.setRentPeriodEnd(rent.getPeriodEnd());
-        if (MapHeatmapDTO.STATUS_NO_DATA.equals(price.getStatus())) {
-            return noData(v, "Needs the median asking price: " + price.getStatusReason());
-        }
         if (MapHeatmapDTO.STATUS_NO_DATA.equals(rent.getStatus())) {
             return noData(v, "Needs the median rent: " + rent.getStatusReason());
         }
+        if (MapHeatmapDTO.STATUS_NO_DATA.equals(price.getStatus())) {
+            return noData(v, "Needs the median asking price: " + price.getStatusReason());
+        }
+        if (MapHeatmapDTO.STATUS_INSUFFICIENT_DATA.equals(rent.getStatus())) {
+            return insufficient(v, "Needs the median rent: " + rent.getStatusReason());
+        }
         if (MapHeatmapDTO.STATUS_INSUFFICIENT_DATA.equals(price.getStatus())) {
             return insufficient(v, "Needs the median asking price: " + price.getStatusReason());
+        }
+        long apart = Math.abs(ChronoUnit.MONTHS.between(YearMonth.from(rent.getPeriodStart()),
+                YearMonth.from(price.getPeriodStart())));
+        if (apart > MAX_YIELD_MONTHS_APART) {
+            return insufficient(v, "The newest rent (" + label(rent.getPeriodStart()) + ") and the newest asking "
+                    + "price (" + label(price.getPeriodStart()) + ") are " + apart + " months apart, at most "
+                    + MAX_YIELD_MONTHS_APART + " are allowed");
         }
         if (price.getValue().signum() <= 0) return insufficient(v, "The median asking price is zero");
         return available(v, rent.getValue().multiply(TWELVE).multiply(HUNDRED)
                 .divide(price.getValue(), 2, RoundingMode.HALF_UP));
     }
 
-    /** Why a listing figure of this month is not given, or null when enough listings stand behind it. */
-    private static String tooFewListings(String source, Integer active, LocalDate month) {
-        if (active == null) {
-            return source + " does not report how many active listings its " + label(month) + " figures are based on";
-        }
-        if (active < MIN_SAMPLE) {
+    /**
+     * Why a listing figure of this month is not given: the provider reports fewer than MIN_SAMPLE active listings.
+     * Null when it reports enough or no count at all (the provider's figure is then taken as is, as in SCRUM-135).
+     */
+    private static String tooFewListings(Integer active, LocalDate month) {
+        if (active != null && active < MIN_SAMPLE) {
             return active + " active listings in " + label(month) + ", at least " + MIN_SAMPLE + " are needed";
         }
         return null;

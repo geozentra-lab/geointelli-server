@@ -39,14 +39,18 @@ import com.geointelli.ai.property.service.service.impl.MapHeatmapServiceImpl;
  * whose name ends with _test, dropped afterwards; never the application's database.
  * Fixture: three Miami-Dade ZIP areas (one shared with Broward), one Broward-only ZIP, and market and rent rows that
  * the rules must keep or leave out (estimates, a weekly figure, a recorded-sales row, one bedroom size, annual
- * amounts, a row without median rent).
+ * amounts, a row without median rent, monthly rents over a year or a window not starting on the first of a month),
+ * plus a listing month without an active listing count, a thin rent sample and a rent 13 months before the price.
  */
 @EnabledIfEnvironmentVariable(named = "ENVIRONMENTAL_TEST_DB_URL", matches = ".+")
 class MapHeatmapDatabaseTest {
 
     private static final String SCHEMA = "heatmap_test_" + UUID.randomUUID().toString().replace("-", "");
     private static final String MIAMI_DADE = "12086";
+    private static final LocalDate SEP_2025 = LocalDate.of(2025, 9, 1);
     private static final LocalDate OCT_2025 = LocalDate.of(2025, 10, 1);
+    private static final LocalDate JAN_2026 = LocalDate.of(2026, 1, 1);
+    private static final LocalDate DEC_2026_END = LocalDate.of(2026, 12, 31);
     private static final LocalDate SEP_2026 = LocalDate.of(2026, 9, 1);
     private static final LocalDate OCT_2026 = LocalDate.of(2026, 10, 1);
     private static final LocalDate NOV_2026 = LocalDate.of(2026, 11, 1);
@@ -94,6 +98,8 @@ class MapHeatmapDatabaseTest {
         listing("PROV_A", "33139", NOV_2026, end(NOV_2026), "ESTIMATE", 60, "950000", "820");
         listing("PROV_A", "33139", NOV_2026, NOV_2026.plusDays(6), "ACTUAL", 70, "990000", "830");
         listing("PROV_A", "33009", OCT_2026, end(OCT_2026), "ACTUAL", 40, "700000", "500");
+        // 33023: no active listing count, so the provider's figures are taken as is
+        listing("PROV_A", "33023", OCT_2026, end(OCT_2026), "ACTUAL", null, "600000", "450");
         // PROV_B: one Miami-Dade ZIP and one Broward-only ZIP; PROV_C: estimates only
         listing("PROV_B", "33130", OCT_2026, end(OCT_2026), "ACTUAL", 95, "455000", "405");
         listing("PROV_B", "33009", OCT_2026, end(OCT_2026), "ACTUAL", 45, "710000", "505");
@@ -104,16 +110,25 @@ class MapHeatmapDatabaseTest {
                 VALUES ('SALE', 'PROV_S', 'ZIP', '33139', ?, ?, 30, 880000, now(), now(), now())""",
                 OCT_2026, end(OCT_2026));
 
-        // RENT_X ASKING: two ZIPs, with rows of one bedroom size and annual amounts to leave out
-        rent("RENT_X", "ASKING", "33130", SEP_2026, end(SEP_2026), "ACTUAL", "MONTHLY", null, "2000");
-        rent("RENT_X", "ASKING", "33130", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "2100");
-        rent("RENT_X", "ASKING", "33130", NOV_2026, end(NOV_2026), "ACTUAL", "ANNUAL", null, "26000");
-        rent("RENT_X", "ASKING", "33139", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "3500");
-        rent("RENT_X", "ASKING", "33139", NOV_2026, end(NOV_2026), "ACTUAL", "MONTHLY", 2, "5000");
-        // RENT_Y ACHIEVED: one ZIP; ACS: a survey estimate over five years, never read
-        rent("RENT_Y", "ACHIEVED", "33130", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "1900");
+        // RENT_X ASKING: three ZIPs, with rows of one bedroom size, annual amounts and other periods to leave out
+        rent("RENT_X", "ASKING", "33130", SEP_2026, end(SEP_2026), "ACTUAL", "MONTHLY", null, "2000", 30);
+        rent("RENT_X", "ASKING", "33130", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "2100", 25);
+        rent("RENT_X", "ASKING", "33130", NOV_2026, end(NOV_2026), "ACTUAL", "ANNUAL", null, "26000", 25);
+        rent("RENT_X", "ASKING", "33130", JAN_2026, DEC_2026_END, "ACTUAL", "MONTHLY", null, "2400", 300);
+        // 33139: a thin sample; the newer window starting mid-month is not a calendar month
+        rent("RENT_X", "ASKING", "33139", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "3500", 6);
+        rent("RENT_X", "ASKING", "33139", NOV_2026, end(NOV_2026), "ACTUAL", "MONTHLY", 2, "5000", 40);
+        rent("RENT_X", "ASKING", "33139", NOV_2026.plusDays(14), DEC_2026_END.minusDays(17), "ACTUAL", "MONTHLY",
+                null, "3900", 40);
+        // 33023: the newest rent is 13 months older than the newest listing month
+        rent("RENT_X", "ASKING", "33023", SEP_2025, end(SEP_2025), "ACTUAL", "MONTHLY", null, "2600", 30);
+        // RENT_Y ACHIEVED and RENT_Z ASKING: one ZIP each (a yearly window of RENT_Y does not count);
+        // ACS: a survey estimate over five years, never read
+        rent("RENT_Y", "ACHIEVED", "33130", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "1900", null);
+        rent("RENT_Y", "ACHIEVED", "33139", JAN_2026, DEC_2026_END, "ACTUAL", "MONTHLY", null, "2800", null);
+        rent("RENT_Z", "ASKING", "33139", OCT_2026, end(OCT_2026), "ACTUAL", "MONTHLY", null, "3400", null);
         rent("ACS", "ACHIEVED", "33130", LocalDate.of(2020, 1, 1), LocalDate.of(2024, 12, 31), "ESTIMATE", "MONTHLY",
-                null, "1700");
+                null, "1700", 900);
         jdbc.update("""
                 INSERT INTO rent_evidence_observations (evidence_type, source, geography_level, geography_code,
                     period_start, period_end, rent_period, average_rent, imported_at, created_at, updated_at)
@@ -140,8 +155,8 @@ class MapHeatmapDatabaseTest {
                     'zcta_12.csv')""", zcta, counties, minLng, minLat, maxLng, maxLat);
     }
 
-    private static void listing(String source, String zcta, LocalDate start, LocalDate end, String kind, int active,
-                                String price, String perSqft) {
+    private static void listing(String source, String zcta, LocalDate start, LocalDate end, String kind,
+                                Integer active, String price, String perSqft) {
         jdbc.update("""
                 INSERT INTO market_evidence_observations (evidence_type, source, geography_level, geography_code,
                     period_start, period_end, observation_kind, active_listing_count, median_asking_price,
@@ -151,13 +166,13 @@ class MapHeatmapDatabaseTest {
     }
 
     private static void rent(String source, String type, String zcta, LocalDate start, LocalDate end, String kind,
-                             String rentPeriod, Integer bedrooms, String median) {
+                             String rentPeriod, Integer bedrooms, String median, Integer sampleCount) {
         jdbc.update("""
                 INSERT INTO rent_evidence_observations (evidence_type, source, geography_level, geography_code,
-                    period_start, period_end, observation_kind, rent_period, bedrooms, median_rent, imported_at,
-                    created_at, updated_at)
-                VALUES (?, ?, 'ZIP', ?, ?, ?, ?, ?, ?, ?, now(), now(), now())""",
-                type, source, zcta, start, end, kind, rentPeriod, bedrooms, new BigDecimal(median));
+                    period_start, period_end, observation_kind, rent_period, bedrooms, median_rent, sample_count,
+                    imported_at, created_at, updated_at)
+                VALUES (?, ?, 'ZIP', ?, ?, ?, ?, ?, ?, ?, ?, now(), now(), now())""",
+                type, source, zcta, start, end, kind, rentPeriod, bedrooms, new BigDecimal(median), sampleCount);
     }
 
     private static <T> Map<String, T> byZip(List<T> rows, Function<T, String> zip) {
@@ -192,7 +207,7 @@ class MapHeatmapDatabaseTest {
     @Test
     @DisplayName("Listing providers: ACTUAL calendar-month ASKING rows of the county's ZIPs, the widest first")
     void listingSources() {
-        assertThat(reader.listingSources(MIAMI_DADE)).containsExactly(new SourceCoverage("PROV_A", null, 2),
+        assertThat(reader.listingSources(MIAMI_DADE)).containsExactly(new SourceCoverage("PROV_A", null, 3),
                 new SourceCoverage("PROV_B", null, 1));
     }
 
@@ -201,7 +216,8 @@ class MapHeatmapDatabaseTest {
     void newestListingMonths() {
         Map<String, ListingMonth> months = byZip(reader.newestListingMonths(MIAMI_DADE, "PROV_A"), ListingMonth::zcta);
 
-        assertThat(months).containsOnlyKeys("33130", "33139");
+        assertThat(months).containsOnlyKeys("33023", "33130", "33139");
+        assertThat(months.get("33023").activeListings()).isNull();
         assertThat(months.get("33130")).isEqualTo(new ListingMonth("33130", OCT_2026, end(OCT_2026), 100,
                 new BigDecimal("450000.00"), new BigDecimal("400.00"), OCT_2025, end(OCT_2025), 80,
                 new BigDecimal("400000.00")));
@@ -212,17 +228,22 @@ class MapHeatmapDatabaseTest {
     }
 
     @Test
-    @DisplayName("Rent providers and newest rents: ACTUAL, monthly amounts, all sizes, with a median rent only")
+    @DisplayName("Rent providers and newest rents: ACTUAL monthly amounts of all sizes over one calendar month only")
     void rents() {
-        assertThat(reader.rentSources(MIAMI_DADE)).containsExactly(new SourceCoverage("RENT_X", "ASKING", 2),
-                new SourceCoverage("RENT_Y", "ACHIEVED", 1));
+        // equal coverage: ASKING before ACHIEVED, then by code
+        assertThat(reader.rentSources(MIAMI_DADE)).containsExactly(new SourceCoverage("RENT_X", "ASKING", 3),
+                new SourceCoverage("RENT_Z", "ASKING", 1), new SourceCoverage("RENT_Y", "ACHIEVED", 1));
 
         Map<String, RentObservation> rents = byZip(reader.newestRents(MIAMI_DADE, "RENT_X", "ASKING"),
                 RentObservation::zcta);
-        assertThat(rents).containsOnlyKeys("33130", "33139");
+        assertThat(rents).containsOnlyKeys("33023", "33130", "33139");
+        // not the yearly window ending in December
         assertThat(rents.get("33130")).isEqualTo(new RentObservation("33130", OCT_2026, end(OCT_2026),
-                new BigDecimal("2100.00")));
-        assertThat(rents.get("33139").medianRent()).isEqualByComparingTo("3500");
+                new BigDecimal("2100.00"), 25));
+        // not the window starting on 15 November
+        assertThat(rents.get("33139")).isEqualTo(new RentObservation("33139", OCT_2026, end(OCT_2026),
+                new BigDecimal("3500.00"), 6));
+        assertThat(rents.get("33023").periodStart()).isEqualTo(SEP_2025);
     }
 
     @Test
@@ -234,7 +255,7 @@ class MapHeatmapDatabaseTest {
         assertThat(heatmap.getSources().getMarket()).isEqualTo("PROV_A");
         assertThat(heatmap.getSources().getOtherMarketSources()).containsExactly("PROV_B");
         assertThat(heatmap.getSources().getRent()).isEqualTo("RENT_X");
-        assertThat(heatmap.getSources().getOtherRentSources()).containsExactly("RENT_Y (ACHIEVED)");
+        assertThat(heatmap.getSources().getOtherRentSources()).containsExactly("RENT_Y (ACHIEVED)", "RENT_Z (ASKING)");
         Map<String, Map<String, MetricValueDTO>> zips = heatmap.getFeatures().stream()
                 .collect(Collectors.toMap(MapHeatmapDTO.ZipFeatureDTO::getZcta, MapHeatmapDTO.ZipFeatureDTO::getMetrics));
 
@@ -243,12 +264,30 @@ class MapHeatmapDatabaseTest {
         assertThat(zips.get("33130").get("priceChange12m").getValue()).isEqualByComparingTo("12.5");
         // 2100 x 12 x 100 / 450000 = 5.60
         assertThat(zips.get("33130").get("grossYield").getValue()).isEqualByComparingTo("5.60");
+        assertThat(zips.get("33130").get("rent").getSampleSize()).isEqualTo(25);
+
+        // 5 active listings and a rent behind 6 units: both INSUFFICIENT_DATA, the yield names the rent first
         assertThat(zips.get("33139").get("price").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
-        assertThat(zips.get("33139").get("rent").getValue()).isEqualByComparingTo("3500");
-        assertThat(zips.get("33023").get("price").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
-        assertThat(zips.get("33023").get("rent").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(zips.get("33139").get("rent").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(zips.get("33139").get("rent").getStatusReason())
+                .isEqualTo("6 listings, leases or survey units behind the median rent of 2026-10, at least 10 are needed");
+        assertThat(zips.get("33139").get("grossYield").getStatusReason()).startsWith("Needs the median rent: 6 ");
+
+        // no active listing count: the price stands; the rent of 2025-09 is too old for a yield with 2026-10
+        assertThat(zips.get("33023").get("price").getValue()).isEqualByComparingTo("600000");
+        assertThat(zips.get("33023").get("price").getSampleSize()).isNull();
+        assertThat(zips.get("33023").get("activeListings").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(zips.get("33023").get("rent").getValue()).isEqualByComparingTo("2600");
+        MetricValueDTO staleYield = zips.get("33023").get("grossYield");
+        assertThat(staleYield.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(staleYield.getStatusReason()).isEqualTo("The newest rent (2025-09) and the newest asking price "
+                + "(2026-10) are 13 months apart, at most 12 are allowed");
+
         assertThat(heatmap.getLegend().get("price").getMin()).isEqualByComparingTo("450000");
-        assertThat(heatmap.getLegend().get("rent").getMax()).isEqualByComparingTo("3500");
+        assertThat(heatmap.getLegend().get("price").getMax()).isEqualByComparingTo("600000");
+        assertThat(heatmap.getLegend().get("rent").getMin()).isEqualByComparingTo("2100");
+        assertThat(heatmap.getLegend().get("rent").getMax()).isEqualByComparingTo("2600");
+        assertThat(heatmap.getLegend().get("grossYield").getAvailable()).isEqualTo(1);
         assertThat(heatmap.getMessage()).isNull();
     }
 }

@@ -75,11 +75,13 @@ public interface HeatmapReader {
      * The newest median rent of one ZIP from one provider and rent type.
      *
      * @param zcta        the ZIP
-     * @param periodStart first day of the observation period (a month, a year or a survey window)
-     * @param periodEnd   last day of the observation period
+     * @param periodStart first day of the calendar month
+     * @param periodEnd   last day of that month
      * @param medianRent  median rent per month
+     * @param sampleCount listings, leases or survey units behind the median; null when the provider does not report it
      */
-    record RentObservation(String zcta, LocalDate periodStart, LocalDate periodEnd, BigDecimal medianRent) {}
+    record RentObservation(String zcta, LocalDate periodStart, LocalDate periodEnd, BigDecimal medianRent,
+                           Integer sampleCount) {}
 
     /**
      * Whether a table exists on the search path, so an endpoint whose migration has not been applied still answers.
@@ -113,14 +115,15 @@ public interface HeatmapReader {
 
     /**
      * Providers and rent types of median rents for the county's ZIPs: ACTUAL observations with monthly amounts for
-     * all sizes together ({@code bedrooms} null) and a median rent; the pair covering the most ZIPs first, then by
-     * provider code and type.
+     * all sizes together ({@code bedrooms} null) and a median rent that cover exactly one calendar month (estimates,
+     * annual amounts and rows of other periods, e.g. ACS 5-year windows, are never read); the pair covering the most
+     * ZIPs first, then ASKING before ACHIEVED, then by provider code.
      */
     List<SourceCoverage> rentSources(String countyFips5);
 
     /**
-     * For each ZIP of the county, the newest median rent of the provider and rent type, with the same filters as
-     * {@link #rentSources}: the period ending last, then the one starting last (a month before a yearly window).
+     * For each ZIP of the county, the newest calendar month's median rent of the provider and rent type, with the
+     * same filters as {@link #rentSources}, and the sample count the provider reports for it.
      */
     List<RentObservation> newestRents(String countyFips5, String source, String evidenceType);
 }

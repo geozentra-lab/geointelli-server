@@ -14,23 +14,31 @@ import com.geointelli.ai.property.service.dto.MapHeatmapDTO;
  *   <tr><td>activeListings</td><td>homes for sale in that month</td><td>COUNT</td></tr>
  *   <tr><td>priceChange12m</td><td>median asking price of that month against the same month one year earlier
  *       </td><td>PERCENT</td></tr>
- *   <tr><td>rent</td><td>newest median rent per month, all sizes</td><td>USD_PER_MONTH</td></tr>
+ *   <tr><td>rent</td><td>median rent per month of the ZIP's newest calendar month with a rent, all sizes</td>
+ *       <td>USD_PER_MONTH</td></tr>
  *   <tr><td>grossYield</td><td>rent x 12 / price x 100, an estimated gross yield</td><td>PERCENT</td></tr>
  * </table>
  *
- * <p>Rules applied by every implementation:
+ * <p>Rules applied by every implementation; the sample, rent and yield rules are those of the area summary
+ * (SCRUM-217), which shows the same ZIP next to the map:
  * <ul>
  *   <li>One listing provider for the whole answer: the {@code source} argument when given, otherwise the provider
  *       covering the most ZIPs of the county (then the first by code); the others are listed and not used. One rent
- *       provider and rent type (ASKING or ACHIEVED) for the whole answer, chosen the same way. The ZIPs can then be
- *       compared with each other.</li>
+ *       provider and rent type (ASKING or ACHIEVED) for the whole answer: the pair covering the most ZIPs, then
+ *       ASKING before ACHIEVED, then the first by code. The ZIPs can then be compared with each other.</li>
  *   <li>Listing values come from the ZIP's newest ACTUAL observation of homes for sale that covers exactly one
- *       calendar month; estimates and weekly, quarterly or yearly figures are never read. Rents come from ACTUAL
- *       observations with monthly amounts for all sizes together, the period ending last.</li>
- *   <li>A value the provider did not give is NO_DATA with the reason, never 0. A price, a price per square foot or
- *       a price change based on fewer than {@value MarketInventoryDemandService#MIN_SAMPLE} active listings (in
- *       either month of a change), or on a month without an active listing count, is INSUFFICIENT_DATA, as in
- *       SCRUM-135.</li>
+ *       calendar month; estimates and weekly, quarterly or yearly figures are never read. Rents come from the ZIP's
+ *       newest ACTUAL observation with a monthly amount for all sizes together that covers exactly one calendar
+ *       month; estimates, annual amounts and rows of other periods (e.g. ACS 5-year figures) are never read.</li>
+ *   <li>A value the provider did not give is NO_DATA with the reason, never 0.</li>
+ *   <li>A price, a price per square foot or a price change is INSUFFICIENT_DATA when the provider reports fewer
+ *       than {@value MarketInventoryDemandService#MIN_SAMPLE} active listings for its month (for either month of a
+ *       change). A month without an active listing count keeps the provider's figure, as in SCRUM-135.</li>
+ *   <li>A rent is INSUFFICIENT_DATA when the provider reports fewer than
+ *       {@value MarketInventoryDemandService#MIN_SAMPLE} listings, leases or survey units behind it; a rent without
+ *       a sample count keeps the provider's figure.</li>
+ *   <li>The gross yield is INSUFFICIENT_DATA when its rent or its price is, or when the rent month and the price
+ *       month are more than {@value #MAX_YIELD_MONTHS_APART} months apart.</li>
  *   <li>The legend gives, per value, the smallest and largest AVAILABLE value of the answer.</li>
  * </ul>
  */
@@ -41,6 +49,9 @@ public interface MapHeatmapService {
      * view (the same as the boundary layers for a county-wide box).
      */
     double OUTLINE_TOLERANCE_DEGREES = 0.0005;
+
+    /** The most months between the rent month and the price month of a gross yield (as SCRUM-217). */
+    int MAX_YIELD_MONTHS_APART = 12;
 
     /**
      * The ZIP heatmap of one county.

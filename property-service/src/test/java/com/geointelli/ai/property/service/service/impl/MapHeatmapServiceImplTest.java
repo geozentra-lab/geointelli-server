@@ -78,8 +78,13 @@ class MapHeatmapServiceImplTest {
                 previousActive, decimal(previousPrice));
     }
 
+    /** A rent of October 2026 without a sample count. */
     private static RentObservation rent(String zcta, String amount) {
-        return new RentObservation(zcta, OCT_2026.atDay(1), OCT_2026.atEndOfMonth(), decimal(amount));
+        return rent(zcta, amount, OCT_2026, null);
+    }
+
+    private static RentObservation rent(String zcta, String amount, YearMonth month, Integer sampleCount) {
+        return new RentObservation(zcta, month.atDay(1), month.atEndOfMonth(), decimal(amount), sampleCount);
     }
 
     private static BigDecimal decimal(String value) {
@@ -189,23 +194,24 @@ class MapHeatmapServiceImplTest {
     }
 
     @Test
-    @DisplayName("One rent provider and type for the whole answer: the most ZIPs, then by code and type")
+    @DisplayName("One rent provider and type for the whole answer: the most ZIPs, then ASKING, then by code")
     void widestRentProvider() {
+        // ACS comes first by code but is ACHIEVED: on equal coverage ASKING wins, as in the area summary
         when(reader.rentSources(MIAMI_DADE)).thenReturn(List.of(new SourceCoverage("ZILLOW", "ASKING", 2),
-                new SourceCoverage("ACS", "ACHIEVED", 1), new SourceCoverage("HUD", "ASKING", 2),
-                new SourceCoverage("HUD", "ACHIEVED", 2)));
-        when(reader.newestRents(MIAMI_DADE, "HUD", "ACHIEVED")).thenReturn(List.of(rent("33130", "2100")));
+                new SourceCoverage("ACS", "ACHIEVED", 2), new SourceCoverage("HUD", "ASKING", 2),
+                new SourceCoverage("HUD", "ACHIEVED", 1)));
+        when(reader.newestRents(MIAMI_DADE, "HUD", "ASKING")).thenReturn(List.of(rent("33130", "2100")));
 
         MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
 
         assertThat(heatmap.getSources().getRent()).isEqualTo("HUD");
-        assertThat(heatmap.getSources().getRentType()).isEqualTo("ACHIEVED");
+        assertThat(heatmap.getSources().getRentType()).isEqualTo("ASKING");
         assertThat(heatmap.getSources().getRentZips()).isEqualTo(2);
         assertThat(heatmap.getSources().getOtherRentSources())
-                .containsExactly("ACS (ACHIEVED)", "HUD (ASKING)", "ZILLOW (ASKING)");
+                .containsExactly("ACS (ACHIEVED)", "HUD (ACHIEVED)", "ZILLOW (ASKING)");
         MetricValueDTO rent = metric(heatmap, "33130", "rent");
         assertThat(rent.getValue()).isEqualByComparingTo("2100");
-        assertThat(rent.getRentType()).isEqualTo("ACHIEVED");
+        assertThat(rent.getRentType()).isEqualTo("ASKING");
         assertThat(metric(heatmap, "33139", "rent").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
     }
 
@@ -223,7 +229,12 @@ class MapHeatmapServiceImplTest {
                 }));
         assertThat(metric(heatmap, "33130", "price").getStatusReason()).isEqualTo("No listing evidence (ACTUAL "
                 + "observations of one calendar month) is imported for the ZIPs of Miami-Dade, FL");
-        assertThat(metric(heatmap, "33130", "rent").getStatusReason()).contains("estimates such as survey figures");
+        assertThat(metric(heatmap, "33130", "rent").getStatusReason()).isEqualTo("No actual monthly median rent of "
+                + "all home sizes over one calendar month is imported for the ZIPs of Miami-Dade, FL (estimates, "
+                + "annual amounts, per-bedroom figures and rows of other periods, e.g. ACS 5-year figures, are not "
+                + "used)");
+        // the rent is checked first, as in the area summary
+        assertThat(metric(heatmap, "33130", "grossYield").getStatusReason()).startsWith("Needs the median rent: ");
         assertThat(heatmap.getMessage())
                 .isEqualTo("No ZIP-level listing or rent evidence is imported for the ZIPs of Miami-Dade, FL");
         assertThat(heatmap.getLegend().get("price").getAvailable()).isZero();
@@ -289,10 +300,10 @@ class MapHeatmapServiceImplTest {
     }
 
     @Test
-    @DisplayName("Fewer than 10 active listings, or no count: prices and change INSUFFICIENT_DATA, the count stays")
+    @DisplayName("Fewer than 10 reported active listings: prices and change INSUFFICIENT_DATA; no count: figures kept")
     void tooFewListings() {
         listings(A, month("33130", 9, "300000", "250", 100, "280000"),
-                month("33139", null, "800000", "500", 100, "700000"));
+                month("33139", null, "800000", "500", null, "700000"));
 
         MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
 
@@ -308,8 +319,14 @@ class MapHeatmapServiceImplTest {
         assertThat(metric(heatmap, "33130", "activeListings").getValue()).isEqualByComparingTo("9");
         assertThat(metric(heatmap, "33130", "grossYield").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
 
-        assertThat(metric(heatmap, "33139", "price").getStatusReason())
-                .isEqualTo("PROV_A does not report how many active listings its 2026-10 figures are based on");
+        // no active listing count in either month: the provider's figures are taken as is (SCRUM-135, SCRUM-217)
+        MetricValueDTO unknownCount = metric(heatmap, "33139", "price");
+        assertThat(unknownCount.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(unknownCount.getValue()).isEqualByComparingTo("800000");
+        assertThat(unknownCount.getSampleSize()).isNull();
+        assertThat(metric(heatmap, "33139", "pricePerSqft").getValue()).isEqualByComparingTo("500");
+        // (800000 - 700000) x 100 / 700000 = 14.29 -> 14.3
+        assertThat(metric(heatmap, "33139", "priceChange12m").getValue()).isEqualByComparingTo("14.3");
         assertThat(metric(heatmap, "33139", "activeListings").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
     }
 
@@ -358,13 +375,78 @@ class MapHeatmapServiceImplTest {
 
         MetricValueDTO noRent = metric(heatmap, "33130", "grossYield");
         assertThat(noRent.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
-        assertThat(noRent.getStatusReason()).isEqualTo("Needs the median rent: No ACTUAL monthly median rent for all "
-                + "sizes from RENT_PROV (ASKING) for ZIP 33130");
+        assertThat(noRent.getStatusReason()).isEqualTo("Needs the median rent: No actual monthly median rent of all "
+                + "home sizes over one calendar month from RENT_PROV (ASKING) for ZIP 33130");
         MetricValueDTO fewListings = metric(heatmap, "33139", "grossYield");
         assertThat(fewListings.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
         assertThat(fewListings.getStatusReason())
                 .isEqualTo("Needs the median asking price: 5 active listings in 2026-10, at least 10 are needed");
         assertThat(metric(heatmap, "33139", "rent").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("Rent behind fewer than 10 reported listings, leases or units: rent and yield INSUFFICIENT_DATA")
+    void tooSmallRentSample() {
+        listings(A, month("33130", 50, "400000", "300", null, null), month("33139", 5, "500000", "400", null, null));
+        rents(rent("33130", "2000", OCT_2026, 9), rent("33139", "2500", OCT_2026, 4));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        MetricValueDTO rent = metric(heatmap, "33130", "rent");
+        assertThat(rent.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(rent.getValue()).isNull();
+        assertThat(rent.getSampleSize()).isEqualTo(9);
+        assertThat(rent.getPeriodStart()).isEqualTo(LocalDate.of(2026, 10, 1));
+        assertThat(rent.getStatusReason())
+                .isEqualTo("9 listings, leases or survey units behind the median rent of 2026-10, at least 10 are needed");
+        MetricValueDTO yield = metric(heatmap, "33130", "grossYield");
+        assertThat(yield.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(yield.getStatusReason()).isEqualTo("Needs the median rent: 9 listings, leases or survey units "
+                + "behind the median rent of 2026-10, at least 10 are needed");
+        assertThat(metric(heatmap, "33130", "price").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+
+        // rent and price both too thin: the rent is named, as in the area summary
+        assertThat(metric(heatmap, "33139", "grossYield").getStatusReason()).startsWith("Needs the median rent: 4 ");
+        assertThat(heatmap.getLegend().get("rent").getAvailable()).isZero();
+    }
+
+    @Test
+    @DisplayName("Rent without a sample count: the provider's figure is taken as is")
+    void rentWithoutSampleCount() {
+        listings(A, month("33130", 50, "400000", "300", null, null));
+        rents(rent("33130", "2000", OCT_2026, null), rent("33139", "2500", OCT_2026, 10));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        MetricValueDTO noCount = metric(heatmap, "33130", "rent");
+        assertThat(noCount.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(noCount.getSampleSize()).isNull();
+        // 2000 x 12 x 100 / 400000 = 6.00
+        assertThat(metric(heatmap, "33130", "grossYield").getValue()).isEqualByComparingTo("6.00");
+        MetricValueDTO ten = metric(heatmap, "33139", "rent");
+        assertThat(ten.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(ten.getSampleSize()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("Gross yield: INSUFFICIENT_DATA when the rent month and the price month are more than 12 months apart")
+    void grossYieldMonthsApart() {
+        listings(A, month("33130", 50, "400000", "300", null, null), month("33139", 50, "500000", "400", null, null));
+        rents(rent("33130", "2000", YearMonth.of(2025, 9), 40), rent("33139", "2500", OCT_2025, 40));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        MetricValueDTO tooFar = metric(heatmap, "33130", "grossYield");
+        assertThat(tooFar.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(tooFar.getStatusReason()).isEqualTo("The newest rent (2025-09) and the newest asking price "
+                + "(2026-10) are 13 months apart, at most 12 are allowed");
+        assertThat(tooFar.getRentPeriodStart()).isEqualTo(LocalDate.of(2025, 9, 1));
+        assertThat(metric(heatmap, "33130", "rent").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+
+        // exactly 12 months apart is allowed: 2500 x 12 x 100 / 500000 = 6.00
+        MetricValueDTO yearApart = metric(heatmap, "33139", "grossYield");
+        assertThat(yearApart.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(yearApart.getValue()).isEqualByComparingTo("6.00");
     }
 
     @Test

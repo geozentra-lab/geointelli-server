@@ -21,8 +21,9 @@ import lombok.RequiredArgsConstructor;
  * county ({@code county_fips5s @> ARRAY[fips]}, GIN index) and joins the market or rent rows on their ZIP code (the
  * {@code (geography_level, geography_code, ...)} indexes of V48 and V60). Outlines are simplified in SQL with
  * {@code ST_SimplifyPreserveTopology}, which keeps every polygon valid, and written as GeoJSON with 5 decimals, as the
- * boundary layers. Table and column names are constants of this class; the fixed codes of the evidence tables (ZIP,
- * ASKING, ACTUAL, MONTHLY) are literals; every value of a caller is a bind parameter.
+ * boundary layers. Listing and rent rows are ACTUAL observations of exactly one calendar month. Table and column names
+ * are constants of this class; the fixed codes of the evidence tables (ZIP, ASKING, ACTUAL, MONTHLY) are literals;
+ * every value of a caller is a bind parameter.
  */
 @Repository
 @RequiredArgsConstructor
@@ -38,18 +39,22 @@ public class JdbcHeatmapReader implements HeatmapReader {
                 WHERE county_fips5s @> ARRAY[CAST(? AS varchar(5))])
             """;
 
-    /** An observation covering exactly one calendar month (the unit of the listing figures). */
+    /**
+     * An observation covering exactly one calendar month (the unit of the listing and rent figures); {@code %1$s} is
+     * the table alias.
+     */
     private static final String CALENDAR_MONTH = """
-            EXTRACT(DAY FROM m.period_start) = 1
-            AND m.period_end = CAST(m.period_start + INTERVAL '1 month' - INTERVAL '1 day' AS date)""";
+            EXTRACT(DAY FROM %1$s.period_start) = 1
+            AND %1$s.period_end = CAST(%1$s.period_start + INTERVAL '1 month' - INTERVAL '1 day' AS date)""";
 
     private static final String LISTING_ROWS = """
             m.geography_level = 'ZIP' AND m.evidence_type = 'ASKING' AND m.observation_kind = 'ACTUAL'
-            AND\s""" + CALENDAR_MONTH;
+            AND\s""" + CALENDAR_MONTH.formatted("m");
 
     private static final String RENT_ROWS = """
             r.geography_level = 'ZIP' AND r.observation_kind = 'ACTUAL' AND r.rent_period = 'MONTHLY'
-            AND r.bedrooms IS NULL AND r.median_rent IS NOT NULL""";
+            AND r.bedrooms IS NULL AND r.median_rent IS NOT NULL
+            AND\s""" + CALENDAR_MONTH.formatted("r");
 
     private static final String TABLE_EXISTS = "SELECT to_regclass(?) IS NOT NULL";
 
@@ -98,15 +103,16 @@ public class JdbcHeatmapReader implements HeatmapReader {
             WHERE\s""" + RENT_ROWS + """
 
             GROUP BY r.source, r.evidence_type
-            ORDER BY zip_count DESC, r.source, r.evidence_type
+            ORDER BY zip_count DESC, r.evidence_type = 'ASKING' DESC, r.source, r.evidence_type
             """;
 
     private static final String NEWEST_RENTS = COUNTY_ZIPS + """
-            SELECT DISTINCT ON (r.geography_code) r.geography_code AS zcta, r.period_start, r.period_end, r.median_rent
+            SELECT DISTINCT ON (r.geography_code) r.geography_code AS zcta, r.period_start, r.period_end,
+                   r.median_rent, r.sample_count
             FROM rent_evidence_observations r JOIN zips z ON z.zcta = r.geography_code
             WHERE r.source = ? AND r.evidence_type = ? AND\s""" + RENT_ROWS + """
 
-            ORDER BY r.geography_code, r.period_end DESC, r.period_start DESC
+            ORDER BY r.geography_code, r.period_start DESC
             """;
 
     private final JdbcTemplate jdbc;
@@ -154,8 +160,8 @@ public class JdbcHeatmapReader implements HeatmapReader {
     @Override
     public List<RentObservation> newestRents(String countyFips5, String source, String evidenceType) {
         return jdbc.query(NEWEST_RENTS, (rs, row) -> new RentObservation(rs.getString("zcta"),
-                date(rs, "period_start"), date(rs, "period_end"), rs.getBigDecimal("median_rent")),
-                countyFips5, source, evidenceType);
+                date(rs, "period_start"), date(rs, "period_end"), rs.getBigDecimal("median_rent"),
+                rs.getObject("sample_count", Integer.class)), countyFips5, source, evidenceType);
     }
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {
