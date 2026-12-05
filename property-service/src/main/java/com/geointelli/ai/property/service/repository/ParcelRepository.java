@@ -40,9 +40,21 @@ public interface ParcelRepository extends JpaRepository<Parcel,Long>{
     @Query("SELECT MAX(p.updatedAt) FROM Parcel p WHERE p.geom IS NOT NULL")
     LocalDateTime findMaxUpdatedAt();
 
-    // LIMIT 1 per county stops at the first mapped parcel; a plain EXISTS is planned as a join over every parcel.
+    /**
+     * Counties with at least one mapped parcel, by name. The lateral lookup runs only for counties that have
+     * properties (SCRUM-214): with every US county loaded (V57) it otherwise read all properties once per empty county.
+     * with_properties steps through the county_id index one county at a time instead of reading every property, and
+     * LIMIT 1 stops at a county's first mapped parcel; a plain EXISTS is planned as a join over every parcel.
+     */
     @Query(value = """
+            WITH RECURSIVE with_properties AS (
+                (SELECT county_id FROM properties WHERE county_id IS NOT NULL ORDER BY county_id LIMIT 1)
+                UNION ALL
+                SELECT (SELECT pr.county_id FROM properties pr WHERE pr.county_id > w.county_id
+                        ORDER BY pr.county_id LIMIT 1)
+                FROM with_properties w WHERE w.county_id IS NOT NULL)
             SELECT DISTINCT c.name FROM counties c
+            JOIN with_properties w ON w.county_id = c.id
             CROSS JOIN LATERAL (
                 SELECT 1 FROM properties pr JOIN parcels p ON p.property_id = pr.id
                 WHERE pr.county_id = c.id AND p.geom IS NOT NULL
