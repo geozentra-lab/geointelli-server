@@ -10,6 +10,7 @@ import com.geointelli.ai.property.service.exception.MapLayerNotFoundException;
 import com.geointelli.ai.property.service.mapper.GeometryMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader;
+import com.geointelli.ai.property.service.repository.ReferenceLayerReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +46,9 @@ public class MapLayerServiceImplTest {
 
     @Mock
     LocationService locationService;
+
+    @Mock
+    ReferenceLayerReader referenceLayerReader;
 
     @InjectMocks
     MapLayerServiceImpl mapLayerService;
@@ -253,7 +257,7 @@ public class MapLayerServiceImplTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"risk", "price", "schools", "unknown", "PARCELS"})
+        @ValueSource(strings = {"risk", "price", "flood", "unknown", "PARCELS", "SCHOOLS"})
         void whenLayerNotSupported_thenThrowNotFound(String layerId) {
             //Act & Assert
             MapLayerNotFoundException ex = assertThrows(MapLayerNotFoundException.class,
@@ -474,7 +478,8 @@ public class MapLayerServiceImplTest {
                     () -> mapLayerService.getLayerFeatures("zips", MIAMI, "AZ", "12086", null)).getMessage());
             assertEquals("incorporated filters the cities layer only", assertThrows(IllegalArgumentException.class,
                     () -> mapLayerService.getLayerFeatures("zips", MIAMI, null, null, true)).getMessage());
-            String parcelsOnly = "county and incorporated filter the boundary layers only (cities, zips, neighborhoods)";
+            String parcelsOnly = "county and incorporated are not supported for parcels: county filters the boundary, "
+                    + "hazard and school layers, incorporated the cities layer";
             assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,
                     () -> mapLayerService.getLayerFeatures("parcels", MIAMI, "FL", "12086", null)).getMessage());
             assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,
@@ -484,6 +489,222 @@ public class MapLayerServiceImplTest {
             verify(boundaryLayerReader, never()).findWithinBoundingBox(any(), anyDouble(), anyDouble(), anyDouble(),
                     anyDouble(), any(), any(), any(), anyDouble(), anyInt());
             verifyNoInteractions(parcelRepository);
+        }
+    }
+
+    @Nested
+    @DisplayName("Hazard and school layers (SCRUM-216)")
+    class ReferenceLayerTests {
+
+        private static final String MIAMI = "-80.3,25.7,-80.1,25.9";
+
+        private BoundaryLayerReader.BoundaryRow row(long id) {
+            return new BoundaryLayerReader.BoundaryRow(id, java.util.Map.of("zone", "AE", "sfha", true),
+                    new GeometryDTO("MultiPolygon", List.of()));
+        }
+
+        @Test
+        @DisplayName("When hazard and school layers are loaded, then they follow the boundary layers with their counties, "
+                + "count and load time; an empty one is left out and a missing table is never queried")
+        void whenLoaded_thenListedAfterBoundaries() {
+            //Arrange
+            LocalDateTime loaded = LocalDateTime.of(2026, 12, 5, 9, 30);
+            when(referenceLayerReader.hasTable(MapLayer.FLOOD_ZONES)).thenReturn(true);
+            when(referenceLayerReader.hasTable(MapLayer.HAZARD_RISK)).thenReturn(true);
+            when(referenceLayerReader.summary(MapLayer.FLOOD_ZONES)).thenReturn(
+                    new BoundaryLayerReader.LayerSummary(List.of("Miami-Dade, FL", "Orange, FL"), 61000, loaded));
+            when(referenceLayerReader.summary(MapLayer.HAZARD_RISK))
+                    .thenReturn(new BoundaryLayerReader.LayerSummary(List.of(), 0, null));
+
+            //Act
+            List<MapLayerDTO> layers = mapLayerService.getAvailableLayers();
+
+            //Assert
+            assertEquals(List.of("parcels", "flood-zones"), layers.stream().map(MapLayerDTO::id).toList());
+            MapLayerDTO flood = layers.get(1);
+            assertEquals(MapLayer.FLOOD_ZONES.getName(), flood.name());
+            assertEquals("polygon", flood.type());
+            assertEquals(MapLayer.FLOOD_ZONES.getSource(), flood.source());
+            assertEquals(List.of("Miami-Dade, FL", "Orange, FL"), flood.coverage());
+            assertEquals(61000L, flood.featureCount());
+            assertEquals(loaded, flood.lastUpdated());
+            verify(referenceLayerReader).hasTable(MapLayer.SCHOOLS);
+            verify(referenceLayerReader, never()).summary(MapLayer.SCHOOLS);
+            assertEquals("point", MapLayer.SCHOOLS.getType());
+        }
+
+        @Test
+        @DisplayName("When the layer's tables are missing, then an empty answer saying nothing is loaded, without "
+                + "querying them")
+        void whenTableMissing_thenEmptyWithMessage() {
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("schools", MIAMI, null, null, null);
+
+            //Assert
+            assertEquals("schools", result.layerId());
+            assertEquals(0, result.count());
+            assertTrue(result.features().isEmpty());
+            assertEquals(List.of(), result.coverage());
+            assertEquals("No schools data is loaded yet", result.message());
+            verify(referenceLayerReader).hasTable(MapLayer.SCHOOLS);
+            verifyNoMoreInteractions(referenceLayerReader);
+            verifyNoInteractions(boundaryLayerReader, parcelRepository);
+        }
+
+        @Test
+        @DisplayName("When flood zones are in a small box, then their properties, outlines simplified by span / 2000 "
+                + "(about a pixel), the county filter checked and passed on, and the counties covered")
+        void whenFloodZones_thenLightlySimplifiedWithProperties() {
+            //Arrange
+            when(boundaryLayerReader.stateOfCounty("12086")).thenReturn(java.util.Optional.of("FL"));
+            when(referenceLayerReader.hasTable(MapLayer.FLOOD_ZONES)).thenReturn(true);
+            when(referenceLayerReader.findWithinBoundingBox(eq(MapLayer.FLOOD_ZONES), eq(-80.3), eq(25.7), eq(-80.1),
+                    eq(25.9), eq("12086"), anyDouble(), eq(501))).thenReturn(List.of(row(7L), row(3L)));
+            when(referenceLayerReader.coverageIn(MapLayer.FLOOD_ZONES, -80.3, 25.7, -80.1, 25.9))
+                    .thenReturn(List.of("Miami-Dade, FL"));
+
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("flood-zones", MIAMI, null, " 12086 ", null);
+
+            //Assert
+            assertEquals("flood-zones", result.layerId());
+            assertEquals(500, result.limit());
+            assertEquals(2, result.count());
+            assertFalse(result.truncated());
+            assertEquals(7L, result.features().get(0).id());
+            assertNull(result.features().get(0).folio());
+            assertEquals("AE", result.features().get(0).properties().get("zone"));
+            assertEquals(List.of("Miami-Dade, FL"), result.coverage());
+            assertNull(result.message());
+            org.mockito.ArgumentCaptor<Double> tolerance = org.mockito.ArgumentCaptor.forClass(Double.class);
+            verify(referenceLayerReader).findWithinBoundingBox(eq(MapLayer.FLOOD_ZONES), anyDouble(), anyDouble(),
+                    anyDouble(), anyDouble(), eq("12086"), tolerance.capture(), eq(501));
+            assertEquals(0.2 / 2000, tolerance.getValue(), 1e-9);
+            verify(referenceLayerReader, never()).summary(any());
+        }
+
+        @Test
+        @DisplayName("When flood zones are asked in a box wider than 0.25 degrees, then no zone is read and the message "
+                + "asks to zoom in, with the counties covered; tracts in the same box keep exact outlines")
+        void whenFloodZonesInWideBox_thenZoomIn() {
+            //Arrange
+            String county = "-80.6,25.5,-80.1,25.9";
+            when(referenceLayerReader.hasTable(any())).thenReturn(true);
+            when(referenceLayerReader.coverageIn(any(), anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                    .thenReturn(List.of("Miami-Dade, FL"));
+            when(referenceLayerReader.findWithinBoundingBox(eq(MapLayer.HAZARD_RISK), anyDouble(), anyDouble(),
+                    anyDouble(), anyDouble(), isNull(), eq(0.0), eq(501))).thenReturn(List.of(row(12086000100L)));
+
+            //Act
+            MapLayerFeaturesDTO flood = mapLayerService.getLayerFeatures("flood-zones", county, null, null, null);
+            MapLayerFeaturesDTO tracts = mapLayerService.getLayerFeatures("hazard-risk", county, null, null, null);
+
+            //Assert
+            assertEquals(0, flood.count());
+            assertTrue(flood.features().isEmpty());
+            assertFalse(flood.truncated());
+            assertEquals(List.of("Miami-Dade, FL"), flood.coverage());
+            assertEquals("Zoom in to see flood zones: they are drawn in boxes up to 0.25 degrees wide", flood.message());
+            verify(referenceLayerReader, never()).findWithinBoundingBox(eq(MapLayer.FLOOD_ZONES), anyDouble(),
+                    anyDouble(), anyDouble(), anyDouble(), any(), anyDouble(), anyInt());
+            assertEquals(1, tracts.count());
+            assertNull(tracts.message());
+        }
+
+        @Test
+        @DisplayName("When a box wider than 0.25 degrees reaches no loaded county, then the flood zone message says "
+                + "where the layer is loaded rather than asking to zoom in")
+        void whenFloodZonesInWideBoxWithoutCoverage_thenCoverageMessage() {
+            //Arrange
+            when(referenceLayerReader.hasTable(MapLayer.FLOOD_ZONES)).thenReturn(true);
+            when(referenceLayerReader.coverageIn(eq(MapLayer.FLOOD_ZONES), anyDouble(), anyDouble(), anyDouble(),
+                    anyDouble())).thenReturn(List.of());
+            when(referenceLayerReader.summary(MapLayer.FLOOD_ZONES)).thenReturn(new BoundaryLayerReader.LayerSummary(
+                    List.of("Miami-Dade, FL"), 61000, LocalDateTime.of(2026, 11, 19, 10, 48)));
+
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("flood-zones", "-85,30,-84,31", null, null,
+                    null);
+
+            //Assert
+            assertEquals(0, result.count());
+            assertEquals("No flood-zones data for this area; the layer covers Miami-Dade, FL", result.message());
+        }
+
+        @Test
+        @DisplayName("When more than 500 features are in a wide box, then 500, truncated, outlines simplified by "
+                + "span / 2000")
+        void whenWideBox_thenSimplifiedAndTruncated() {
+            //Arrange
+            when(referenceLayerReader.hasTable(MapLayer.HAZARD_RISK)).thenReturn(true);
+            List<BoundaryLayerReader.BoundaryRow> rows = LongStream.rangeClosed(1, 501).mapToObj(this::row).toList();
+            when(referenceLayerReader.findWithinBoundingBox(eq(MapLayer.HAZARD_RISK), anyDouble(), anyDouble(),
+                    anyDouble(), anyDouble(), isNull(), anyDouble(), eq(501))).thenReturn(rows);
+            when(referenceLayerReader.coverageIn(eq(MapLayer.HAZARD_RISK), anyDouble(), anyDouble(), anyDouble(),
+                    anyDouble())).thenReturn(List.of("Miami-Dade, FL"));
+
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("hazard-risk", "-88,24,-80,31", null, null,
+                    null);
+
+            //Assert
+            assertEquals(500, result.count());
+            assertEquals(500, result.features().size());
+            assertTrue(result.truncated());
+            org.mockito.ArgumentCaptor<Double> tolerance = org.mockito.ArgumentCaptor.forClass(Double.class);
+            verify(referenceLayerReader).findWithinBoundingBox(eq(MapLayer.HAZARD_RISK), anyDouble(), anyDouble(),
+                    anyDouble(), anyDouble(), isNull(), tolerance.capture(), eq(501));
+            assertEquals(8.0 / 2000, tolerance.getValue(), 1e-12);
+        }
+
+        @Test
+        @DisplayName("When the box reaches no loaded county, then the message names the counties the layer covers, or "
+                + "says nothing is loaded")
+        void whenNoCoverage_thenMessage() {
+            //Arrange
+            when(referenceLayerReader.hasTable(any())).thenReturn(true);
+            when(referenceLayerReader.findWithinBoundingBox(any(), anyDouble(), anyDouble(), anyDouble(), anyDouble(),
+                    isNull(), anyDouble(), anyInt())).thenReturn(List.of());
+            when(referenceLayerReader.coverageIn(any(), anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                    .thenReturn(List.of());
+            when(referenceLayerReader.summary(MapLayer.SCHOOLS)).thenReturn(new BoundaryLayerReader.LayerSummary(
+                    List.of("Alachua, FL", "Miami-Dade, FL"), 2114, LocalDateTime.of(2026, 11, 20, 8, 0)));
+            when(referenceLayerReader.summary(MapLayer.FLOOD_ZONES))
+                    .thenReturn(new BoundaryLayerReader.LayerSummary(List.of(), 0, null));
+
+            //Act
+            MapLayerFeaturesDTO atlanta = mapLayerService.getLayerFeatures("schools", "-84.5,33.6,-84.2,33.9", null,
+                    null, null);
+            MapLayerFeaturesDTO empty = mapLayerService.getLayerFeatures("flood-zones", MIAMI, null, null, null);
+
+            //Assert
+            assertEquals(0, atlanta.count());
+            assertEquals(List.of(), atlanta.coverage());
+            assertEquals("No schools data for this area; the layer covers Alachua, FL; Miami-Dade, FL", atlanta.message());
+            assertEquals("No flood-zones data is loaded yet", empty.message());
+        }
+
+        @Test
+        @DisplayName("When state, incorporated or an invalid county is given, then 400 before any feature is read")
+        void whenFilterInvalid_thenRefused() {
+            //Arrange
+            lenient().when(boundaryLayerReader.stateOfCounty("99999")).thenReturn(java.util.Optional.empty());
+
+            //Act & Assert
+            assertEquals("state is not supported for the hazard-risk layer: filter by county (five-digit FIPS code)",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> mapLayerService.getLayerFeatures("hazard-risk", MIAMI, "FL", null, null)).getMessage());
+            assertEquals("incorporated filters the cities layer only", assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("schools", MIAMI, null, null, false)).getMessage());
+            assertEquals("county must be a five-digit county FIPS code, e.g. 12086",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> mapLayerService.getLayerFeatures("flood-zones", MIAMI, null, "Miami-Dade", null))
+                            .getMessage());
+            assertEquals("Unknown county: 99999", assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("flood-zones", MIAMI, null, "99999", null)).getMessage());
+            assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("schools", "1,2,3", null, null, null));
+            verifyNoInteractions(referenceLayerReader, parcelRepository, locationService);
         }
     }
 }
