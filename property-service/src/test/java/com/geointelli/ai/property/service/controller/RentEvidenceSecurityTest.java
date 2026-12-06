@@ -94,14 +94,16 @@ class RentEvidenceSecurityTest {
     }
 
     @Test
-    @DisplayName("When reading without a token or with an invalid one, then 401 without calling the service")
+    @DisplayName("When reading with an invalid token, then 401 without calling the service; as a guest, then 200")
     void whenReadWithoutValidToken_thenReturn401() throws Exception {
-        mockMvc.perform(get(READ_URL).param("level", "COUNTY").param("code", "12086"))
-                .andExpect(status().isUnauthorized());
         mockMvc.perform(get(READ_URL).param("level", "COUNTY").param("code", "12086")
                 .header("Authorization", "Bearer bad-token"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(queryService);
+
+        // SCRUM-212: no token at all is a guest
+        mockMvc.perform(get(READ_URL).param("level", "COUNTY").param("code", "12086")).andExpect(status().isOk());
+        verify(queryService).find(RentGeographyLevel.COUNTY, "12086", null, null, null, null, null, false, 0, 50);
     }
 
     @Test

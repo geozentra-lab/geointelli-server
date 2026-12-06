@@ -48,14 +48,16 @@ class SearchSecurityTest {
     }
 
     @Test
-    @DisplayName("401 without a token or with an invalid one, without calling the service")
+    @DisplayName("401 with an invalid token, without calling the service; 200 for a guest without a token (SCRUM-212)")
     void withoutValidToken() throws Exception {
         when(jwtDecoder.decode("bad-token")).thenThrow(new BadJwtException("invalid signature"));
 
-        mockMvc.perform(get("/api/search/suggest").param("q", "mia")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/search/suggest").param("q", "mia").header("Authorization", "Bearer bad-token"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
+
+        when(service.suggest("mia")).thenReturn(SearchControllerTest.suggestions());
+        mockMvc.perform(get("/api/search/suggest").param("q", "mia")).andExpect(status().isOk());
     }
 
     @Test

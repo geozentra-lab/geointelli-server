@@ -48,9 +48,16 @@ public class FavoriteServiceImpl implements FavoriteService {
         favoriteRepository.delete(favorite);        
     }
     
+    /**
+     * Whether the caller has favorited the property. A guest (SCRUM-212) has no favorites: false, without resolving
+     * or creating an account and without reading the favorites. A signed-in caller gets the stored answer.
+     */
     @Override
     @Transactional(readOnly = true)
     public boolean isFavorite(Long propertyId) {
+        if (!currentUserService.isSignedIn()) {
+            return false;
+        }
         return favoriteRepository.existsByUserIdAndPropertyId(
             currentUserService.getCurrentUser().getId(),
             propertyId
