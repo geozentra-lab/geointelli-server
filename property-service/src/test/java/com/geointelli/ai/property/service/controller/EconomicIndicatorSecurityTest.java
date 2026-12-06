@@ -145,12 +145,12 @@ class EconomicIndicatorSecurityTest {
     }
 
     @Test
-    @DisplayName("When reading without a token, then 401 without calling the service")
-    void whenReadWithoutToken_thenUnauthorized() throws Exception {
-        mockMvc.perform(get(READ_URL)).andExpect(status().isUnauthorized());
+    @DisplayName("When reading as a guest (no token), then 200 (SCRUM-212)")
+    void whenReadWithoutToken_thenOk() throws Exception {
+        mockMvc.perform(get(READ_URL)).andExpect(status().isOk());
         mockMvc.perform(get(READ_URL + "/POPULATION/observations").param("fips", "12086"))
-                .andExpect(status().isUnauthorized());
-        verifyNoInteractions(economicIndicatorService);
+                .andExpect(status().isOk());
+        verify(economicIndicatorService).getObservations("POPULATION", "12086", null, null);
     }
 
     @Test

@@ -36,12 +36,26 @@ public class CurrentUserServiceImpl implements CurrentUserService {
      * Requires an authenticated JWT with a subject before resolving any owned data.
      */
     public Jwt getCurrentJwt() {
+        Jwt jwt = findCurrentJwt();
+        if (jwt == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "A bearer token is required to identify the current user");
+        }
+        return jwt;
+    }
+
+    @Override
+    public boolean isSignedIn() {
+        return findCurrentJwt() != null;
+    }
+
+    /** The validated JWT with a subject, or null for a guest (no authentication or Spring's anonymous token). */
+    private static Jwt findCurrentJwt() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof Jwt jwt)
                 || jwt.getSubject() == null || jwt.getSubject().isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "A bearer token is required to identify the current user");
+            return null;
         }
         return jwt;
     }

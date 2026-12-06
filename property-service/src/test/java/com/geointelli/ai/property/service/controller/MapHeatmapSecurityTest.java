@@ -50,14 +50,16 @@ class MapHeatmapSecurityTest {
     }
 
     @Test
-    @DisplayName("401 without a token or with an invalid one, without calling the service")
+    @DisplayName("401 with an invalid token, without calling the service; 200 for a guest without a token (SCRUM-212)")
     void withoutValidToken() throws Exception {
         when(jwtDecoder.decode("bad-token")).thenThrow(new BadJwtException("invalid signature"));
 
-        mockMvc.perform(get("/api/map/heatmap").param("county", "12086")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/map/heatmap").param("county", "12086").header("Authorization", "Bearer bad-token"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
+
+        when(service.getHeatmap(anyString(), any())).thenReturn(MapHeatmapControllerTest.heatmap());
+        mockMvc.perform(get("/api/map/heatmap").param("county", "12086")).andExpect(status().isOk());
     }
 
     @Test
