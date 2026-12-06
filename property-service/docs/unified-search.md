@@ -35,7 +35,7 @@ in a few counties, so the planner expects an early hit).
 | State | `Florida` | name |
 | County | `Orange County, FL`, `Orleans Parish, LA`, `Richmond city, VA`, `Carson City, NV`, `Juneau, AK`, `Capitol Planning Region, CT` | Census kind: a name already ending in ` County` or ` city` kept; Virginia FIPS 500 and up ` city`; other FIPS 500 and up ending in ` City` kept; Louisiana ` Parish`; Connecticut ` Planning Region`; Alaska and DC the name alone; else ` County` |
 | City | `Miami, FL`, `Kendall (community), FL` | name and state; a census designated place (`CDP`) is marked `(community)`: it is not a city |
-| ZIP | `33139 (Miami Beach, FL)`, `33187 (Miami-Dade County, FL)`, `ZIP 33139, FL` | the place holding its interior point (a city before a community), else the county holding it, else `ZIP` and the state |
+| ZIP | `33139 (Miami Beach, FL)`, `33034 (Florida City, FL)`, `33187 (Miami-Dade County, FL)`, `ZIP 33139, FL` | the place holding its interior point (a city before a community); when that point lies in no place, the place sharing the most area with the ZIP if it covers at least 10 % of the ZIP or has at least half of its own area in it; else the county holding the interior point; else `ZIP` and the state |
 | Neighborhood | `Little Havana, Miami, FL` | name, municipality, state |
 
 Each place also carries its state, its counties (five-digit FIPS) and its bounding box (`null` without an outline).
@@ -163,6 +163,20 @@ Three choices come from these measurements (the first version of the rebuild too
 - **ZIP labels joined from the places and counties** to the ZIP areas in their box, so each large outline is prepared
   once (3 s instead of 65 s), and the state's data flag computed with each row instead of a closing update of every
   row (20 s).
+
+### ZIP areas whose interior point lies in no place
+
+Naming such a ZIP after the county of its interior point misled where the ZIP is mostly park or farmland: 33034
+(Florida City and Homestead, Miami-Dade) became `33034 (Monroe County, FL)`, its interior point falling in the
+Everglades, and 33040 `33040 (Monroe County, FL)` instead of Key West. These ZIP areas now take the place sharing the
+most area with them, when that place is a real part of the ZIP: at least 10 % of the ZIP, or at least half of the
+place inside it (`MIN_SHARE_OF_ZIP`, `MIN_SHARE_OF_PLACE`). Checked against the dev database (2026-12-06, Florida and
+Arizona): 653 of the 1,429 ZIP areas have their interior point in no place; 476 now take a place (33034 Florida City,
+33040 Key West, 33142 Miami, 33055 Miami Gardens, 33122 Doral, 33030 Homestead), 115 keep their county because no place
+covers enough of them (33187, 33194: a 2 % sliver of Richmond West would mislead), and 62 overlap no place at all. The
+overlap is computed for those ZIP areas only: 0.7 s for Florida and Arizona. ZIP areas whose interior point lies in a
+place keep that place: there, the largest overlap mostly swaps two neighbours of nearly equal share (Hialeah 42 %,
+Miami Lakes 43 % of 33016), which is no better.
 
 ## Tests
 

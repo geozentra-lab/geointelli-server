@@ -35,7 +35,8 @@ import com.geointelli.ai.property.service.service.impl.SearchSuggestionServiceIm
  * database has none, and dropped with it.
  * Fixture: Florida (with properties), California, Louisiana and Virginia; two Orange counties, a parish and Virginia's
  * independent cities; Miami, Miami Beach, Miami Shores (no property), Kendall (a census designated place), Florida City
- * and Orange City; four ZIP areas (in Miami, in Miami Beach, in no place, in a county without outline); Little
+ * and Orange City; seven ZIP areas (in Miami, in Miami Beach, in no place, in a county without outline, and three whose
+ * interior point lies in no place: around Florida City, over the edge of Miami, touching Kendall by a corner); Little
  * Havana; four addresses.
  */
 @EnabledIfEnvironmentVariable(named = "ENVIRONMENTAL_TEST_DB_URL", matches = ".+")
@@ -89,6 +90,11 @@ class PlaceSearchDatabaseTest {
         zip("33130", -80.22, 25.76, -80.20, 25.78);
         zip("33187", -80.60, 25.55, -80.50, 25.62);
         zip("33301", -80.20, 26.10, -80.10, 26.15);    // in Broward, which has no outline
+        // interior points in no place: around Florida City (1 % of the ZIP, all of the city), a third of it over the
+        // edge of Miami, a corner touching Kendall (under 1 % of both)
+        zip("33034", -80.90, 25.20, -80.45, 25.47);
+        zip("33054", -80.44, 25.80, -80.26, 25.85);
+        zip("33056", -80.60, 25.70, -80.44, 25.80);
         jdbc.update("""
                 INSERT INTO neighborhood_boundaries (source_key, source_feature_id, name, state_fips, state_code,
                     county_fips5s, municipality, municipality_geoid, land_area_m2, geom, source, source_url, vintage,
@@ -212,11 +218,11 @@ class PlaceSearchDatabaseTest {
             + "rebuild gives the same rows")
     void rebuild() {
         Map<PlaceType, Integer> expected = Map.of(PlaceType.STATE, 4, PlaceType.COUNTY, 8, PlaceType.CITY, 6,
-                PlaceType.ZIP, 4, PlaceType.NEIGHBORHOOD, 1);
+                PlaceType.ZIP, 7, PlaceType.NEIGHBORHOOD, 1);
         assertThat(firstBuild.rebuilt()).isTrue();
         assertThat(firstBuild.rows()).isEqualTo(expected);
         assertThat(index.refresh().rows()).isEqualTo(expected);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM place_search_index", Integer.class)).isEqualTo(23);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM place_search_index", Integer.class)).isEqualTo(26);
         // a bulk rebuild must not leave its entries in the GIN pending list, which every search would read
         for (String index : List.of("idx_place_search_index_name_trgm", "idx_place_search_index_alt_trgm")) {
             assertThat(jdbc.queryForObject(
@@ -243,6 +249,10 @@ class PlaceSearchDatabaseTest {
         assertThat(row("ZIP", "33130").get("label")).isEqualTo("33130 (Miami, FL)");
         assertThat(row("ZIP", "33187").get("label")).isEqualTo("33187 (Miami-Dade County, FL)");
         assertThat(row("ZIP", "33301").get("label")).isEqualTo("ZIP 33301, FL");
+        // interior point in no place: the town that is a real part of the ZIP, never a sliver of a neighbour
+        assertThat(row("ZIP", "33034").get("label")).isEqualTo("33034 (Florida City, FL)");
+        assertThat(row("ZIP", "33054").get("label")).isEqualTo("33054 (Miami, FL)");
+        assertThat(row("ZIP", "33056").get("label")).isEqualTo("33056 (Miami-Dade County, FL)");
         assertThat(row("NEIGHBORHOOD", jdbc.queryForObject("SELECT CAST(id AS text) FROM neighborhood_boundaries",
                 String.class)).get("label")).isEqualTo("Little Havana, Miami, FL");
     }

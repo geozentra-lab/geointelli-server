@@ -175,10 +175,11 @@ public class JdbcPlaceSearchReader implements PlaceSearchReader {
 
     /**
      * ZIP code areas labelled with the place holding their interior point (a city before a census designated place),
-     * else with the county holding it (its index label, so counties are inserted first), else "ZIP 33139, FL".
-     * {@code %4$s} is the place lookup, or no place when the places table does not exist. Both lookups go from each
-     * place or county to the ZIP areas in its box, so PostGIS prepares each large outline once instead of reading it
-     * again for every ZIP area (3 seconds instead of a minute for the 33,791 ZIP areas).
+     * else with the place overlapping them most when it is a real part of the ZIP area (see {@link #ZIP_TOWN}), else
+     * with the county holding the interior point (its index label, so counties are inserted first), else
+     * "ZIP 33139, FL". {@code %4$s} is the place lookup, or no place when the places table does not exist. The interior
+     * point lookups go from each place or county to the ZIP areas in its box, so PostGIS prepares each large outline
+     * once instead of reading it again for every ZIP area (3 seconds instead of a minute for the 33,791 ZIP areas).
      */
     private static final String ZIPS = INSERT + """
             WITH %4$s,
@@ -201,12 +202,38 @@ public class JdbcPlaceSearchReader implements PlaceSearchReader {
             LEFT JOIN county_of k ON k.zcta = z.zcta
             """;
 
+    /** Share of a ZIP area that a place must cover to name it when the ZIP's interior point lies in no place. */
+    private static final double MIN_SHARE_OF_ZIP = 0.10;
+
+    /** Or: share of the place's own area lying in the ZIP area (the town is in this ZIP, however large the ZIP). */
+    private static final double MIN_SHARE_OF_PLACE = 0.5;
+
+    /**
+     * The place naming each ZIP area. First the place holding the ZIP's interior point. When that point lies in no
+     * place (a ZIP mostly of park, farmland or unincorporated land), the place sharing the most area with the ZIP, if
+     * it covers at least {@value #MIN_SHARE_OF_ZIP} of the ZIP or has at least {@value #MIN_SHARE_OF_PLACE} of its own
+     * area in it: 33034, mostly Everglades, is named after Florida City (63 % of the city lies in it) and no longer
+     * after the county of a point in the park; a sliver of a neighbouring place names nothing, and the county is used.
+     * Areas are compared in square degrees, a ratio within one ZIP, so the projection does not matter.
+     */
     private static final String ZIP_TOWN = """
-            town_of AS (
+            town_at_point AS (
                 SELECT DISTINCT ON (z.zcta) z.zcta, p.name || ', ' || p.state_code AS town
                 FROM place_boundaries p
                 JOIN zcta_boundaries z ON p.geom && z.geom AND ST_Intersects(p.geom, ST_PointOnSurface(z.geom))
-                ORDER BY z.zcta, p.place_type = 'CDP', p.land_area_m2 NULLS LAST, p.geoid)""";
+                ORDER BY z.zcta, p.place_type = 'CDP', p.land_area_m2 NULLS LAST, p.geoid),
+            town_by_overlap AS (
+                SELECT DISTINCT ON (o.zcta) o.zcta, o.town
+                FROM (SELECT z.zcta, p.geoid, p.name || ', ' || p.state_code AS town,
+                             ST_Area(ST_Intersection(p.geom, z.geom)) AS shared, ST_Area(z.geom) AS zip_area,
+                             ST_Area(p.geom) AS place_area
+                      FROM zcta_boundaries z
+                      JOIN place_boundaries p ON p.geom && z.geom AND ST_Intersects(p.geom, z.geom)
+                      WHERE NOT EXISTS (SELECT 1 FROM town_at_point t WHERE t.zcta = z.zcta)) o
+                WHERE o.shared >= %1$s * o.zip_area OR o.shared >= %2$s * o.place_area
+                ORDER BY o.zcta, o.shared DESC, o.geoid),
+            town_of AS (SELECT zcta, town FROM town_at_point UNION ALL SELECT zcta, town FROM town_by_overlap)"""
+            .formatted(MIN_SHARE_OF_ZIP, MIN_SHARE_OF_PLACE);
 
     private static final String NO_ZIP_TOWN =
             "town_of AS (SELECT z.zcta, CAST(NULL AS text) AS town FROM zcta_boundaries z WHERE false)";
