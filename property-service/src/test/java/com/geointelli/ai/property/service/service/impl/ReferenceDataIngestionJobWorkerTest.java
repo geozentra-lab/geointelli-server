@@ -35,6 +35,7 @@ import com.geointelli.ai.property.service.service.IngestionJobService;
 import com.geointelli.ai.property.service.service.IngestionJobService.Counters;
 import com.geointelli.ai.property.service.service.IngestionJobWorker.Result;
 import com.geointelli.ai.property.service.service.IngestionLeaseLostException;
+import com.geointelli.ai.property.service.service.PlaceSearchIndexService;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.InvalidReferenceRowException;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.LoadRequest;
@@ -48,6 +49,7 @@ class ReferenceDataIngestionJobWorkerTest {
     private ReferenceDataScopeService scopes;
     private IngestionJobService jobService;
     private PlatformTransactionManager transactionManager;
+    private PlaceSearchIndexService placeSearchIndex;
     private ReferenceDataIngestionJobWorker worker;
     private IngestionJob job;
 
@@ -63,7 +65,8 @@ class ReferenceDataIngestionJobWorkerTest {
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any(TransactionDefinition.class)))
             .thenAnswer(invocation -> mock(TransactionStatus.class));
-        worker = new ReferenceDataIngestionJobWorker(importer, scopes, new ObjectMapper());
+        placeSearchIndex = mock(PlaceSearchIndexService.class);
+        worker = new ReferenceDataIngestionJobWorker(importer, scopes, new ObjectMapper(), placeSearchIndex);
         County county = new County();
         county.setId(1L);
         job = new IngestionJob();
@@ -127,6 +130,32 @@ class ReferenceDataIngestionJobWorkerTest {
         verify(jobService).recordProgress(eq(job.getId()), eq("worker-1"), any(), eq("12086_miami-dade.csv"),
             eq(ReferenceDataIngestionJobWorker.LOADED), any());
         verify(transactionManager, atLeastOnce()).commit(any());
+        // flood zones are not a source of the map search's place index
+        verifyNoInteractions(placeSearchIndex);
+    }
+
+    @Test
+    @DisplayName("SCRUM-219: a loaded places, ZCTA or neighborhoods file rebuilds the map search's place index")
+    void whenBoundaryFileLoaded_thenPlaceIndexRebuilt() throws Exception {
+        job.setCounty(null);
+        when(importer.load(any())).thenReturn(new LoadResult(1013, 1013, 1013, 0));
+        for (IngestionDataset dataset : List.of(IngestionDataset.PLACES, IngestionDataset.ZCTA,
+                IngestionDataset.NEIGHBORHOODS)) {
+            job.setDataset(dataset);
+            assertEquals("COMPLETED", worker.run(context()).status());
+        }
+        verify(placeSearchIndex, times(3)).refreshQuietly(contains(job.getId().toString()));
+    }
+
+    @Test
+    @DisplayName("SCRUM-219: a failed boundary file leaves the place index alone")
+    void whenBoundaryFileFails_thenPlaceIndexUntouched() throws Exception {
+        job.setCounty(null);
+        job.setDataset(IngestionDataset.ZCTA);
+        when(importer.load(any())).thenThrow(new InvalidReferenceRowException(6, "ZCTA is not five digits: 3313"));
+
+        assertEquals("FAILED", worker.run(context()).status());
+        verifyNoInteractions(placeSearchIndex);
     }
 
     @Test

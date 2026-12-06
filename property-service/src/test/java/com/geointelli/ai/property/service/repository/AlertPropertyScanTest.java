@@ -29,6 +29,7 @@ class AlertPropertyScanTest {
     @Autowired PropertySearchServiceImpl search;
     @MockBean PropertySearchValidationService validation;
     @MockBean LocationService locationService;
+    @MockBean PlaceSearchReader places;
     @BeforeEach void setup() {
         jdbc.execute("CREATE TABLE IF NOT EXISTS states(id BIGINT PRIMARY KEY, code VARCHAR, name VARCHAR)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS counties(id BIGINT PRIMARY KEY, name VARCHAR, state_id BIGINT)");
