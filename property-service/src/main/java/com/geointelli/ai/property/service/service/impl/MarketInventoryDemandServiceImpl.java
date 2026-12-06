@@ -30,6 +30,7 @@ import com.geointelli.ai.property.service.entity.MarketEvidenceType;
 import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
 import com.geointelli.ai.property.service.entity.MarketObservationKind;
 import com.geointelli.ai.property.service.repository.EconomicIndicatorJdbcRepository;
+import com.geointelli.ai.property.service.repository.JdbcRecordedSaleRepository;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
 import com.geointelli.ai.property.service.service.MarketInventoryDemandService;
 import com.geointelli.ai.property.service.service.ReferenceDataScopeService;
@@ -132,15 +133,28 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
     }
 
     /**
-     * End of the newest calendar month with an actual observation of the market (of the provider, when given). The
-     * rows come newest period first, so the first monthly actual one is the newest month.
+     * Whether a provider may be chosen when the caller names none. Our own monthly statistics of recorded deeds
+     * (SCRUM-220, source {@value JdbcRecordedSaleRepository#SOURCE}) have sales only, cover more months than a
+     * provider and reach the current, still incomplete month: chosen by the most-months rule they would push a
+     * provider's sales and listings aside and move the default period onto their newest month. They are used only
+     * when asked for by source. Also used by the area summary.
+     */
+    static boolean choosableByDefault(String source) {
+        return !JdbcRecordedSaleRepository.SOURCE.equals(source);
+    }
+
+    /**
+     * End of the newest calendar month with an actual observation of the market (of the provider, when given;
+     * otherwise of a provider that may be chosen by default). The rows come newest period first, so the first
+     * monthly actual one is the newest month.
      */
     private Optional<LocalDate> latestMonthEnd(MarketGeographyLevel level, String code, String source) {
         Pageable page = PageRequest.of(0, LATEST_MONTH_PAGE);
         while (true) {
             Page<MarketEvidenceObservation> rows = observations.findMarket(level, code, null, source, null, null, page);
             for (MarketEvidenceObservation o : rows.getContent()) {
-                if (o.getObservationKind() == MarketObservationKind.ACTUAL && isCalendarMonth(o)) {
+                if (o.getObservationKind() == MarketObservationKind.ACTUAL && isCalendarMonth(o)
+                        && (source != null || choosableByDefault(o.getSource()))) {
                     return Optional.of(o.getPeriodEnd());
                 }
             }
@@ -159,9 +173,10 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
     }
 
     /**
-     * Chooses the provider (the given one, or the one with the most calendar months) and fills the provenance
-     * fields. Only calendar-month observations are months: a weekly or quarterly figure read as a month would make
-     * the sales and listings counts, and every ratio built on them, wrong.
+     * Chooses the provider (the given one, or among those {@link #choosableByDefault choosable by default} the one
+     * with the most calendar months) and fills the provenance fields. Only calendar-month observations are months:
+     * a weekly or quarterly figure read as a month would make the sales and listings counts, and every ratio built
+     * on them, wrong.
      */
     private static Months selectProvider(MarketInventoryDemandDTO result, List<MarketEvidenceObservation> rows,
             String source) {
@@ -175,6 +190,7 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
             }
         }
         String chosen = source != null ? source : monthsBySource.entrySet().stream()
+                .filter(e -> choosableByDefault(e.getKey()))
                 .max(Comparator.<Map.Entry<String, TreeSet<LocalDate>>>comparingInt(e -> e.getValue().size())
                         .thenComparing(Map.Entry::getKey, Comparator.reverseOrder()))
                 .map(Map.Entry::getKey).orElse(null);

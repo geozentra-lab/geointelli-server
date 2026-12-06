@@ -175,6 +175,7 @@ public class MarketAreaSummaryServiceImpl implements MarketAreaSummaryService {
             }
         }
         String chosen = source != null ? source : monthsBySource.entrySet().stream()
+                .filter(e -> MarketInventoryDemandServiceImpl.choosableByDefault(e.getKey()))
                 .max(Comparator.<Map.Entry<String, TreeSet<YearMonth>>>comparingInt(e -> e.getValue().size())
                         .thenComparing(Map.Entry::getKey, Comparator.reverseOrder()))
                 .map(Map.Entry::getKey).orElse(null);
@@ -218,8 +219,9 @@ public class MarketAreaSummaryServiceImpl implements MarketAreaSummaryService {
     }
 
     /**
-     * Newest calendar month with an actual observation of the market (of the provider, when given). The rows come
-     * newest period first, so the first monthly actual one is the newest month.
+     * Newest calendar month with an actual observation of the market (of the provider, when given; otherwise of a
+     * provider that may be chosen by default, see {@link MarketInventoryDemandServiceImpl#choosableByDefault}). The
+     * rows come newest period first, so the first monthly actual one is the newest month.
      */
     private Optional<YearMonth> newestMarketMonth(MarketGeographyLevel level, String code, String source) {
         Pageable page = PageRequest.of(0, PAGE_SIZE);
@@ -227,7 +229,8 @@ public class MarketAreaSummaryServiceImpl implements MarketAreaSummaryService {
             Page<MarketEvidenceObservation> rows = observations.findMarket(level, code, null, source, null, null, page);
             for (MarketEvidenceObservation o : rows.getContent()) {
                 if (o.getObservationKind() == MarketObservationKind.ACTUAL
-                        && isCalendarMonth(o.getPeriodStart(), o.getPeriodEnd())) {
+                        && isCalendarMonth(o.getPeriodStart(), o.getPeriodEnd())
+                        && (source != null || MarketInventoryDemandServiceImpl.choosableByDefault(o.getSource()))) {
                     return Optional.of(YearMonth.from(o.getPeriodStart()));
                 }
             }
