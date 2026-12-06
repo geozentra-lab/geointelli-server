@@ -70,14 +70,15 @@ class MarketAreaSummarySecurityTest {
     }
 
     @Test
-    @DisplayName("When reading without a token or with an invalid one, then 401 without calling the service")
+    @DisplayName("When reading with an invalid token, then 401 without calling the service; as a guest, then 200")
     void whenWithoutValidToken_thenReturn401() throws Exception {
-        mockMvc.perform(get(URL).param("level", "ZIP").param("code", "33139"))
-                .andExpect(status().isUnauthorized());
         mockMvc.perform(get(URL).param("level", "ZIP").param("code", "33139")
                 .header("Authorization", "Bearer bad-token"))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(service);
+
+        // SCRUM-212: no token at all is a guest
+        mockMvc.perform(get(URL).param("level", "ZIP").param("code", "33139")).andExpect(status().isOk());
     }
 
     @Test
