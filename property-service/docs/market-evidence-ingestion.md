@@ -151,6 +151,12 @@ As of 2026-11-20 no provider has been authorized, so the table is empty in every
 outside test databases. Once a provider is named, add a line here per source: provider, dataset, levels,
 period granularity, licence terms and refresh cadence.
 
+## Computed from our own sales (SCRUM-220)
+
+Source `COUNTY_APPRAISER_SALES` is not imported from a file: a background job computes monthly SALE rows by ZIP and
+county from the recorded sales in `sales`, with a reviewed qualification-code mapping, and replaces its own months on
+each run. See [recorded-sale-prices.md](recorded-sale-prices.md).
+
 ## Provider adapters and background ingestion
 
 The import is provider-neutral on purpose: a provider adapter is a converter from the provider's file or API

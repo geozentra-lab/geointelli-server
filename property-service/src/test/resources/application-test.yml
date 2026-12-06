@@ -34,3 +34,8 @@ search:
   places:
     refresh:
       enabled: false
+
+market-evidence:
+  recorded-sales:
+    refresh:
+      enabled: false
