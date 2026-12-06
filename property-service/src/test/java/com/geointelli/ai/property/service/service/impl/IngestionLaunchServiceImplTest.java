@@ -736,4 +736,63 @@ class IngestionLaunchServiceImplTest {
             verify(jobService, never()).create(any());
         }
     }
+
+    @Nested
+    @DisplayName("Starting recorded sale prices jobs (SCRUM-220)")
+    class StartRecordedSalePrices {
+
+        @Test
+        @DisplayName("When the months are valid, then a job without input is queued with them as parameters")
+        void whenValid_thenQueued() {
+            when(scopes.hasTable("market_evidence_observations")).thenReturn(true);
+
+            ImportJobDTO dto = service.startRecordedSalePrices(java.time.YearMonth.of(2015, 1),
+                java.time.YearMonth.of(2025, 6), "admin-1");
+
+            IngestionJob job = createdJob();
+            assertEquals(ImportJobType.RECORDED_SALE_STATISTICS, job.getJobType());
+            assertEquals(IngestionDataset.RECORDED_SALE_PRICES, job.getDataset());
+            assertEquals("QUEUED", job.getStatus());
+            assertEquals("NONE", job.getInputStorage());
+            assertNull(job.getCounty());
+            assertEquals("{\"from\":\"2015-01\",\"to\":\"2025-06\"}", job.getParametersJson());
+            assertEquals("admin-1", job.getCreatedBy());
+            assertEquals(job.getId().toString(), dto.getId());
+            verify(workerService).poll();
+        }
+
+        @Test
+        @DisplayName("When a month is missing, from is before 1900 or after to, or to is in the future, then 400")
+        void whenMonthsInvalid_thenBadRequest() {
+            when(scopes.hasTable(any())).thenReturn(true);
+            java.time.YearMonth current = java.time.YearMonth.now(RecordedSaleRules.ZONE);
+
+            assertThrows(IllegalArgumentException.class, () -> service.startRecordedSalePrices(null, current, null));
+            assertThrows(IllegalArgumentException.class,
+                () -> service.startRecordedSalePrices(java.time.YearMonth.of(1899, 12), current, null));
+            assertThrows(IllegalArgumentException.class,
+                () -> service.startRecordedSalePrices(current, current.minusMonths(1), null));
+            assertThrows(IllegalArgumentException.class,
+                () -> service.startRecordedSalePrices(current, current.plusMonths(1), null));
+            verify(jobService, never()).create(any());
+        }
+
+        @Test
+        @DisplayName("When V48 is missing or a job is already active, then 409 and nothing is queued")
+        void whenTableMissingOrBusy_thenConflict() {
+            java.time.YearMonth month = java.time.YearMonth.of(2025, 1);
+            when(scopes.hasTable("market_evidence_observations")).thenReturn(false);
+            var missing = assertThrows(ResponseStatusException.class,
+                () -> service.startRecordedSalePrices(month, month, null));
+            assertEquals(HttpStatus.CONFLICT, missing.getStatusCode());
+            assertTrue(missing.getReason().contains("V48"));
+
+            when(scopes.hasTable("market_evidence_observations")).thenReturn(true);
+            when(jobService.hasActive(IngestionDataset.RECORDED_SALE_PRICES)).thenReturn(true);
+            var busy = assertThrows(ResponseStatusException.class,
+                () -> service.startRecordedSalePrices(month, month, null));
+            assertEquals(HttpStatus.CONFLICT, busy.getStatusCode());
+            verify(jobService, never()).create(any());
+        }
+    }
 }
