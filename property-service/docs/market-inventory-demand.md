@@ -26,8 +26,8 @@ user's property, file or organization, so every signed-in user may read every ma
 |---|---|---|
 | `level` | yes | `STATE`, `COUNTY` or `ZIP` (upper case) |
 | `code` | yes | Two-letter state (`fl` is accepted for `FL`), five-digit county FIPS (`12086`) or five-digit ZIP (`33139`) |
-| `from`, `to` | no | `yyyy-MM-dd`, both or neither. Only observations whose whole period lies inside the window are used. Without them, the period is the 12 calendar months ending with the newest calendar month that has an actual observation for the market (of `source`, when given). |
-| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most calendar months in the period. |
+| `from`, `to` | no | `yyyy-MM-dd`, both or neither. Only observations whose whole period lies inside the window are used. Without them, the period is the 12 calendar months ending with the newest calendar month that has an actual observation for the market (of `source`, when given; without it our recorded sales, `COUNTY_APPRAISER_SALES`, do not count). |
+| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most calendar months in the period; our recorded sales (`COUNTY_APPRAISER_SALES`, SCRUM-220, see [recorded-sale-prices.md](recorded-sale-prices.md)) are used only when named here. |
 
 Errors:
 
@@ -194,6 +194,7 @@ The existing market evidence, economic indicator and security tests still pass.
 | weekly rows only | every market indicator `NO_DATA`, the reason says observations of other periods are not used |
 | default period | placed on the newest calendar month (a newer weekly row is ignored), on the given provider's newest month with `source` |
 | provider choice | the provider with the most months; the others in `otherSources`, its estimates counted |
+| recorded sales with more and newer months | neither the default period nor the provider; listed in `otherSources`; used with `source=COUNTY_APPRAISER_SALES` |
 | fewer than 3 months or 10 listings | `INSUFFICIENT_DATA` with the reason, value null |
 | no listings, or no sales | the missing side `NO_DATA`, never 0 |
 | year-over-year sales | compared with the same calendar month a year earlier only, not a weekly row starting that day |

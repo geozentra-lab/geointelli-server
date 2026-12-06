@@ -41,6 +41,7 @@ import com.geointelli.ai.property.service.entity.RentEvidenceType;
 import com.geointelli.ai.property.service.entity.RentGeographyLevel;
 import com.geointelli.ai.property.service.entity.RentObservationKind;
 import com.geointelli.ai.property.service.entity.RentPeriod;
+import com.geointelli.ai.property.service.repository.JdbcRecordedSaleRepository;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
 import com.geointelli.ai.property.service.repository.RentEvidenceObservationRepository;
 import com.geointelli.ai.property.service.service.MarketInventoryDemandService;
@@ -56,6 +57,7 @@ class MarketAreaSummaryServiceImplTest {
     private static final String MIAMI_BEACH = "33139";
     private static final String A = "PROV_A";
     private static final String B = "PROV_B";
+    private static final String RECORDED = JdbcRecordedSaleRepository.SOURCE;
     private static final String Z = "RENT_Z";
     private static final String H = "RENT_H";
     private static final String Y = "RENT_Y";
@@ -322,6 +324,33 @@ class MarketAreaSummaryServiceImplTest {
         assertThat(given.getOtherSources()).containsExactly(A);
         assertThat(price(given, "MEDIAN_ASKING_PRICE").getValue()).isEqualByComparingTo("990000");
         verify(inventoryDemand).getInventoryDemand(ZIP, MIAMI_BEACH, null, null, B);
+    }
+
+    @Test
+    @DisplayName("Our recorded sales (SCRUM-220) neither set the newest month nor are chosen unless asked for, even "
+            + "with more and newer months")
+    void recordedSalesOnlyWhenAsked() {
+        // provider A: August to October 2023; recorded sales: every month of 2023 to 2026
+        for (int m = 8; m <= 10; m++) listing(A, YearMonth.of(2023, m), "500000", 50);
+        for (YearMonth month = YearMonth.of(2023, 1); !month.isAfter(YearMonth.of(2026, 12)); month = month.plusMonths(1)) {
+            MarketEvidenceObservation sale = market(RECORDED, MarketEvidenceType.SALE, MarketObservationKind.ACTUAL,
+                    month.atDay(1), month.atEndOfMonth());
+            sale.setSaleCount(40);
+            marketRows.add(sale);
+        }
+
+        // anchored on December 2026 the 36-month window would miss A, and by months the recorded sales would win
+        MarketAreaSummaryDTO chosen = summary();
+        assertThat(chosen.getSource()).isEqualTo(A);
+        assertThat(chosen.getOtherSources()).containsExactly(RECORDED);
+        assertThat(price(chosen, "MEDIAN_ASKING_PRICE").getValue()).isEqualByComparingTo("500000");
+        assertThat(price(chosen, "MEDIAN_ASKING_PRICE").getPeriodStart()).isEqualTo(LocalDate.of(2023, 10, 1));
+        verify(inventoryDemand).getInventoryDemand(ZIP, MIAMI_BEACH, null, null, A);
+
+        MarketAreaSummaryDTO asked = service.getAreaSummary(ZIP, MIAMI_BEACH, "county_appraiser_sales", null);
+        assertThat(asked.getSource()).isEqualTo(RECORDED);
+        assertThat(price(asked, "MEDIAN_ASKING_PRICE").getStatus()).isEqualTo(MarketInventoryDemandDTO.STATUS_NO_DATA);
+        verify(inventoryDemand).getInventoryDemand(ZIP, MIAMI_BEACH, null, null, RECORDED);
     }
 
     @Test
