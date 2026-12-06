@@ -23,6 +23,16 @@ public class PropertySearchRequest {
     private String address;
     @Size(max = 255)
     private String neighborhood;
+    /**
+     * SCRUM-219: a place picked in the map search, with {@code placeId}: STATE, COUNTY, CITY, ZIP or NEIGHBORHOOD.
+     * A state or county keeps the properties of its counties; any other place the properties whose parcel's interior
+     * point lies in its outline.
+     */
+    @Size(max = 20)
+    private String placeType;
+    /** SCRUM-219: id of the place as the map search returns it (state code, county FIPS, GEOID, ZIP or id). */
+    @Size(max = 20)
+    private String placeId;
     @Size(max = 255)
     private String propertyType;
     @Size(max = 255)

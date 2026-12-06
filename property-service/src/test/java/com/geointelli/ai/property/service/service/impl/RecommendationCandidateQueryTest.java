@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.geointelli.ai.property.service.dto.PropertySearchItem;
+import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
@@ -35,6 +36,8 @@ class RecommendationCandidateQueryTest {
     private PropertySearchValidationService validation;
     @MockBean
     private LocationService locationService;
+    @MockBean
+    private PlaceSearchReader places;
 
     @BeforeEach
     void schema() {

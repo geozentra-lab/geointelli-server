@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
+import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -45,6 +46,15 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
         }
         checkRange("lot size", request.getMinLotSize(), request.getMaxLotSize());
         checkBoundingBox(request);
+        checkPlace(request);
+    }
+
+    /** SCRUM-219: placeType and placeId come together, and the id has the format of its type. */
+    private void checkPlace(PropertySearchRequest request) {
+        boolean type = request.getPlaceType() != null && !request.getPlaceType().isBlank();
+        boolean id = request.getPlaceId() != null && !request.getPlaceId().isBlank();
+        if (type != id) throw new IllegalArgumentException("placeType and placeId must be given together");
+        if (type) PlaceType.parse(request.getPlaceType()).normalizeId(request.getPlaceId());
     }
 
     private void checkBoundingBox(PropertySearchRequest request) {

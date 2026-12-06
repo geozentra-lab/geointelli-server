@@ -29,3 +29,8 @@ ingestion:
     local-directory: ${java.io.tmpdir}/geozentra-ingestion-test
   jobs:
     enabled: false
+
+search:
+  places:
+    refresh:
+      enabled: false
