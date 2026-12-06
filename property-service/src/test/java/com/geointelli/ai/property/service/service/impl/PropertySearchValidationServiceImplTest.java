@@ -4,11 +4,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
+import com.geointelli.ai.property.service.enums.PlaceType;
+import com.geointelli.ai.property.service.repository.PlaceSearchReader;
+import com.geointelli.ai.property.service.service.LocationService;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
@@ -96,11 +101,66 @@ class PropertySearchValidationServiceImplTest {
     void ordinarySearchValidatesBeforeTouchingTheDatabase() {
         EntityManager entityManager = mock(EntityManager.class);
         PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
-            mock(com.geointelli.ai.property.service.service.LocationService.class));
+            mock(LocationService.class), mock(PlaceSearchReader.class));
         PropertySearchRequest request = new PropertySearchRequest();
         request.setMinLotSize(BigDecimal.TEN);
         request.setMaxLotSize(BigDecimal.ONE);
         assertThrows(IllegalArgumentException.class, () -> service.search(request));
+        verifyNoInteractions(entityManager);
+    }
+
+    private static PropertySearchRequest place(String type, String id) {
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setPlaceType(type);
+        request.setPlaceId(id);
+        return request;
+    }
+
+    @Test
+    void placeTypeAndIdComeTogetherWithTheTypesFormat() {
+        assertDoesNotThrow(() -> validation.validate(place("county", "12086")));
+        assertDoesNotThrow(() -> validation.validate(place("STATE", "fl")));
+        assertDoesNotThrow(() -> validation.validate(place("CITY", "1245000")));
+        assertDoesNotThrow(() -> validation.validate(place("ZIP", "33139")));
+        assertDoesNotThrow(() -> validation.validate(place("NEIGHBORHOOD", "33")));
+        assertEquals("placeType and placeId must be given together",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(place("ZIP", null))).getMessage());
+        assertEquals("placeType and placeId must be given together",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(place(" ", "33139"))).getMessage());
+        assertEquals("placeType must be STATE, COUNTY, CITY, ZIP or NEIGHBORHOOD",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(place("TRACT", "1"))).getMessage());
+        assertEquals("placeId of a COUNTY must be a five-digit county FIPS code, e.g. 12086",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(place("COUNTY", "Orange")))
+                .getMessage());
+        assertThrows(IllegalArgumentException.class, () -> validation.validate(place("CITY", "12450")));
+        assertThrows(IllegalArgumentException.class, () -> validation.validate(place("NEIGHBORHOOD", "0")));
+        assertThrows(IllegalArgumentException.class, () -> validation.validate(place("STATE", "Florida")));
+    }
+
+    @Test
+    void unknownOrNotLoadedPlaceIsRefusedBeforeTouchingTheDatabase() {
+        EntityManager entityManager = mock(EntityManager.class);
+        LocationService locations = mock(LocationService.class);
+        PlaceSearchReader places = mock(PlaceSearchReader.class);
+        PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation, locations, places);
+        when(places.countyId("99999")).thenReturn(Optional.empty());
+        when(places.hasTable("zcta_boundaries")).thenReturn(true);
+        when(places.outline(PlaceType.ZIP, "99999")).thenReturn(Optional.empty());
+        when(places.hasTable("neighborhood_boundaries")).thenReturn(false);
+        when(locations.requireState("ZZ")).thenThrow(new IllegalArgumentException("Unknown state: ZZ"));
+
+        assertEquals("Unknown county: 99999", assertThrows(IllegalArgumentException.class,
+            () -> service.search(place("COUNTY", "99999"))).getMessage());
+        assertEquals("Unknown ZIP code area: 99999", assertThrows(IllegalArgumentException.class,
+            () -> service.search(place("ZIP", "99999"))).getMessage());
+        assertEquals("No neighborhoods are loaded on this server", assertThrows(IllegalArgumentException.class,
+            () -> service.search(place("NEIGHBORHOOD", "5"))).getMessage());
+        assertEquals("Unknown state: ZZ", assertThrows(IllegalArgumentException.class,
+            () -> service.search(place("state", "zz"))).getMessage());
+        verify(places, never()).outline(eq(PlaceType.NEIGHBORHOOD), any());
+        verifyNoInteractions(entityManager);
+        // background runs (saved searches, alerts) match nothing instead of failing
+        assertEquals(List.of(), service.findMatchingIds(place("COUNTY", "99999"), 0, 100));
         verifyNoInteractions(entityManager);
     }
 }

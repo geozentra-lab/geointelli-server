@@ -21,11 +21,14 @@ import com.geointelli.ai.property.service.entity.County;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.State;
+import com.geointelli.ai.property.service.enums.PlaceType;
+import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.PropertySearchService;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CommonAbstractCriteria;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -33,6 +36,7 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Order;
+import jakarta.persistence.criteria.ParameterExpression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -51,9 +55,12 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * Below it, matches may sit far into the key, so the planner must collect and top-N sort them instead.
      */
     private static final long INDEX_ORDER_MIN_MATCHES = 10_000;
+    /** Query parameter holding the outline of the picked city, ZIP code area or neighborhood (SCRUM-219). */
+    private static final String PLACE_OUTLINE = "placeOutline";
     private final EntityManager entityManager;
     private final PropertySearchValidationService searchValidation;
     private final LocationService locationService;
+    private final PlaceSearchReader places;
     private static final Map<String, String> SORT_FIELDS = Map.of(
         "id", "id", "bedrooms", "bedroomCount", "bathrooms", "bathroomCount",
         "livingAreaSqft", "buildingHeatedArea", "lotSize", "lotSize", "yearBuilt", "yearBuilt");
@@ -62,29 +69,31 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     @Transactional(readOnly = true)
     public PropertySearchResponse search(PropertySearchRequest request) {
         searchValidation.validate(request);
-        // unknown state -> 400 (SCRUM-208), before any query runs
+        // unknown state (SCRUM-208) or place (SCRUM-219) -> 400, before any query runs
         Long stateId = stateId(request);
+        PlaceFilter place = placeFilter(request);
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         var countQuery = cb.createQuery(Long.class);
         Root<Property> countProperty = countQuery.from(Property.class);
         countQuery.select(cb.count(countProperty));
-        countQuery.where(predicates(request, stateId, countQuery, countProperty, new SearchJoins(countProperty), cb));
-        long total = entityManager.createQuery(countQuery).getSingleResult();
+        countQuery.where(predicates(request, stateId, place, countQuery, countProperty, new SearchJoins(countProperty),
+            cb));
+        long total = bind(entityManager.createQuery(countQuery), place).getSingleResult();
 
         long offset = (long) request.getPage() * request.getSize();
-        List<PropertySearchItem> content = offset < total ? page(request, stateId, total, cb) : List.of();
+        List<PropertySearchItem> content = offset < total ? page(request, stateId, place, total, cb) : List.of();
         long totalPages = (total + request.getSize() - 1) / request.getSize();
         return new PropertySearchResponse(content, request.getPage(), request.getSize(), total,
             totalPages, request.getPage() == 0, (long) request.getPage() + 1 >= totalPages);
     }
 
-    private List<PropertySearchItem> page(PropertySearchRequest request, Long stateId, long total,
+    private List<PropertySearchItem> page(PropertySearchRequest request, Long stateId, PlaceFilter place, long total,
             CriteriaBuilder cb) {
         var query = cb.createQuery(PropertySearchItem.class);
         Root<Property> property = query.from(Property.class);
         var joins = new SearchJoins(property);
         selectCard(query, property, joins, cb);
-        query.where(predicates(request, stateId, query, property, joins, cb));
+        query.where(predicates(request, stateId, place, query, property, joins, cb));
 
         boolean ascending = "asc".equalsIgnoreCase(request.getDirection());
         List<Order> order = new ArrayList<>();
@@ -101,7 +110,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
             }
         }
         query.orderBy(order);
-        return entityManager.createQuery(query)
+        return bind(entityManager.createQuery(query), place)
             .setFirstResult(Math.toIntExact((long) request.getPage() * request.getSize()))
             .setMaxResults(request.getSize()).getResultList();
     }
@@ -163,21 +172,23 @@ public class PropertySearchServiceImpl implements PropertySearchService {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
         Long stateId;
+        PlaceFilter place;
         try {
             stateId = stateId(request);
-        } catch (IllegalArgumentException unknownState) {
-            // a saved search or alert stored before the state check existed matched nothing; keep it that way
-            // instead of failing the background run
+            place = placeFilter(request);
+        } catch (IllegalArgumentException unknownStateOrPlace) {
+            // a saved search or alert stored before the state check existed, or whose place is no longer loaded,
+            // matched nothing; keep it that way instead of failing the background run
             return List.of();
         }
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         var query = cb.createQuery(Long.class);
         Root<Property> property = query.from(Property.class);
         query.select(property.get("id")).distinct(true);
-        query.where(cb.and(predicates(request, stateId, query, property, new SearchJoins(property), cb)),
+        query.where(cb.and(predicates(request, stateId, place, query, property, new SearchJoins(property), cb)),
             cb.greaterThan(property.get("id"), afterPropertyId));
         query.orderBy(cb.asc(property.get("id")));
-        return entityManager.createQuery(query).setMaxResults(limit).getResultList();
+        return bind(entityManager.createQuery(query), place).setMaxResults(limit).getResultList();
     }
 
     /**
@@ -189,11 +200,47 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         return hasText(r.getState()) ? locationService.requireState(r.getState()).getId() : null;
     }
 
-    private Predicate[] predicates(PropertySearchRequest r, Long stateId, CommonAbstractCriteria q, Root<Property> p,
-            SearchJoins j, CriteriaBuilder cb) {
+    /**
+     * The place picked in the map search (SCRUM-219): a state or county by its id, any other place by its outline.
+     * None when the request names no place.
+     *
+     * @throws IllegalArgumentException (answered 400) when the type or id is invalid, the place is unknown, or its
+     *                                  boundaries are not loaded on this server
+     */
+    private PlaceFilter placeFilter(PropertySearchRequest r) {
+        if (!hasText(r.getPlaceType()) && !hasText(r.getPlaceId())) return PlaceFilter.NONE;
+        if (!hasText(r.getPlaceType()) || !hasText(r.getPlaceId())) {
+            throw new IllegalArgumentException("placeType and placeId must be given together");
+        }
+        PlaceType type = PlaceType.parse(r.getPlaceType());
+        String id = type.normalizeId(r.getPlaceId());
+        return switch (type) {
+            case STATE -> new PlaceFilter(locationService.requireState(id).getId(), null, null);
+            case COUNTY -> new PlaceFilter(null, places.countyId(id)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown county: " + id)), null);
+            case CITY, ZIP, NEIGHBORHOOD -> {
+                if (!places.hasTable(type.outlineTable())) {
+                    throw new IllegalArgumentException("No " + type.plural() + " are loaded on this server");
+                }
+                yield new PlaceFilter(null, null, places.outline(type, id)
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown " + type.label() + ": " + id)));
+            }
+        };
+    }
+
+    /** Binds the outline of the picked place, when the query filters by one. */
+    private <T> TypedQuery<T> bind(TypedQuery<T> query, PlaceFilter place) {
+        return place.outline() == null ? query : query.setParameter(PLACE_OUTLINE, place.outline());
+    }
+
+    private Predicate[] predicates(PropertySearchRequest r, Long stateId, PlaceFilter place, CommonAbstractCriteria q,
+            Root<Property> p, SearchJoins j, CriteriaBuilder cb) {
         List<Predicate> filters = new ArrayList<>();
         if (r.getCountyId() != null) filters.add(cb.equal(j.county.get("id"), r.getCountyId()));
         if (stateId != null) filters.add(cb.equal(j.state.get("id"), stateId));
+        if (place.stateId() != null) filters.add(cb.equal(j.state.get("id"), place.stateId()));
+        if (place.countyId() != null) filters.add(cb.equal(j.county.get("id"), place.countyId()));
+        if (place.outline() != null) filters.add(inOutline(q, p, cb));
         equalText(filters, cb, j.address.get("city"), r.getCity());
         equalText(filters, cb, j.address.get("zip"), r.getZip());
         equalText(filters, cb, p.get("dorDescription"), r.getPropertyType());
@@ -239,6 +286,22 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         return cb.exists(parcels);
     }
 
+    /**
+     * Matches properties having a parcel whose interior point lies in the picked place's outline (SCRUM-219), so a
+     * parcel on a boundary belongs to one place only. The first test lets the parcels' spatial index find the
+     * candidates; properties without parcel geometry never match.
+     */
+    private Predicate inOutline(CommonAbstractCriteria q, Root<Property> p, CriteriaBuilder cb) {
+        ParameterExpression<Geometry> outline = cb.parameter(Geometry.class, PLACE_OUTLINE);
+        Subquery<Long> parcels = q.subquery(Long.class);
+        Root<Parcel> parcel = parcels.from(Parcel.class);
+        Expression<Geometry> interiorPoint = cb.function("st_pointonsurface", Geometry.class, parcel.get("geom"));
+        parcels.select(parcel.<Long>get("id")).where(cb.equal(parcel.get("property"), p),
+            cb.isTrue(cb.function("st_intersects", Boolean.class, parcel.get("geom"), outline)),
+            cb.isTrue(cb.function("st_intersects", Boolean.class, outline, interiorPoint)));
+        return cb.exists(parcels);
+    }
+
     private Expression<String> validYear(Root<Property> p, CriteriaBuilder cb) {
         Expression<String> value = cb.trim(p.<String>get("yearBuilt"));
         Expression<String> unmatched = cb.function("regexp_replace", String.class,
@@ -262,6 +325,11 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private String normalized(String value) { return value.trim().toLowerCase(Locale.ROOT); }
 
     private String year(int value) { return String.format(Locale.ROOT, "%04d", value); }
+
+    /** Filter of a picked place: at most one of the three is set; none when no place is picked. */
+    private record PlaceFilter(Long stateId, Long countyId, Geometry outline) {
+        static final PlaceFilter NONE = new PlaceFilter(null, null, null);
+    }
 
     private static final class SearchJoins {
         final Join<Property, Address> address;
