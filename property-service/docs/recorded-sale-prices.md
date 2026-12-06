@@ -3,10 +3,14 @@
 The county property appraisers' sales we already hold (`sales`, about 39 million rows) are turned into monthly
 market figures: for every ZIP code and every county, per calendar month, how many qualified residential sales were
 recorded and at what median price, average price and median price per square foot. The rows go to
-`market_evidence_observations` (see [market-evidence-ingestion.md](market-evidence-ingestion.md)), so everything
-that reads market evidence (the market statistics, the SCRUM-135 liquidity indicators
-([market-inventory-demand.md](market-inventory-demand.md)), the area summary and the heatmap) reads them like a
-provider's file.
+`market_evidence_observations` (see [market-evidence-ingestion.md](market-evidence-ingestion.md)) and are read with
+`GET /api/market-evidence?level=ZIP&code=33139&type=SALE&source=COUNTY_APPRAISER_SALES`.
+
+They are a separate series, not a provider: the inventory and demand indicators
+([market-inventory-demand.md](market-inventory-demand.md)) and the area summary use them only when asked for with
+`source=COUNTY_APPRAISER_SALES`. Without `source` those panels choose the provider with the most months and place
+their default period on its newest month; our sales, with more months than any provider, sales only and the current,
+still incomplete month, would win both and hide the provider's listings. The heatmap reads listing (ASKING) rows only.
 
 ## What is written
 
