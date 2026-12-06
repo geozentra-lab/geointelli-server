@@ -151,7 +151,13 @@ public enum IngestionDataset {
      */
     SCHOOL_ASSIGNMENT(ImportJobType.SCHOOL_SCORING, "assign", null, List.of()),
     /** School score v2 of a county from its stored assignments ({@code property_school_scores}, SCRUM-203). */
-    SCHOOL_SCORE_V2(ImportJobType.SCHOOL_SCORING, "calculate-all", null, List.of());
+    SCHOOL_SCORE_V2(ImportJobType.SCHOOL_SCORING, "calculate-all", null, List.of()),
+
+    /**
+     * Monthly sale prices by ZIP and county of a range of months, computed from the recorded sales
+     * ({@code market_evidence_observations}, source COUNTY_APPRAISER_SALES, SCRUM-220); no input file.
+     */
+    RECORDED_SALE_PRICES(ImportJobType.RECORDED_SALE_STATISTICS, "refresh", null, List.of());
 
     /** School reference datasets (SCRUM-202): their scope is the set of counties or years the file contains. */
     public static final Set<IngestionDataset> SCHOOL_REFERENCE = Set.of(SCHOOLS, SCHOOL_GRADES, SCHOOL_ZONES);
@@ -191,9 +197,12 @@ public enum IngestionDataset {
         return jobType == ImportJobType.CSV_IMPORT && this != FOLDER;
     }
 
-    /** Whether a job for this dataset must name the county its rows belong to; market and rent files cover many. */
+    /**
+     * Whether a job for this dataset must name the county its rows belong to; market and rent files, and the
+     * recorded sale prices, cover many.
+     */
     public boolean requiresCounty() {
-        return this != MARKET_EVIDENCE && this != RENT_EVIDENCE;
+        return this != MARKET_EVIDENCE && this != RENT_EVIDENCE && this != RECORDED_SALE_PRICES;
     }
 
     /** Whether this is a reference dataset loaded with COPY: environmental (SCRUM-201) or school (SCRUM-202). */
