@@ -184,7 +184,7 @@ When it is empty, `message` says so and names what the layer covers:
 | Unknown state, blank state | `400` `Unknown state: XX` / `state must not be blank` |
 | County not five digits / unknown / in another state | `400` `county must be a five-digit county FIPS code` / `Unknown county: 99999` / `county 12086 is not in the state AZ` |
 | `incorporated` on `zips` or `neighborhoods` | `400` `incorporated filters the cities layer only` |
-| `county` or `incorporated` on `parcels` | `400` `county and incorporated filter the boundary layers only (cities, zips, neighborhoods)` |
+| `county` or `incorporated` on `parcels` | `400` `county and incorporated are not supported for parcels: county filters the boundary, hazard and school layers, incorporated the cities layer` (SCRUM-216) |
 | Unknown layer | `404` |
 | A box with no coverage | `200`, empty `features`, `coverage: []`, `message` |
 | A boundary layer whose migration is not applied, or with nothing loaded | `200`, empty `features`, `coverage: []`, `message` `No cities data is loaded yet` |
