@@ -3,6 +3,7 @@ package com.geointelli.ai.property.service.service.impl;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -13,17 +14,26 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO;
 import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO.BlockDTO;
 import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO.ListingStatisticsDTO;
+import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO.RentStatisticsDTO;
+import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO.RentsDTO;
 import com.geointelli.ai.property.service.dto.MarketPriceStatisticsDTO.SalesStatisticsDTO;
 import com.geointelli.ai.property.service.entity.MarketEvidenceObservation;
 import com.geointelli.ai.property.service.entity.MarketEvidenceType;
 import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
 import com.geointelli.ai.property.service.entity.MarketObservationKind;
+import com.geointelli.ai.property.service.entity.RentEvidenceObservation;
+import com.geointelli.ai.property.service.entity.RentEvidenceType;
+import com.geointelli.ai.property.service.entity.RentGeographyLevel;
+import com.geointelli.ai.property.service.entity.RentObservationKind;
+import com.geointelli.ai.property.service.entity.RentPeriod;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
+import com.geointelli.ai.property.service.repository.RentEvidenceObservationRepository;
 import com.geointelli.ai.property.service.service.MarketPriceStatisticsService;
 import lombok.RequiredArgsConstructor;
 
@@ -31,18 +41,20 @@ import lombok.RequiredArgsConstructor;
  * Computes the price section of a market summary from the market evidence observations (SCRUM-134). The
  * observations of the period are read once and split by evidence type; each block keeps one provider and only
  * its ACTUAL observations, one per month. Figures are taken from the provider's monthly values as they are:
- * nothing is estimated, and sale and asking values are never combined.
+ * nothing is estimated, and sale and asking values are never combined. The rent blocks read the rent evidence of
+ * SCRUM-132 separately, with the rent rules of {@link MarketPriceStatisticsService}.
  */
 @Service
 @RequiredArgsConstructor
 public class MarketPriceStatisticsServiceImpl implements MarketPriceStatisticsService {
 
     private final MarketEvidenceObservationRepository observations;
+    private final RentEvidenceObservationRepository rentObservations;
 
     @Override
     @Transactional(readOnly = true)
     public MarketPriceStatisticsDTO getPriceStatistics(MarketGeographyLevel level, String code, LocalDate from,
-            LocalDate to, String source) {
+            LocalDate to, String source, String rentSource) {
         // invalid input -> 400, with the same code rules as GET /api/market-evidence
         if (level == null) throw new IllegalArgumentException("level is required");
         String normalisedCode = MarketEvidenceQueryServiceImpl.normaliseCode(level, code);
@@ -52,11 +64,15 @@ public class MarketPriceStatisticsServiceImpl implements MarketPriceStatisticsSe
         if (from != null && to.isBefore(from)) {
             throw new IllegalArgumentException("to must not be before from");
         }
-        String normalisedSource = source == null || source.isBlank() ? null : source.trim().toUpperCase(Locale.ROOT);
+        String normalisedSource = normaliseSource(source);
+        boolean periodGiven = from != null;
 
         MarketPriceStatisticsDTO result = new MarketPriceStatisticsDTO();
         result.setGeographyLevel(level);
         result.setGeographyCode(normalisedCode);
+        // rents do not depend on the market evidence period: computed first, so a market without sales still gets them
+        result.setRents(rents(level, normalisedCode, periodGiven ? from : null, periodGiven ? to : null,
+                normaliseSource(rentSource)));
 
         // default period: the 12 calendar months ending with the newest month that has actual data
         if (from == null) {
@@ -221,5 +237,116 @@ public class MarketPriceStatisticsServiceImpl implements MarketPriceStatisticsSe
         BigDecimal first = values.get(0);
         BigDecimal last = values.get(values.size() - 1);
         return last.subtract(first).multiply(BigDecimal.valueOf(100)).divide(first, 1, RoundingMode.HALF_UP);
+    }
+
+    // ---------------------------------------------------------------- rents (SCRUM-132 rent evidence)
+
+    /**
+     * Both rent blocks of a market. {@code from}/{@code to} are null when the caller gave no period: the newest
+     * observation is then used whatever its date.
+     */
+    private RentsDTO rents(MarketGeographyLevel level, String code, LocalDate from, LocalDate to, String rentSource) {
+        RentGeographyLevel rentLevel = RentGeographyLevel.valueOf(level.name());
+        List<RentEvidenceObservation> rows = rentObservations.findGeography(rentLevel, code, null, null, null, from,
+                to, Pageable.unpaged()).getContent();
+        RentsDTO rents = new RentsDTO();
+        rents.setAsking(rentBlock(RentEvidenceType.ASKING, rows, level, rentSource, from != null));
+        rents.setAchieved(rentBlock(RentEvidenceType.ACHIEVED, rows, level, rentSource, from != null));
+        return rents;
+    }
+
+    /** One rent block: the best observation of the type for all home sizes, with its status. */
+    private RentStatisticsDTO rentBlock(RentEvidenceType type, List<RentEvidenceObservation> rows,
+            MarketGeographyLevel level, String rentSource, boolean periodGiven) {
+        RentStatisticsDTO block = new RentStatisticsDTO();
+        String label = type == RentEvidenceType.ASKING ? "asking" : "achieved";
+        List<RentEvidenceObservation> ofType = rows.stream().filter(o -> o.getEvidenceType() == type).toList();
+        List<RentEvidenceObservation> allSizes = ofType.stream().filter(o -> o.getBedrooms() == null).toList();
+        String where = periodGiven ? " for this market and period" : " for this market";
+
+        if (allSizes.isEmpty()) {
+            String reason = ofType.isEmpty()
+                    ? "No " + label + " rent observation has been imported" + where
+                    : "Only per-bedroom " + label + " rents exist" + where + "; they are not combined into one figure";
+            if (level != MarketGeographyLevel.STATE) {
+                reason += ". Rents imported per census tract are not combined into a county or ZIP figure";
+            }
+            block.setStatus(MarketPriceStatisticsDTO.STATUS_NO_DATA);
+            block.setStatusReason(reason);
+            return block;
+        }
+
+        List<RentEvidenceObservation> candidates = rentSource == null ? allSizes
+                : allSizes.stream().filter(o -> rentSource.equals(o.getSource())).toList();
+        if (candidates.isEmpty()) {
+            allSizes.stream().map(RentEvidenceObservation::getSource).distinct().sorted()
+                    .forEach(block.getOtherSources()::add);
+            block.setSource(rentSource);
+            block.setStatus(MarketPriceStatisticsDTO.STATUS_NO_DATA);
+            block.setStatusReason("No " + label + " rent observation" + where + " from " + rentSource);
+            return block;
+        }
+
+        // ACTUAL before ESTIMATE, then the newest, then the shortest period, then a published monthly amount
+        RentEvidenceObservation chosen = candidates.stream().max(Comparator
+                .comparing((RentEvidenceObservation o) -> o.getObservationKind() == RentObservationKind.ACTUAL)
+                .thenComparing(RentEvidenceObservation::getPeriodEnd)
+                .thenComparing(o -> -ChronoUnit.DAYS.between(o.getPeriodStart(), o.getPeriodEnd()))
+                .thenComparing(o -> o.getRentPeriod() == RentPeriod.MONTHLY)
+                .thenComparing(RentEvidenceObservation::getSource, Comparator.reverseOrder())).orElseThrow();
+
+        block.setSource(chosen.getSource());
+        allSizes.stream().map(RentEvidenceObservation::getSource).filter(s -> !s.equals(chosen.getSource()))
+                .distinct().sorted().forEach(block.getOtherSources()::add);
+        block.setSourceDataset(chosen.getSourceDataset());
+        block.setSourceReleaseDate(chosen.getSourceReleaseDate());
+        block.setObservationKind(chosen.getObservationKind().name());
+        block.setPeriodStart(chosen.getPeriodStart());
+        block.setPeriodEnd(chosen.getPeriodEnd());
+        block.setCurrency(chosen.getCurrency());
+        block.setRentPeriod(RentPeriod.MONTHLY.name());
+        block.setSampleCount(chosen.getSampleCount());
+
+        if (chosen.getSampleCount() != null && chosen.getSampleCount() < MIN_SAMPLE) {
+            block.setStatus(MarketPriceStatisticsDTO.STATUS_INSUFFICIENT_DATA);
+            block.setStatusReason(chosen.getSampleCount() + " rents in the provider's sample, at least " + MIN_SAMPLE
+                    + " are needed");
+            return block;
+        }
+
+        boolean annual = chosen.getRentPeriod() == RentPeriod.ANNUAL;
+        if (annual) block.setConvertedFrom(RentPeriod.ANNUAL.name());
+        block.setMedianRent(monthly(chosen.getMedianRent(), annual));
+        block.setMedianRentMoe(monthly(chosen.getMedianRentMoe(), annual));
+        block.setAverageRent(monthly(chosen.getAverageRent(), annual));
+        block.setMedianRentPerSqft(monthly(chosen.getMedianRentPerSqft(), annual));
+        block.setStatus(MarketPriceStatisticsDTO.STATUS_AVAILABLE);
+
+        // change against the same provider one year earlier, only for periods of a year or less
+        if (chosen.getMedianRent() != null && !chosen.getPeriodEnd().isAfter(chosen.getPeriodStart().plusYears(1))) {
+            LocalDate previousStart = chosen.getPeriodStart().minusYears(1);
+            LocalDate previousEnd = chosen.getPeriodEnd().minusYears(1);
+            rentObservations.findObservation(chosen.getSource(), type, chosen.getGeographyLevel(),
+                            chosen.getGeographyCode(), previousStart, previousEnd, chosen.getRentPeriod(), null)
+                    .filter(previous -> previous.getMedianRent() != null && previous.getMedianRent().signum() > 0)
+                    .ifPresent(previous -> {
+                        block.setPreviousMedianRent(monthly(previous.getMedianRent(), annual));
+                        block.setPreviousPeriodStart(previousStart);
+                        block.setPreviousPeriodEnd(previousEnd);
+                        block.setMedianRentChangePercent(changePercent(
+                                List.of(previous.getMedianRent(), chosen.getMedianRent())));
+                    });
+        }
+        return block;
+    }
+
+    /** An amount per month: unchanged when published monthly, divided by 12 (two decimals) when annual. */
+    private static BigDecimal monthly(BigDecimal amount, boolean annual) {
+        if (amount == null || !annual) return amount;
+        return amount.divide(BigDecimal.valueOf(12), 2, RoundingMode.HALF_UP);
+    }
+
+    private static String normaliseSource(String source) {
+        return source == null || source.isBlank() ? null : source.trim().toUpperCase(Locale.ROOT);
     }
 }

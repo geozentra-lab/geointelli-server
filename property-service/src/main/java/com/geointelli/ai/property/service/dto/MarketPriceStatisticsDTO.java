@@ -13,6 +13,9 @@ import lombok.Data;
  * Built from the market evidence observations of SCRUM-131 for one geography and one period. Recorded sales and
  * listing (asking) prices are always reported in separate blocks and are never combined into one figure. Each
  * block is computed from one provider only and reports its sample size and source.
+ *
+ * <p>Rents come from the rent evidence of SCRUM-132, in the {@code rents} block: asking rents (advertised by
+ * landlords) and achieved rents (paid by tenants) are reported separately and never combined.
  */
 @Data
 public class MarketPriceStatisticsDTO {
@@ -50,6 +53,9 @@ public class MarketPriceStatisticsDTO {
 
     @Schema(description = "Homes offered for sale (ASKING observations); never mixed with recorded sales")
     private ListingStatisticsDTO listings;
+
+    @Schema(description = "Rents of the market (SCRUM-132 rent evidence): asking and achieved rents, never combined")
+    private RentsDTO rents = new RentsDTO();
 
     /** Part shared by both blocks: status, sample and provenance. */
     @Data
@@ -140,5 +146,92 @@ public class MarketPriceStatisticsDTO {
 
         @Schema(description = "Median days on market of the newest month", example = "58.0")
         private BigDecimal latestMedianDaysOnMarket;
+    }
+
+    /** The two rent blocks. Asking and achieved rents measure different things and are never combined. */
+    @Data
+    public static class RentsDTO {
+
+        @Schema(description = "Rents advertised by landlords (ASKING rent evidence, from listings)")
+        private RentStatisticsDTO asking;
+
+        @Schema(description = "Rents actually paid by tenants (ACHIEVED rent evidence: census, leases, registries)")
+        private RentStatisticsDTO achieved;
+    }
+
+    /**
+     * One rent block: the newest rent observation of the market for all home sizes together, from one provider,
+     * with its exact period, its kind (ACTUAL or ESTIMATE) and its sample or margin of error. Amounts are monthly;
+     * an amount published per year is divided by 12 and marked with {@code convertedFrom = ANNUAL}.
+     */
+    @Data
+    public static class RentStatisticsDTO {
+
+        @Schema(description = "AVAILABLE, INSUFFICIENT_DATA or NO_DATA", example = "AVAILABLE")
+        private String status;
+
+        @Schema(description = "Why the block is not AVAILABLE; null when it is",
+                example = "6 leases in the sample, at least 10 are needed")
+        private String statusReason;
+
+        @Schema(description = "Provider of the observation used", example = "US_CENSUS_ACS")
+        private String source;
+
+        @Schema(description = "Other providers with rent observations of this type for the market; not used")
+        private List<String> otherSources = new ArrayList<>();
+
+        @Schema(description = "Provider's table or file", example = "ACS 2019-2023 5-year, table B25064")
+        private String sourceDataset;
+
+        @Schema(description = "Date the provider published the figures", example = "2024-12-12")
+        private LocalDate sourceReleaseDate;
+
+        @Schema(description = "ACTUAL (observed listings or leases) or ESTIMATE (survey or modelled value)",
+                example = "ESTIMATE")
+        private String observationKind;
+
+        @Schema(description = "First day the figures cover", example = "2019-01-01")
+        private LocalDate periodStart;
+
+        @Schema(description = "Last day the figures cover", example = "2023-12-31")
+        private LocalDate periodEnd;
+
+        @Schema(description = "Unit of the amounts: always MONTHLY in this block", example = "MONTHLY")
+        private String rentPeriod;
+
+        @Schema(description = "ANNUAL when the provider published yearly amounts, divided here by 12; null otherwise")
+        private String convertedFrom;
+
+        @Schema(description = "Currency of the amounts", example = "USD")
+        private String currency;
+
+        @Schema(description = "Median monthly rent", example = "2094.00")
+        private BigDecimal medianRent;
+
+        @Schema(description = "Provider's margin of error on the median, when published", example = "236.00")
+        private BigDecimal medianRentMoe;
+
+        @Schema(description = "Average monthly rent, when published", example = "2210.00")
+        private BigDecimal averageRent;
+
+        @Schema(description = "Median monthly rent per square foot, when published", example = "2.45")
+        private BigDecimal medianRentPerSqft;
+
+        @Schema(description = "Sample size: listings, leases or survey units, when the provider publishes it",
+                example = "184")
+        private Integer sampleCount;
+
+        @Schema(description = "Median rent of the same provider one year earlier (same period length); null when "
+                + "not imported or when the period is longer than a year", example = "1980.00")
+        private BigDecimal previousMedianRent;
+
+        @Schema(description = "First day of the period one year earlier", example = "2025-10-01")
+        private LocalDate previousPeriodStart;
+
+        @Schema(description = "Last day of the period one year earlier", example = "2025-10-31")
+        private LocalDate previousPeriodEnd;
+
+        @Schema(description = "Change of the median rent against one year earlier, in percent", example = "5.8")
+        private BigDecimal medianRentChangePercent;
     }
 }

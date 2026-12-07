@@ -22,7 +22,23 @@ import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
  *       NO_DATA when it has no actual observation at all. Its figures are then null; its sample is reported.</li>
  * </ul>
  *
- * <p>Rents are not part of this section yet: they will be added from the rent evidence of SCRUM-132.
+ * <p>Rents (block {@code rents}) come from the rent evidence imported by SCRUM-132, with their own rules because
+ * rent figures are published differently (often as survey estimates covering several years):
+ * <ul>
+ *   <li>Asking rents (advertised by landlords) and achieved rents (paid by tenants) are two separate blocks and are
+ *       never combined.</li>
+ *   <li>Only figures for all home sizes together are used; per-bedroom figures are never added up.</li>
+ *   <li>Each block reports one observation: an ACTUAL one when there is any, otherwise an ESTIMATE, which stays
+ *       labelled as such in {@code observationKind}; among those, the newest. With {@code from} and {@code to},
+ *       only observations overlapping that period are considered; without them, the newest observation is used,
+ *       whatever its date. Its exact dates are reported.</li>
+ *   <li>The provider is the {@code rentSource} argument when given; the others are listed in
+ *       {@code otherSources}.</li>
+ *   <li>Amounts are monthly: amounts published per year are divided by 12 and marked {@code convertedFrom}.</li>
+ *   <li>A block is INSUFFICIENT_DATA when the provider publishes a sample smaller than {@value #MIN_SAMPLE}, and
+ *       NO_DATA when no observation exists. Rents published per census tract are not combined into a county or ZIP
+ *       figure.</li>
+ * </ul>
  */
 public interface MarketPriceStatisticsService {
 
@@ -43,12 +59,14 @@ public interface MarketPriceStatisticsService {
      *             ZIP (required)
      * @param from first day of the period, or null for the default period
      * @param to last day of the period, or null for the default period
-     * @param source provider code to use for both blocks, or null to choose the provider with the most months
+     * @param source market evidence provider to use for the sales and listings blocks, or null to choose the
+     *               provider with the most months
+     * @param rentSource rent evidence provider to use for both rent blocks, or null to choose the best observation
      * @return the statistics; blocks are NO_DATA when nothing has been imported for the market and period
      * @throws IllegalArgumentException if the level or code is missing, the code does not fit the level, only
      *                                  one of {@code from} and {@code to} is given, or {@code from} is after
      *                                  {@code to}
      */
     MarketPriceStatisticsDTO getPriceStatistics(MarketGeographyLevel level, String code, LocalDate from,
-            LocalDate to, String source);
+            LocalDate to, String source, String rentSource);
 }

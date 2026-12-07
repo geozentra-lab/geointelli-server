@@ -1,11 +1,13 @@
-# Market price statistics — `GET /api/market-statistics/prices` (SCRUM-134)
+# Market price and rent statistics — `GET /api/market-statistics/prices` (SCRUM-134)
 
 Price section of a market summary (parent SCRUM-56). It summarizes the market evidence observations imported by
 SCRUM-131 (`market_evidence_observations`, see `market-evidence-ingestion.md`) for one geography and one period.
 Nothing is estimated here: every figure is a provider's own monthly value or a sum or comparison of them.
 
-**Rents are not included yet.** They come from the rent evidence of SCRUM-132, which is not on master yet; they
-will be a third block, `rents`, of this response, built with the same rules.
+Rents come from the rent evidence imported by SCRUM-132 (`rent_evidence_observations`, see
+`rent-evidence-ingestion.md`) and form a third block, `rents`, with its own rules (see [Rents](#rents)): rent
+figures are often survey estimates covering several years, so the monthly rules of sales and listings would leave
+them always empty.
 
 ## Who may call it
 
@@ -25,7 +27,8 @@ ownership check. Access comes from `SecurityConfig` (`GET /api/market-statistics
 | `level` | yes | `STATE`, `COUNTY` or `ZIP` |
 | `code` | yes | Two-letter state (`FL`, any case), five-digit county FIPS (`12086`) or five-digit ZIP (`33139`) |
 | `from`, `to` | both or neither | Period, `yyyy-MM-dd`, inclusive |
-| `source` | no | Provider code (any case) to use for both blocks |
+| `source` | no | Market evidence provider (any case) to use for the `sales` and `listings` blocks |
+| `rentSource` | no | Rent evidence provider (any case) to use for both rent blocks |
 
 ## Rules
 
@@ -59,6 +62,7 @@ are `MIN_MONTHS` and `MIN_SAMPLE` in `MarketPriceStatisticsService`.
 | `periodFrom`, `periodTo`, `defaultPeriod` | The period used; `null` when the market has no actual data at all |
 | `currency` | `USD` |
 | `sales`, `listings` | The two blocks below |
+| `rents` | `asking` and `achieved` rent blocks, see [Rents](#rents) |
 
 Both blocks: `status`, `statusReason`, `source`, `sourceReleaseDate` (newest release among the months used),
 `otherSources`, `months`, `estimatesExcluded`, `firstPeriodStart`, `latestPeriodEnd`.
@@ -77,6 +81,61 @@ Both blocks: `status`, `statusReason`, `source`, `sourceReleaseDate` (newest rel
 | `latestMedianAskingPrice`, `latestMedianAskingPricePerSqft`, `latestMedianDaysOnMarket` | Values of the newest month |
 | `lowestMonthlyMedianAskingPrice`, `highestMonthlyMedianAskingPrice` | Lowest and highest monthly median asking price |
 | `medianAskingPriceChangePercent` | Same formula as for sales, on asking prices |
+
+## Rents
+
+Block `rents` has two sub-blocks, never combined:
+
+| Sub-block | Rent evidence type | Meaning |
+|---|---|---|
+| `asking` | `ASKING` | Rents advertised by landlords (listings) |
+| `achieved` | `ACHIEVED` | Rents actually paid by tenants (census gross rent, leases, registries) |
+
+| Rule | Detail |
+|---|---|
+| Geography | Exactly the `level` and `code` asked. Rents imported per census tract (the Census ACS file) are **not** combined into a county or ZIP figure: a median of tract medians is not the area's median |
+| Home sizes | Only figures for all sizes together (`bedrooms` empty). Per-bedroom figures are never added up; when only they exist the block is `NO_DATA` and says so |
+| Observation used | One observation per sub-block: `ACTUAL` before `ESTIMATE`, then the newest (`period_end`), then the shortest period, then one published monthly. An estimate stays labelled in `observationKind` |
+| Period | With `from` and `to`: only observations overlapping that period. Without them: the newest observation, whatever its date (a 5-year survey never fits in 12 months). The exact dates are always in `periodStart` / `periodEnd`. The rent period does not depend on the sales period: a market without sales still gets its rents |
+| Provider | `rentSource` when given; otherwise the provider of the chosen observation. The other providers with figures for all sizes are listed in `otherSources` |
+| Monthly amounts | An amount published per year (`ANNUAL`) is divided by 12 (two decimals) and marked `convertedFrom: ANNUAL`; `rentPeriod` is always `MONTHLY` |
+| Status | `AVAILABLE` when an observation is found; `INSUFFICIENT_DATA` when the provider publishes a sample under **10** (`MIN_SAMPLE`; amounts are then null); `NO_DATA` when none exists. A survey without a sample count (Census) reports its margin of error instead |
+| Change | `medianRentChangePercent` against the same provider, rent type and period length one year earlier, only for periods of a year or less; `previousMedianRent` and its dates are given. Overlapping multi-year surveys are not compared |
+
+| Rent field | Meaning |
+|---|---|
+| `status`, `statusReason` | As for the other blocks |
+| `source`, `otherSources`, `sourceDataset`, `sourceReleaseDate` | Provider, the others, its table or file, its publication date |
+| `observationKind` | `ACTUAL` or `ESTIMATE` |
+| `periodStart`, `periodEnd` | Exact dates the figures cover |
+| `rentPeriod`, `convertedFrom`, `currency` | `MONTHLY`; `ANNUAL` when converted; currency of the amounts |
+| `medianRent`, `medianRentMoe`, `averageRent`, `medianRentPerSqft` | Monthly amounts as published (or ÷ 12); the margin of error is the provider's |
+| `sampleCount` | Listings, leases or survey units, when published |
+| `previousMedianRent`, `previousPeriodStart`, `previousPeriodEnd`, `medianRentChangePercent` | One year earlier and the change in percent, one decimal |
+
+Example (ZIP 33141 of the local test rows):
+
+```json
+"rents": {
+  "asking": {
+    "status": "AVAILABLE", "source": "TEST_134_RENT_A", "otherSources": ["TEST_134_RENT_B"],
+    "observationKind": "ACTUAL", "periodStart": "2026-10-01", "periodEnd": "2026-10-31",
+    "rentPeriod": "MONTHLY", "currency": "USD", "medianRent": 2800.00, "averageRent": 3000.00,
+    "medianRentPerSqft": 2.90, "sampleCount": 95, "previousMedianRent": 2600.00,
+    "previousPeriodStart": "2025-10-01", "previousPeriodEnd": "2025-10-31", "medianRentChangePercent": 7.7
+  },
+  "achieved": {
+    "status": "AVAILABLE", "source": "TEST_134_RENT_C", "sourceDataset": "test survey 2019-2023 5-year",
+    "observationKind": "ESTIMATE", "periodStart": "2019-01-01", "periodEnd": "2023-12-31",
+    "rentPeriod": "MONTHLY", "currency": "USD", "medianRent": 2094.00, "medianRentMoe": 236.00,
+    "sampleCount": null, "medianRentChangePercent": null
+  }
+}
+```
+
+Coverage today: the only rent source proposed is the Census ACS 5-year median gross rent per Florida census
+tract (`rent-evidence-ingestion.md`, pending product-owner confirmation), and no asking-rent source is authorized.
+So for a state, county or ZIP both rent blocks are `NO_DATA` until rent rows of that level are imported.
 
 ## Errors
 
@@ -140,7 +199,7 @@ ZIP 33140: two months of sales, and three months of listings with only 6 active 
 }
 ```
 
-A market with no actual observation (ZIP 33141, or FL where the only row is an estimate) answers both blocks
+A market with no actual observation (ZIP 33499, or FL where the only row is an estimate) answers both blocks
 `NO_DATA` with `statusReason` `No actual market evidence has been imported for this market (estimates are not
 used)`, and `periodFrom` / `periodTo` `null`.
 
@@ -160,6 +219,26 @@ examples on its request 03.
 | ZIP 33139, `source=sample_provider` | `200`, that provider only, 2 months → `INSUFFICIENT_DATA` |
 | ZIP 33140 | `200`, sales `INSUFFICIENT_DATA` (2 months), listings `INSUFFICIENT_DATA` (6 listings) |
 | County 12086, read by the admin | `200`, sales `INSUFFICIENT_DATA` (1 month), listings `NO_DATA` |
-| ZIP 33141 (nothing) and state `fl` (estimate only) | `200`, both blocks `NO_DATA` |
+| ZIP 33141 (no market evidence) and state `fl` (estimate only) | `200`, both blocks `NO_DATA` |
 | Missing / invalid `level`, missing / invalid `code`, only `from`, inverted period, invalid date | `400` with the messages above |
 | No token | `401` |
+
+## Verification of the rents (local Docker, 2026-12-04)
+
+Branch updated with master 50e7c04 (SCRUM-132 rent evidence and V60 included), run against the local Docker
+database with Keycloak on `localhost:8090`. RDS was not used. Test rows: `docs/postman/samples/market-price-
+statistics/test_data.sql` (sources `TEST_134_%`; **local test databases only**, the file deletes and re-inserts its
+own rows), next to the SCRUM-131 and SCRUM-132 sample rows. The Postman collection now has 20 requests, **20 / 20
+passed, 70 / 70 checks** (`password` and `adminPassword` set); the 14 earlier requests are unchanged and still pass.
+Values below were also recomputed by hand.
+
+| Case | Result |
+|---|---|
+| ZIP 33141 | `asking` `AVAILABLE`: `ACTUAL` 2026-10, 2,800 a month, sample 95, +7.7 % against 2,600 in 2025-10; the newer `ESTIMATE` of `TEST_134_RENT_B` is not used and listed in `otherSources`. `achieved` `AVAILABLE`: `ESTIMATE` 2019-01-01 to 2023-12-31, 2,094 ± 236, no change |
+| ZIP 33142 | `achieved` published per year: 30,000 → 2,500 a month, ± 200, `convertedFrom: ANNUAL`, +4.2 % against 2,400 (28,800 ÷ 12); `asking` `NO_DATA` |
+| ZIP 33143 | `asking` `INSUFFICIENT_DATA` (sample 6), no amount |
+| ZIP 33144 | per-bedroom rents only → `asking` `NO_DATA`, "Only per-bedroom asking rents exist…" |
+| ZIP 33141, `rentSource=test_134_rent_b` | `asking` from that provider (`ESTIMATE`, 2,900); `achieved` `NO_DATA` "from TEST_134_RENT_B" |
+| ZIP 33141, `from=2025-01-01&to=2025-12-31` | `asking` 2025-10 (2,600); `achieved` `NO_DATA` (the 2019-2023 survey does not overlap 2025) |
+| ZIP 33499 (nothing), state `fl` | Every block `NO_DATA`; for a ZIP or county the reason adds that census-tract rents are not combined |
+| ZIP 33139 | Sales and listings unchanged; `asking` from the SCRUM-132 sample row (`SAMPLE_LISTINGS`, 3,200) |
