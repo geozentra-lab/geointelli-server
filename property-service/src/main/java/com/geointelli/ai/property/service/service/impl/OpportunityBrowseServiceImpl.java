@@ -11,6 +11,7 @@ import com.geointelli.ai.property.service.dto.PageResponse;
 import com.geointelli.ai.property.service.entity.PropertyOpportunityScore;
 import com.geointelli.ai.property.service.repository.PropertyOpportunityScoreRepository;
 import com.geointelli.ai.property.service.repository.PropertyOpportunityScoreRepository.PropertyRow;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.OpportunityBrowseService;
 import com.geointelli.ai.property.service.service.OpportunityScoringService;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class OpportunityBrowseServiceImpl implements OpportunityBrowseService {
 
     private final PropertyOpportunityScoreRepository repository;
     private final ObjectMapper json;
+    private final LocationService locationService;
 
     @Override
     public OpportunityPageDTO browse(OpportunityBrowseRequest request) {
@@ -48,8 +50,9 @@ public class OpportunityBrowseServiceImpl implements OpportunityBrowseService {
             throw new IllegalArgumentException("request is required");
         }
         SortOrder sort = validate(request);
+        Long stateId = stateId(request);
         String version = OpportunityScoringService.SCORE_VERSION;
-        Page<PropertyOpportunityScore> page = repository.browse(version, request.countyId(), request.stateId(),
+        Page<PropertyOpportunityScore> page = repository.browse(version, request.countyId(), stateId,
                 request.minScore(), request.minValue(), request.maxValue(),
                 PageRequest.of(request.page(), request.size(), order(sort)));
 
@@ -59,9 +62,26 @@ public class OpportunityBrowseServiceImpl implements OpportunityBrowseService {
         Page<Item> items = page.map(score -> toItem(score, properties.get(score.getPropertyId())));
 
         return new OpportunityPageDTO(version, status(page, version),
-                new Filters(request.countyId(), request.stateId(), request.minScore(), request.minValue(),
+                new Filters(request.countyId(), stateId, request.minScore(), request.minValue(),
                         request.maxValue()),
                 sort.name(), PageResponse.from(items), OpportunityScoringService.NOTES);
+    }
+
+    /**
+     * The state filter (SCRUM-208): {@code state} (code or name) resolved to its ID, or {@code stateId} as given.
+     *
+     * @throws IllegalArgumentException (answered 400) when the state is unknown, or {@code state} and
+     *                                  {@code stateId} name different states
+     */
+    private Long stateId(OpportunityBrowseRequest request) {
+        if (request.state() == null || request.state().isBlank()) {
+            return request.stateId();
+        }
+        Long resolved = locationService.requireState(request.state()).getId();
+        if (request.stateId() != null && !request.stateId().equals(resolved)) {
+            throw new IllegalArgumentException("state and stateId name different states");
+        }
+        return resolved;
     }
 
     /** Tells an empty page apart: filtered out, nothing eligible, or not scored yet. */

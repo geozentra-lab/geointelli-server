@@ -84,7 +84,8 @@ public class SecurityConfig {
                     .authenticated();
             requests.requestMatchers(HttpMethod.GET, "/api/properties/**", "/api/addresses/**", "/api/parcels/**",
                     "/api/locations/**", "/api/map/**", "/api/images/property/*", "/api/predictions/bypropertyid",
-                    "/api/market-evidence", "/api/market-statistics/**")
+                    "/api/market-evidence", "/api/economic-indicators", "/api/economic-indicators/**",
+                    "/api/market-statistics/**")
                     .authenticated();
             requests.requestMatchers(HttpMethod.POST, "/api/properties/*/favorite", "/api/properties/compare",
                     "/api/calculations/mortgage", "/api/calculations/affordability",
@@ -92,6 +93,8 @@ public class SecurityConfig {
                     "/api/predictions/bulk")
                     .authenticated();
             requests.requestMatchers(HttpMethod.DELETE, "/api/properties/*/favorite").authenticated();
+            // SCRUM-132: rent evidence reads need any signed-in account; its import is under /api/admin/**
+            requests.requestMatchers(HttpMethod.GET, "/api/rent-evidence").authenticated();
             requests.anyRequest().denyAll();
         });
 
