@@ -120,37 +120,49 @@ public class RecordedSalePriceJobWorker implements IngestionJobWorker {
                 return fail(context, counters, start, databaseError);
             }
             var months = statistics.months();
-            tally.add(statistics, months, end.plusMonths(1));
+            var windows = statistics.windows(start, end);
+            tally.add(statistics, months, windows.size(), end.plusMonths(1));
             Counters before = counters;
             YearMonth chunkStart = start;
             YearMonth chunkEnd = end;
             try {
                 counters = context.commit(() -> {
-                    repository.replaceMonths(chunkStart.atDay(1), chunkEnd.atDay(1), months, sourceDataset, runDate,
-                            jobId, Instant.now(clock));
-                    return before.plus(statistics.qualified(), statistics.excluded(), 0)
-                            .withTotal(before.total() + statistics.read());
-                }, step(chunkStart + ".." + chunkEnd + ": " + months.size() + " rows from " + statistics.qualified()
-                        + " of " + statistics.read() + " sales"), tally.json(objectMapper));
+                            Instant now = Instant.now(clock);
+                            repository.replaceMonths(chunkStart.atDay(1), chunkEnd.atDay(1), months, sourceDataset, runDate,
+                                    jobId, now);
+                            repository.replaceWindows(chunkStart.atDay(1), chunkEnd.atDay(1), windows, sourceDataset,
+                                    runDate, jobId, now);
+                            return before.plus(statistics.qualified(), statistics.excluded(), 0)
+                                    .withTotal(before.total() + statistics.read());
+                        }, step(chunkStart + ".." + chunkEnd + ": " + months.size() + " rows, " + windows.size()
+                                + " 3-month rows from " + statistics.qualified() + " of " + statistics.read() + " sales"),
+                        tally.json(objectMapper));
             } catch (DataAccessException databaseError) {
                 return fail(context, counters, start, databaseError);
             }
         }
 
         tally.items(context);
-        context.progress(counters, step("Done " + from + ".." + last + ": " + tally.zipRows + " ZIP and "
-                + tally.countyRows + " county rows, " + counters.succeeded() + " of " + counters.total()
-                + " sales qualified"), tally.json(objectMapper));
+        context.progress(counters, step("Done " + from + ".." + last + ": " + tally.zipRows + " ZIP, "
+                + tally.countyRows + " county, " + tally.windowRows + " 3-month rows, " + counters.succeeded()
+                + " of " + counters.total() + " sales qualified"), tally.json(objectMapper));
         log.info("Recorded sale prices job {} {}..{}: {} ZIP and {} county rows, {} of {} sales qualified, "
                 + "exclusions {}, {} unmapped codes", jobId, from, last, tally.zipRows, tally.countyRows,
                 counters.succeeded(), counters.total(), tally.exclusions, tally.unmapped.size());
         return Result.completed();
     }
 
-    /** Reads and groups the sales of the months in a read-only transaction of its own (the cursor needs one). */
+    /**
+     * Reads and groups the sales of the months in a read-only transaction of its own (the cursor needs one), plus the
+     * 2 months before them, which only fill the 3-month windows (SCRUM-221).
+     */
     RecordedSaleStatistics read(YearMonth start, YearMonth end, LocalDate runDate, boolean invalidDates) {
-        RecordedSaleStatistics statistics = new RecordedSaleStatistics(mapping, runDate, priceFloor);
-        readTransaction.executeWithoutResult(status -> repository.streamSales(start.atDay(1), end.atEndOfMonth(),
+        LocalDate readFrom = start.minusMonths(JdbcRecordedSaleRepository.WINDOW_MONTHS - 1L).atDay(1);
+        if (readFrom.isBefore(RecordedSaleRules.EARLIEST_SALE)) readFrom = RecordedSaleRules.EARLIEST_SALE;
+        LocalDate from = readFrom;
+        RecordedSaleStatistics statistics = new RecordedSaleStatistics(mapping, runDate, priceFloor, from,
+                start.atDay(1));
+        readTransaction.executeWithoutResult(status -> repository.streamSales(from, end.atEndOfMonth(),
                 RecordedSaleRules.EARLIEST_SALE, invalidDates ? runDate : null, mapping.qualifiedCodes(), statistics));
         return statistics;
     }
@@ -172,6 +184,7 @@ public class RecordedSalePriceJobWorker implements IngestionJobWorker {
         YearMonth next;
         int zipRows;
         int countyRows;
+        int windowRows;
         int withoutZip;
         int withoutPricePerSqft;
         final EnumMap<RecordedSaleExclusion, Integer> exclusions = new EnumMap<>(RecordedSaleExclusion.class);
@@ -189,6 +202,7 @@ public class RecordedSalePriceJobWorker implements IngestionJobWorker {
                 tally.next = next;
                 tally.zipRows = node.path("zipRows").asInt();
                 tally.countyRows = node.path("countyRows").asInt();
+                tally.windowRows = node.path("windowRows").asInt();
                 tally.withoutZip = node.path("withoutZip").asInt();
                 tally.withoutPricePerSqft = node.path("withoutPricePerSqft").asInt();
                 node.path("exclusions").fields().forEachRemaining(e ->
@@ -202,8 +216,12 @@ public class RecordedSalePriceJobWorker implements IngestionJobWorker {
             return tally;
         }
 
-        void add(RecordedSaleStatistics statistics, java.util.List<RecordedSaleMonth> months, YearMonth newNext) {
+
+
+        void add(RecordedSaleStatistics statistics, java.util.List<RecordedSaleMonth> months, int windows,
+                 YearMonth newNext) {
             next = newNext;
+            windowRows += windows;
             for (RecordedSaleMonth month : months) {
                 if (month.level() == MarketGeographyLevel.ZIP) zipRows++;
                 else countyRows++;
@@ -219,6 +237,7 @@ public class RecordedSalePriceJobWorker implements IngestionJobWorker {
             node.put("next", next.toString());
             node.put("zipRows", zipRows);
             node.put("countyRows", countyRows);
+            node.put("windowRows", windowRows);
             node.put("withoutZip", withoutZip);
             node.put("withoutPricePerSqft", withoutPricePerSqft);
             ObjectNode excluded = node.putObject("exclusions");

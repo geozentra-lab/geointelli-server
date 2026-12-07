@@ -32,6 +32,10 @@ public class JdbcRecordedSaleRepository {
 
     /** Source of the rows this job writes. */
     public static final String SOURCE = "COUNTY_APPRAISER_SALES";
+    /** Source of the 3-month rows (SCRUM-221): own code, so the monthly series keeps one row per month. */
+    public static final String WINDOW_SOURCE = "COUNTY_APPRAISER_SALES_3M";
+    /** Calendar months covered by a window row: the row's month and the 2 before it. */
+    public static final int WINDOW_MONTHS = 3;
     static final int FETCH_SIZE = 10_000;
     private static final int BATCH_SIZE = 1_000;
 
@@ -74,8 +78,14 @@ public class JdbcRecordedSaleRepository {
             WHERE source = '%s' AND evidence_type = 'SALE' AND period_start BETWEEN ? AND ?
             """.formatted(SOURCE);
 
-    /** County rows are named after the county; the state is the county's. */
-    private static final String INSERT = """
+    /** 3-month rows are replaced by the month they end in. */
+    private static final String DELETE_WINDOWS = """
+            DELETE FROM market_evidence_observations
+            WHERE source = '%s' AND evidence_type = 'SALE' AND period_end BETWEEN ? AND ?
+            """.formatted(WINDOW_SOURCE);
+
+    /** County rows are named after the county; the state is the county's. {@code %s} is the source. */
+    private static final String INSERT_ROW = """
             INSERT INTO market_evidence_observations (evidence_type, source, source_dataset, source_release_date,
                 geography_level, geography_code, geography_name, state_id, county_id, period_start, period_end,
                 observation_kind, currency, sale_count, median_sale_price, average_sale_price,
@@ -83,7 +93,9 @@ public class JdbcRecordedSaleRepository {
             SELECT 'SALE', '%s', ?, ?, ?, ?, CASE WHEN ? = 'COUNTY' THEN c.name END, c.state_id, c.id, ?, ?,
                 'ACTUAL', 'USD', ?, ?, ?, ?, ?, ?, now(), now()
             FROM counties c WHERE c.id = ?
-            """.formatted(SOURCE);
+            """;
+    private static final String INSERT = INSERT_ROW.formatted(SOURCE);
+    private static final String INSERT_WINDOW = INSERT_ROW.formatted(WINDOW_SOURCE);
 
     private final JdbcTemplate jdbc;
     private final JdbcTemplate streaming;
@@ -131,17 +143,40 @@ public class JdbcRecordedSaleRepository {
      * @return rows deleted
      */
     public int replaceMonths(LocalDate firstMonth, LocalDate lastMonth, List<RecordedSaleMonth> rows,
-            String sourceDataset, LocalDate releaseDate, String jobId, Instant importedAt) {
+                             String sourceDataset, LocalDate releaseDate, String jobId, Instant importedAt) {
         int deleted = jdbc.update(DELETE, Date.valueOf(firstMonth), Date.valueOf(lastMonth));
+        insert(INSERT, rows, 1, sourceDataset, releaseDate, jobId, importedAt);
+        return deleted;
+    }
+
+    /**
+     * SCRUM-221: deletes the {@value #WINDOW_SOURCE} rows ending in the months {@code firstMonth} to
+     * {@code lastMonth} and inserts the given ones, each covering its month and the 2 before. Call it in the same
+     * transaction as {@link #replaceMonths}.
+     *
+     * @param rows one per ZIP or county and window, {@code month} being the window's last month
+     * @return rows deleted
+     */
+    public int replaceWindows(LocalDate firstMonth, LocalDate lastMonth, List<RecordedSaleMonth> rows,
+                              String sourceDataset, LocalDate releaseDate, String jobId, Instant importedAt) {
+        int deleted = jdbc.update(DELETE_WINDOWS, Date.valueOf(firstMonth),
+                Date.valueOf(lastMonth.plusMonths(1).minusDays(1)));
+        insert(INSERT_WINDOW, rows, WINDOW_MONTHS, sourceDataset, releaseDate, jobId, importedAt);
+        return deleted;
+    }
+
+    /** Inserts rows covering {@code months} calendar months that end with each row's month. */
+    private void insert(String sql, List<RecordedSaleMonth> rows, int months, String sourceDataset,
+                        LocalDate releaseDate, String jobId, Instant importedAt) {
         Timestamp imported = Timestamp.from(importedAt);
-        jdbc.batchUpdate(INSERT, rows, BATCH_SIZE, (statement, row) -> {
+        jdbc.batchUpdate(sql, rows, BATCH_SIZE, (statement, row) -> {
             String level = row.level().name();
             statement.setString(1, sourceDataset);
             statement.setDate(2, releaseDate == null ? null : Date.valueOf(releaseDate));
             statement.setString(3, level);
             statement.setString(4, row.code());
             statement.setString(5, level);
-            statement.setDate(6, Date.valueOf(row.month()));
+            statement.setDate(6, Date.valueOf(row.month().minusMonths(months - 1L)));
             statement.setDate(7, Date.valueOf(row.month().plusMonths(1).minusDays(1)));
             statement.setInt(8, row.saleCount());
             statement.setBigDecimal(9, row.medianPrice());
@@ -151,7 +186,6 @@ public class JdbcRecordedSaleRepository {
             statement.setString(13, jobId);
             statement.setLong(14, row.countyId());
         });
-        return deleted;
     }
 
     private static void setAmount(java.sql.PreparedStatement statement, int index, BigDecimal value)

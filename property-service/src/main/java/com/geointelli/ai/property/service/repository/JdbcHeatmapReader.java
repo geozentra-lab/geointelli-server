@@ -21,9 +21,10 @@ import lombok.RequiredArgsConstructor;
  * county ({@code county_fips5s @> ARRAY[fips]}, GIN index) and joins the market or rent rows on their ZIP code (the
  * {@code (geography_level, geography_code, ...)} indexes of V48 and V60). Outlines are simplified in SQL with
  * {@code ST_SimplifyPreserveTopology}, which keeps every polygon valid, and written as GeoJSON with 5 decimals, as the
- * boundary layers. Listing and rent rows are ACTUAL observations of exactly one calendar month. Table and column names
- * are constants of this class; the fixed codes of the evidence tables (ZIP, ASKING, ACTUAL, MONTHLY) are literals;
- * every value of a caller is a bind parameter.
+ * boundary layers. Listing and rent rows are ACTUAL observations of exactly one calendar month; sale rows (SCRUM-221)
+ * cover exactly 3 calendar months, and the county's sales per month come from its 1-month COUNTY rows. Table and
+ * column names are constants of this class; the fixed codes of the evidence tables (ZIP, COUNTY, ASKING, SALE, ACTUAL,
+ * MONTHLY) are literals; every value of a caller is a bind parameter.
  */
 @Repository
 @RequiredArgsConstructor
@@ -47,6 +48,11 @@ public class JdbcHeatmapReader implements HeatmapReader {
             EXTRACT(DAY FROM %1$s.period_start) = 1
             AND %1$s.period_end = CAST(%1$s.period_start + INTERVAL '1 month' - INTERVAL '1 day' AS date)""";
 
+    /** SCRUM-221: an observation covering exactly 3 calendar months; {@code %1$s} is the table alias. */
+    private static final String THREE_MONTHS = """
+            EXTRACT(DAY FROM %1$s.period_start) = 1
+            AND %1$s.period_end = CAST(%1$s.period_start + INTERVAL '3 months' - INTERVAL '1 day' AS date)""";
+
     private static final String LISTING_ROWS = """
             m.geography_level = 'ZIP' AND m.evidence_type = 'ASKING' AND m.observation_kind = 'ACTUAL'
             AND\s""" + CALENDAR_MONTH.formatted("m");
@@ -55,6 +61,10 @@ public class JdbcHeatmapReader implements HeatmapReader {
             r.geography_level = 'ZIP' AND r.observation_kind = 'ACTUAL' AND r.rent_period = 'MONTHLY'
             AND r.bedrooms IS NULL AND r.median_rent IS NOT NULL
             AND\s""" + CALENDAR_MONTH.formatted("r");
+
+    private static final String SALE_ROWS = """
+            s.geography_level = 'ZIP' AND s.evidence_type = 'SALE' AND s.observation_kind = 'ACTUAL'
+            AND\s""" + THREE_MONTHS.formatted("s");
 
     private static final String TABLE_EXISTS = "SELECT to_regclass(?) IS NOT NULL";
 
@@ -115,6 +125,42 @@ public class JdbcHeatmapReader implements HeatmapReader {
             ORDER BY r.geography_code, r.period_start DESC
             """;
 
+    private static final String SALE_SOURCES = COUNTY_ZIPS + """
+            SELECT s.source, count(DISTINCT s.geography_code) AS zip_count
+            FROM market_evidence_observations s JOIN zips z ON z.zcta = s.geography_code
+            WHERE\s""" + SALE_ROWS + """
+
+            GROUP BY s.source
+            ORDER BY zip_count DESC, s.source
+            """;
+
+    private static final String SALE_WINDOW_ENDS = COUNTY_ZIPS + """
+            SELECT DISTINCT s.period_end
+            FROM market_evidence_observations s JOIN zips z ON z.zcta = s.geography_code
+            WHERE s.source = ? AND\s""" + SALE_ROWS + """
+
+            ORDER BY s.period_end DESC
+            """;
+
+    private static final String COUNTY_SALE_MONTHS = """
+            SELECT s.period_start, s.sale_count
+            FROM market_evidence_observations s
+            WHERE s.geography_level = 'COUNTY' AND s.geography_code = ? AND s.source = ?
+              AND s.evidence_type = 'SALE' AND s.observation_kind = 'ACTUAL' AND s.sale_count IS NOT NULL
+              AND\s""" + CALENDAR_MONTH.formatted("s") + """
+
+            ORDER BY s.period_start
+            """;
+
+    private static final String SALE_WINDOWS = COUNTY_ZIPS + """
+            SELECT s.geography_code AS zcta, s.period_start, s.period_end, s.sale_count, s.median_sale_price,
+                   s.median_sale_price_per_sqft
+            FROM market_evidence_observations s JOIN zips z ON z.zcta = s.geography_code
+            WHERE s.source = ? AND s.period_end = ? AND\s""" + SALE_ROWS + """
+
+            ORDER BY s.geography_code
+            """;
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
 
@@ -162,6 +208,31 @@ public class JdbcHeatmapReader implements HeatmapReader {
         return jdbc.query(NEWEST_RENTS, (rs, row) -> new RentObservation(rs.getString("zcta"),
                 date(rs, "period_start"), date(rs, "period_end"), rs.getBigDecimal("median_rent"),
                 rs.getObject("sample_count", Integer.class)), countyFips5, source, evidenceType);
+    }
+
+    @Override
+    public List<SourceCoverage> saleSources(String countyFips5) {
+        return jdbc.query(SALE_SOURCES, (rs, row) -> new SourceCoverage(rs.getString("source"), null,
+                rs.getInt("zip_count")), countyFips5);
+    }
+
+    @Override
+    public List<LocalDate> saleWindowEnds(String countyFips5, String source) {
+        return jdbc.query(SALE_WINDOW_ENDS, (rs, row) -> date(rs, "period_end"), countyFips5, source);
+    }
+
+    @Override
+    public List<CountySaleMonth> countySaleMonths(String countyFips5, String source) {
+        return jdbc.query(COUNTY_SALE_MONTHS, (rs, row) -> new CountySaleMonth(date(rs, "period_start"),
+                rs.getInt("sale_count")), countyFips5, source);
+    }
+
+    @Override
+    public List<SaleWindow> saleWindows(String countyFips5, String source, LocalDate periodEnd) {
+        return jdbc.query(SALE_WINDOWS, (rs, row) -> new SaleWindow(rs.getString("zcta"), date(rs, "period_start"),
+                        date(rs, "period_end"), rs.getObject("sale_count", Integer.class),
+                        rs.getBigDecimal("median_sale_price"), rs.getBigDecimal("median_sale_price_per_sqft")),
+                countyFips5, source, periodEnd);
     }
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {

@@ -140,7 +140,9 @@ public class MarketInventoryDemandServiceImpl implements MarketInventoryDemandSe
      * when asked for by source. Also used by the area summary.
      */
     static boolean choosableByDefault(String source) {
-        return !JdbcRecordedSaleRepository.SOURCE.equals(source);
+        // SCRUM-221: the 3-month rows are not a provider either, and these panels read 1-month rows only
+        return !JdbcRecordedSaleRepository.SOURCE.equals(source)
+                && !JdbcRecordedSaleRepository.WINDOW_SOURCE.equals(source);
     }
 
     /**

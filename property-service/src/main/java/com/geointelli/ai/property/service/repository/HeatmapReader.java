@@ -12,7 +12,8 @@ import com.geointelli.ai.property.service.dto.GeometryDTO;
  * and, for those ZIPs, the newest listing figures ({@code market_evidence_observations}, V48) and the newest median
  * rent ({@code rent_evidence_observations}, V60). Every method reads all ZIPs of the county in one query; a ZIP area
  * belongs to the county when the county's FIPS code is one of its {@code county_fips5s}. Market and rent rows are
- * matched to a ZIP area by their five-digit ZIP {@code geography_code}. Every method is a read.
+ * matched to a ZIP area by their five-digit ZIP {@code geography_code}. Every method is a read. SCRUM-221 adds the
+ * sale figures: 3-month SALE windows per ZIP and the county's sales per month.
  */
 public interface HeatmapReader {
 
@@ -46,7 +47,7 @@ public interface HeatmapReader {
      * A provider that has evidence for ZIPs of the county.
      *
      * @param source       provider code, e.g. {@code REALTOR_COM_RESEARCH}
-     * @param evidenceType rent only: {@code ASKING} or {@code ACHIEVED}; null for listings (always ASKING)
+     * @param evidenceType rent only: {@code ASKING} or {@code ACHIEVED}; null for listings and sales
      * @param zipCount     number of ZIPs of the county the provider covers
      */
     record SourceCoverage(String source, String evidenceType, int zipCount) {}
@@ -82,6 +83,28 @@ public interface HeatmapReader {
      */
     record RentObservation(String zcta, LocalDate periodStart, LocalDate periodEnd, BigDecimal medianRent,
                            Integer sampleCount) {}
+
+    /**
+     * The sale figures of one ZIP over one 3-calendar-month window (SCRUM-221). A figure the source did not give is
+     * null.
+     *
+     * @param zcta                   the ZIP
+     * @param periodStart            first day of the window's first month
+     * @param periodEnd              last day of the window's last month
+     * @param saleCount              qualified sales in the window
+     * @param medianSalePrice        median sale price
+     * @param medianSalePricePerSqft median sale price per square foot
+     */
+    record SaleWindow(String zcta, LocalDate periodStart, LocalDate periodEnd, Integer saleCount,
+                      BigDecimal medianSalePrice, BigDecimal medianSalePricePerSqft) {}
+
+    /**
+     * The sales of a whole county in one calendar month (SCRUM-221), to tell a complete month from the tail of a load.
+     *
+     * @param month     first day of the month
+     * @param saleCount qualified sales of the county that month
+     */
+    record CountySaleMonth(LocalDate month, int saleCount) {}
 
     /**
      * Whether a table exists on the search path, so an endpoint whose migration has not been applied still answers.
@@ -126,4 +149,22 @@ public interface HeatmapReader {
      * same filters as {@link #rentSources}, and the sample count the provider reports for it.
      */
     List<RentObservation> newestRents(String countyFips5, String source, String evidenceType);
+
+    /**
+     * SCRUM-221: sources of sale figures for the county's ZIPs: ACTUAL SALE observations that cover exactly 3
+     * calendar months, the source covering the most ZIPs first, then by code.
+     */
+    List<SourceCoverage> saleSources(String countyFips5);
+
+    /** SCRUM-221: last days of the source's 3-month ZIP windows in the county, newest first. */
+    List<LocalDate> saleWindowEnds(String countyFips5, String source);
+
+    /**
+     * SCRUM-221: the county's sales per calendar month from the source's 1-month ACTUAL SALE rows of the county
+     * (COUNTY level), oldest first.
+     */
+    List<CountySaleMonth> countySaleMonths(String countyFips5, String source);
+
+    /** SCRUM-221: the source's 3-month window of each ZIP of the county that ends on {@code periodEnd}. */
+    List<SaleWindow> saleWindows(String countyFips5, String source, LocalDate periodEnd);
 }
