@@ -132,8 +132,9 @@ Errors use the shared `ApiError` body ([error-responses.md](error-responses.md))
 * `LenderDashboardController.dashboard` — the endpoint.
 * `LenderDashboardService` / `LenderDashboardServiceImpl` — the checks, the cards and the statuses.
 * `LenderApprovedFundedService.resolvePeriod` — the period rules, shared with the approved and funded card.
-* No automated test is added (the story asks for manual checks); the existing lender tests still pass.
-
+* Tests: `LenderDashboardServiceImplTest` (scope and period passed to every card, ERROR cards with null figures,
+  PARTIAL, 503, input and membership checked before any card, not transactional) and `DashboardTest` in
+  `LenderDashboardControllerTest` (binding, 400, 404, 503).
 ## Manual checks
 
 Postman collection: `docs/postman/SCRUM-117-lender-dashboard.postman_collection.json` (39 requests). Run the folders in
