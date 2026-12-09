@@ -1,0 +1,237 @@
+# Sale qualification codes of the county property appraisers (SCRUM-220): which recorded sales count in the monthly
+# sale prices by ZIP and county (source COUNTY_APPRAISER_SALES of market_evidence_observations).
+#
+# county_fips         5-digit county FIPS code, or * for a Florida DOR code that every Florida county (12xxx) uses
+# code                qualification code as stored in sales.qualified_flag, trimmed; letters as stored
+# description_prefix  empty for a code rule; otherwise a description rule: it matches when the lower-cased, trimmed
+#                     sales.qualification_description starts with it, for the code given (* = any code). A description
+#                     rule may only make a sale stricter (EXCLUDED or MULTI_PARCEL), never qualify it.
+# decision            QUALIFIED (counted), EXCLUDED (not arm's length or not usable) or MULTI_PARCEL (the price covers
+#                     several parcels; not counted)
+# reason              short explanation; UNCERTAIN marks a code whose meaning we could not confirm (excluded to be safe)
+#
+# Lookup: code rule of the county, else the * code rule (Florida counties only); then the description rules of the
+# county, then the * ones; the stricter decision wins. A blank code, or a code without a rule, is excluded and counted.
+# Covers every (county, code) pair of sales dated 2023 or later (src/test/resources/market/sale-codes-seen.csv).
+# Medians quoted are of all sales with the code since 2023 unless stated. See docs/recorded-sale-prices.md.
+county_fips,code,description_prefix,decision,reason
+*,01,,QUALIFIED,"DOR 01: arm's length, qualified on examination of the deed"
+*,02,,QUALIFIED,"DOR 02: arm's length, qualified on documented evidence"
+*,03,,EXCLUDED,"DOR 03: arm's length when sold, but the property changed physically since; the parcel record no longer describes what sold"
+*,04,,EXCLUDED,"DOR 04: arm's length when sold, but the legal description changed since (split or combination)"
+*,05,,MULTI_PARCEL,"DOR 05: arm's length, several parcels on one deed; the price covers all of them"
+*,06,,EXCLUDED,"DOR 06: 43 sales since 2023, meaning not confirmed; excluded to be safe"
+*,07,,EXCLUDED,"DOR 07: 1 sale since 2023, meaning not confirmed; excluded to be safe"
+*,10,,EXCLUDED,"DOR 10: 10 sales since 2023 (median $100), not a qualified code"
+*,11,,EXCLUDED,"DOR 11: corrective, quit claim or tax deed, or no documentary stamps"
+*,12,,EXCLUDED,DOR 12: to or from a financial institution
+*,13,,EXCLUDED,DOR 13: cemetery lots
+*,14,,EXCLUDED,DOR 14: reservation of occupancy or life estate
+*,15,,EXCLUDED,"DOR 15: 2 sales since 2023, meaning not confirmed; excluded to be safe"
+*,16,,EXCLUDED,DOR 16: less than 100% of the ownership (partial interest)
+*,17,,EXCLUDED,"DOR 17: to or from a religious, charitable or benevolent organization"
+*,18,,EXCLUDED,"DOR 18: to or from a federal, state or local government"
+*,19,,EXCLUDED,"DOR 19: bankruptcy trustee, executor, guardian or receiver"
+*,20,,EXCLUDED,DOR 20: to or from a utility company
+*,21,,EXCLUDED,DOR 21: contract for deed or agreement for deed
+*,30,,EXCLUDED,DOR 30: between relatives or affiliated parties
+*,31,,EXCLUDED,DOR 31: trade or exchange of property
+*,32,,EXCLUDED,DOR 32: abnormal marketing period or pre-construction sale
+*,33,,EXCLUDED,DOR 33: incomplete or unbuilt common property
+*,34,,EXCLUDED,DOR 34: satisfaction of an agreement for deed
+*,35,,EXCLUDED,DOR 35: atypical amount of personal property in the price
+*,36,,EXCLUDED,DOR 36: atypical costs of sale
+*,37,,EXCLUDED,DOR 37: not exposed to the open market or atypical motivation
+*,38,,EXCLUDED,DOR 38: forced sale or under duress
+*,39,,EXCLUDED,DOR 39: price verified different from the documentary stamps
+*,40,,EXCLUDED,DOR 40: non-market financing or lease
+*,41,,EXCLUDED,"DOR 41: other, including duplicate recordings"
+*,42,,EXCLUDED,DOR 42: mortgage fraud
+*,43,,EXCLUDED,DOR 43: allocated part of a bulk or package sale
+*,44,,EXCLUDED,"DOR 44: 2 sales since 2023, meaning not confirmed; excluded to be safe"
+*,98,,EXCLUDED,DOR 98: transfer not processed because of deed errors
+*,99,,EXCLUDED,DOR 99: recorded after the roll or qualification pending
+04013,A1,,EXCLUDED,Exempt code: payoff of land contract
+04013,A2,,EXCLUDED,Exempt code: lease or easement
+04013,A3,,EXCLUDED,Exempt code: sale to or from government agency
+04013,A7,,EXCLUDED,Exempt code: gift
+04013,B2,,EXCLUDED,Other code: correction of previously recorded deed
+04013,B9,,EXCLUDED,"Other code: sale to/from intermediary or ""straw man"""
+04013,R10,,EXCLUDED,Reject code: property status altered or unbuilt imp.
+04013,R12,,EXCLUDED,Reject code: sale price is missing
+04013,R13,,EXCLUDED,Reject code: sale price misstated due to sale terms
+04013,R14,,EXCLUDED,Reject code: sale of real prop with unsecured mobile
+04013,R15,,EXCLUDED,Reject code: per prop value in excess 5% of price
+04013,R17,,EXCLUDED,Reject code: sale involves exchange or trade
+04013,R19,,MULTI_PARCEL,Sale involves more than one economic unit
+04013,R3,,EXCLUDED,Reject code: buyer/seller related affected sale price
+04013,R4,,EXCLUDED,Reject code: sale of environmentally damaged property
+04013,R5,,EXCLUDED,Reject code: there are multiple problems on affidavit
+04013,R6,,EXCLUDED,Reject code: sale under compulsion or duress
+04013,R7,,EXCLUDED,Reject code: sale for convenience/small consideration
+04013,R8,,EXCLUDED,Reject code: partial interest transfer/fee smpl intrs
+04013,R9,,EXCLUDED,Reject code: price incl. unquantified p.p. over 5%
+04013,R97,,EXCLUDED,Reject code: forclosure sale
+04013,W1,,QUALIFIED,"Warning only: buyer or seller has an out-of-state address; median $510,000, in line with X"
+04013,W10,,EXCLUDED,Property type and assessor use code not consistent
+04013,W12,,EXCLUDED,Buyer and seller appear related; the price may be affected
+04013,W15,,MULTI_PARCEL,Lead parcel not included in the sale (multi-parcel affidavit)
+04013,W16,,MULTI_PARCEL,More than 5 parcels sold together
+04013,W17,,EXCLUDED,Parcel number on the affidavit adjusted per legal description
+04013,W18,,EXCLUDED,Parcel number on the affidavit adjusted for a split or combination
+04013,W20,,EXCLUDED,Seller carryback financing (non-market financing)
+04013,W4,,QUALIFIED,"Warning only: buyer or seller name or address added from the deed (clerical); median $495,900"
+04013,W5,,EXCLUDED,Buyer or seller is a non-profit institution
+04013,W7,,EXCLUDED,"Signature of buyer, seller or agent missing on the affidavit; excluded to be safe"
+04013,W8,,EXCLUDED,Notary stamp or signature missing on the affidavit; excluded to be safe
+04013,X,,QUALIFIED,"No reject, warning or exemption code (Maricopa affidavit review); median $470,000 since 2023"
+12001,Q,,QUALIFIED,Qualified sale (county letter code)
+12001,U,,EXCLUDED,Unqualified sale (county letter code)
+12003,1,,QUALIFIED,DOR 01 without its leading zero
+12003,3,,EXCLUDED,DOR 03 without its leading zero (property changed since)
+12003,5,,MULTI_PARCEL,DOR 05 without its leading zero (multi-parcel)
+12007,Q,,QUALIFIED,Qualified sale (county letter code)
+12007,U,,EXCLUDED,Unqualified sale (county letter code)
+12009,Q,,QUALIFIED,Qualified sale (county letter code)
+12009,U,,EXCLUDED,Unqualified sale (county letter code)
+12011,Q,,QUALIFIED,Qualified sale (county letter code)
+12011,U,,EXCLUDED,Unqualified sale (county letter code)
+12017,A,,EXCLUDED,"UNCERTAIN Citrus 'APR NO WTG'; meaning not confirmed, excluded to be safe"
+12017,B,,EXCLUDED,Non-market financing
+12017,D,,EXCLUDED,Physical change after transfer
+12017,E,,EXCLUDED,Executor or power of attorney
+12017,F,,EXCLUDED,"Allocated price, part of a bulk transaction"
+12017,G,,EXCLUDED,Gift or relatives
+12017,H,,EXCLUDED,Pre-construction sale
+12017,I,,EXCLUDED,Atypical tangible personal property
+12017,L,,EXCLUDED,Not arm's length
+12017,M,,MULTI_PARCEL,Multi-parcel sale
+12017,N,,EXCLUDED,Incomplete or unbuilt common property
+12017,O,,EXCLUDED,Unqualified by instrument
+12017,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12017,Q,,QUALIFIED,Qualified sale (county letter code)
+12017,R,,EXCLUDED,Duress
+12017,S,,EXCLUDED,Trade or exchange
+12017,W,,EXCLUDED,"UNCERTAIN Citrus 'BY LTR DEF' (verified by letter); meaning not confirmed, excluded to be safe"
+12017,X,,EXCLUDED,"UNCERTAIN Citrus 'BY LTR RES' (verified by letter); meaning not confirmed, excluded to be safe"
+12017,Z,,EXCLUDED,"UNCERTAIN Citrus 'BY APPRA-Q' (by appraiser); median $7,500 since 2015, excluded to be safe"
+12021,N,,EXCLUDED,Unqualified sale
+12021,Y,,QUALIFIED,Qualified sale
+12023,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12023,Q,,QUALIFIED,Qualified sale (county letter code)
+12023,U,,EXCLUDED,Unqualified sale (county letter code)
+12027,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12027,Q,,QUALIFIED,Qualified sale (county letter code)
+12027,U,,EXCLUDED,Unqualified sale (county letter code)
+12031,Q,,QUALIFIED,Qualified sale (county letter code)
+12031,U,,EXCLUDED,Unqualified sale (county letter code)
+12033,Q,,QUALIFIED,Qualified sale (county letter code)
+12033,U,,EXCLUDED,Unqualified sale (county letter code)
+12037,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12037,Q,,QUALIFIED,Qualified sale (county letter code)
+12037,U,,EXCLUDED,Unqualified sale (county letter code)
+12039,NA,,EXCLUDED,Not applicable
+12043,1,,QUALIFIED,DOR 01 without its leading zero
+12043,2,,QUALIFIED,DOR 02 without its leading zero
+12043,3,,EXCLUDED,DOR 03 without its leading zero (property changed since)
+12043,5,,MULTI_PARCEL,DOR 05 without its leading zero (multi-parcel)
+12053,D,,EXCLUDED,Hernando D: median $100 since 2023; physical change or disqualified
+12053,F,,EXCLUDED,"Allocated price, part of a bulk transaction (same letter as Citrus F)"
+12053,M,,MULTI_PARCEL,Multi-parcel sale (same letter as Citrus M)
+12053,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12053,Q,,QUALIFIED,Qualified sale (county letter code)
+12053,R,,EXCLUDED,Duress (same letter as Citrus R)
+12053,S,,EXCLUDED,Hernando S: median $100 since 2023; trade or exchange
+12053,U,,EXCLUDED,Unqualified sale (county letter code)
+12053,X,,EXCLUDED,"Hernando X: median $100, 97% under $1,000 since 2023; not a qualified code"
+12057,Q,,QUALIFIED,Qualified sale (county letter code)
+12057,U,,EXCLUDED,Unqualified sale (county letter code)
+12069,Q,,QUALIFIED,Qualified sale (county letter code)
+12069,U,,EXCLUDED,Unqualified sale (county letter code)
+12071,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12071,Q,,QUALIFIED,Qualified sale (county letter code)
+12071,U,,EXCLUDED,Unqualified sale (county letter code)
+12083,Q,,QUALIFIED,Qualified sale (county letter code)
+12083,U,,EXCLUDED,Unqualified sale (county letter code)
+12086,Q,,QUALIFIED,Qualified sale (county letter code)
+12086,U,,EXCLUDED,Unqualified sale (county letter code)
+12089,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12089,Q,,QUALIFIED,Qualified sale (county letter code)
+12089,U,,EXCLUDED,Unqualified sale (county letter code)
+12093,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12093,Q,,QUALIFIED,Qualified sale (county letter code)
+12093,U,,EXCLUDED,Unqualified sale (county letter code)
+12095,Q,,QUALIFIED,Qualified sale (county letter code)
+12095,U,,EXCLUDED,Unqualified sale (county letter code)
+12097,Q,,QUALIFIED,Qualified sale (county letter code)
+12097,U,,EXCLUDED,Unqualified sale (county letter code)
+12099,Q,,QUALIFIED,Qualified sale (county letter code)
+12099,U,,EXCLUDED,Unqualified sale (county letter code)
+12103,M,,MULTI_PARCEL,Arm's length transaction transferring multiple parcels
+12103,Q,,QUALIFIED,Qualified sale (county letter code)
+12103,U,,EXCLUDED,Unqualified sale (county letter code)
+12105,Q,,QUALIFIED,Qualified sale (county letter code)
+12105,U,,EXCLUDED,Unqualified sale (county letter code)
+12107,00 I,,EXCLUDED,"UNCERTAIN Putnam '00 I' (median $160,000, 0.6% under $1,000, looks qualified-improved); not documented, excluded to be safe"
+12107,00 V,,EXCLUDED,"UNCERTAIN Putnam '00 V' (vacant, median $9,000); not documented, excluded to be safe"
+12107,01 I,,EXCLUDED,"Putnam '01 I': median $100, 88% under $1,000; not qualified"
+12107,01 V,,EXCLUDED,"Putnam '01 V': median $1,000, 50% under $1,000; not qualified"
+12107,02 I,,EXCLUDED,Putnam '02 I': not documented; excluded to be safe
+12107,02 V,,EXCLUDED,Putnam '02 V': not documented; excluded to be safe
+12107,03 I,,EXCLUDED,Putnam '03 I': not documented; excluded to be safe
+12107,03 V,,EXCLUDED,Putnam '03 V': not documented; excluded to be safe
+12107,I,,EXCLUDED,Putnam 'I': improved marker without a qualification code; median $0
+12107,V,,EXCLUDED,Putnam 'V': vacant marker without a qualification code; median $0
+12111,0001,,QUALIFIED,Qual-Deed: qualified on examination of the deed
+12111,0002,,QUALIFIED,Qual-Verifid: qualified on verification
+12111,0003,,EXCLUDED,Qual-PropChg: qualified but the property changed since (as DOR 03)
+12111,0111,,EXCLUDED,Disqualified: Dis-QC-TD-CD
+12111,0112,,EXCLUDED,Disqualified: Dis-Financal
+12111,0113,,EXCLUDED,Disqualified: Dis-Cemetery
+12111,0114,,EXCLUDED,Disqualified: Dis-LifeEsta
+12111,0116,,EXCLUDED,Disqualified: Dis-Interest
+12111,0117,,EXCLUDED,Disqualified: Dis-RelChrtb
+12111,0118,,EXCLUDED,Disqualified: Dis-Govt
+12111,0119,,EXCLUDED,Disqualified: Dis-Administ
+12111,0120,,EXCLUDED,Disqualified: Dis-Utility
+12111,0130,,EXCLUDED,Disqualified: Dis-Affiliat
+12111,0132,,EXCLUDED,Disqualified: Dis-PreConst
+12111,0134,,EXCLUDED,Disqualified: Dis-Satisf
+12111,0135,,EXCLUDED,Disqualified: Dis-PersProp
+12111,0137,,EXCLUDED,Disqualified: Dis-NotMrkt
+12111,0138,,EXCLUDED,Disqualified: Dis-Duress
+12111,0139,,EXCLUDED,Disqualified: Dis-PriceOdd
+12111,0140,,EXCLUDED,Disqualified: Dis-NonMrkFi
+12111,0198,,EXCLUDED,QP-DeedError: deed error
+12111,0205,,MULTI_PARCEL,Qual 2+ ids: qualified sale of two or more parcels
+12111,0311,,EXCLUDED,Disqualified: D2-QC-TD-CD
+12111,0312,,EXCLUDED,Disqualified: D2-Financial
+12111,0314,,EXCLUDED,Disqualified: D2-LifeEstat
+12111,0316,,EXCLUDED,Disqualified: D2-Interest
+12111,0317,,EXCLUDED,Disqualified: D2-RelgChrtb
+12111,0318,,EXCLUDED,Disqualified: D2-Governmnt
+12111,0319,,EXCLUDED,Disqualified: D2-Administr
+12111,0330,,EXCLUDED,Disqualified: DisM-Affilia
+12111,0338,,EXCLUDED,Disqualified: D2-Duress
+12111,0339,,EXCLUDED,Disqualified: D2-PriceDiff
+12113,C,,EXCLUDED,"UNCERTAIN Santa Rosa 'C' (no description; median $387,000, none under $1,000); excluded to be safe"
+12113,Q,,QUALIFIED,Qualified sale (county letter code)
+12113,U,,EXCLUDED,Unqualified sale (county letter code)
+12113,V,,EXCLUDED,"Santa Rosa 'V' (7 sales since 2023, no description); excluded to be safe"
+12121,P,,EXCLUDED,Unable to process or satisfaction of agreement; median $100
+12121,Q,,QUALIFIED,Qualified sale (county letter code)
+12121,U,,EXCLUDED,Unqualified sale (county letter code)
+12127,Q,,QUALIFIED,Qualified sale (county letter code)
+12127,U,,EXCLUDED,Unqualified sale (county letter code)
+*,*,arm's length transaction transferring multiple parcels,MULTI_PARCEL,DOR 05 wording under another code: several parcels on one deed
+*,*,arm's-length transaction transferring multiple parcels,MULTI_PARCEL,DOR 05 wording under another code: several parcels on one deed
+*,*,"arm's length transaction at time of transfer, but",EXCLUDED,DOR 03/04 wording under another code: the property or its legal description changed since
+*,*,"transfers as qualified arm's length at time of transfer, but",EXCLUDED,DOR 03/04 wording under another code: the property changed since
+*,*,"transfers qualified as arm's length at time of transfer, but",EXCLUDED,DOR 03/04 wording under another code: the property changed since
+12086,Q,"qual on dos, multi-parcel",MULTI_PARCEL,Miami-Dade Q on a multi-parcel deed (median $2.9M since 2015)
+12086,Q,"qual on dos, but significant phy change",EXCLUDED,Miami-Dade Q but the property changed physically since
+12001,Q,"qualified, multi trans",MULTI_PARCEL,"Alachua Q on a multi-parcel transfer (median $900,000 since 2015)"
+12001,Q,"qualified, physical chg",EXCLUDED,Alachua Q but the property changed physically since
+12001,Q,"qualified, legal chg",EXCLUDED,Alachua Q but the legal description changed since
+12001,Q,not exp/open mkt,EXCLUDED,Alachua Q but not exposed to the open market
+12001,Q,allocated $,EXCLUDED,Alachua Q but an allocated part of a bulk sale

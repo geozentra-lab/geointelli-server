@@ -11,6 +11,7 @@ import com.geointelli.ai.property.service.dto.ParcelDTO;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.mapper.ParcelMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
+import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.ParcelService;
 
 import lombok.AllArgsConstructor;
@@ -22,10 +23,13 @@ import lombok.Data;
 public class ParcelServiceImpl implements ParcelService {
     private final ParcelRepository parcelRepository;
     private final ParcelMapper parcelMapper;
+    private final LocationService locationService;
 
     @Override
-    public List<ParcelDTO> getParcelsWithinBoundingBox(double xmin,double ymin,double xmax,double ymax){
-        List<Parcel> parcels = parcelRepository.findWithinBoundingBox(xmin,ymin,xmax,ymax);
+    public List<ParcelDTO> getParcelsWithinBoundingBox(double xmin,double ymin,double xmax,double ymax,String state){
+        // unknown state -> 400 before the spatial query runs
+        Long stateId = state == null || state.isBlank() ? null : locationService.requireState(state).getId();
+        List<Parcel> parcels = parcelRepository.findWithinBoundingBox(xmin,ymin,xmax,ymax,stateId);
         return parcels.stream().map(parcel -> parcelMapper.toDTO(parcel)).collect(Collectors.toList());
     }
 

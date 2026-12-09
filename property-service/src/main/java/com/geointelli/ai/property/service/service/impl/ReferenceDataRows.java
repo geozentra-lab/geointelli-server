@@ -74,6 +74,9 @@ public final class ReferenceDataRows {
             case SCHOOLS -> new Schools(scope);
             case SCHOOL_GRADES -> new SchoolGrades();
             case SCHOOL_ZONES -> new SchoolZones(scope);
+            case PLACES -> new Places(scope);
+            case ZCTA -> new Zctas(scope);
+            case NEIGHBORHOODS -> new Neighborhoods(scope);
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -363,6 +366,152 @@ public final class ReferenceDataRows {
             return values(r.getRecordNumber(), tract, tract.substring(0, 5), text(r.get("name")),
                 integer(r.get("land_area_m2"), "land_area_m2"), integer(r.get("water_area_m2"), "water_area_m2"),
                 polygonWkt(r.get("geom_wkt"), true));
+        }
+    }
+
+    /** Census place types (SCRUM-209): incorporated municipalities, and CDP for a census designated place. */
+    public static final Set<String> PLACE_TYPES = Set.of("CITY", "TOWN", "VILLAGE", "CDP");
+
+    private static final Pattern PLACE_GEOID = Pattern.compile("\\d{7}");
+    private static final Pattern STATE_CODE = Pattern.compile("[A-Z]{2}");
+
+    /**
+     * Census places of one state (SCRUM-209): every row must belong to the state of the import, and every county it
+     * names must be a county of that state. county_fips5s is a space-separated list, turned into an array by the insert.
+     */
+    static final class Places implements RowMapper {
+        private static final List<Column> COLUMNS = columnList("source_row", "integer", "geoid", "text",
+            "state_fips", "text", "state_code", "text", "name", "text", "full_name", "text", "place_type", "text",
+            "county_fips5s", "text", "land_area_m2", "bigint", "water_area_m2", "bigint", "source_url", "text",
+            "vintage", "text", "geom_wkt", "text");
+        private final String stateFips;
+
+        Places(String stateFips) { this.stateFips = stateFips; }
+
+        @Override public List<Column> columns() { return COLUMNS; }
+
+        @Override
+        public List<String> map(CSVRecord r) {
+            String geoid = required(r.get("geoid"), "geoid");
+            if (!PLACE_GEOID.matcher(geoid).matches() || !geoid.startsWith(stateFips)) {
+                throw new IllegalArgumentException("geoid " + geoid + " is not a 7-digit place of the state " + stateFips);
+            }
+            String state = required(r.get("state_fips"), "state_fips");
+            if (!state.equals(stateFips)) {
+                throw new IllegalArgumentException("state_fips " + state + " is not the state " + stateFips + " of this import");
+            }
+            String stateCode = required(r.get("state_code"), "state_code");
+            if (!STATE_CODE.matcher(stateCode).matches()) {
+                throw new IllegalArgumentException("state_code must be two capital letters, not " + stateCode);
+            }
+            List<String> counties = new ArrayList<>();
+            for (String county : required(r.get("county_fips5s"), "county_fips5s").split("\\s+")) {
+                counties.add(countyFips(county, stateFips));
+            }
+            String land = integer(r.get("land_area_m2"), "land_area_m2");
+            String water = integer(r.get("water_area_m2"), "water_area_m2");
+            if ((land != null && Long.parseLong(land) < 0) || (water != null && Long.parseLong(water) < 0)) {
+                throw new IllegalArgumentException("land_area_m2 and water_area_m2 must not be negative");
+            }
+            return values(r.getRecordNumber(), geoid, state, stateCode, required(r.get("name"), "name"),
+                required(r.get("full_name"), "full_name"),
+                required(oneOf(r.get("place_type"), PLACE_TYPES, "place_type"), "place_type"),
+                String.join(" ", counties), land, water, required(r.get("source_url"), "source_url"),
+                required(r.get("vintage"), "vintage"), polygonWkt(r.get("geom_wkt"), true));
+        }
+    }
+
+    private static final Pattern FIVE_DIGITS = Pattern.compile("\\d{5}");
+
+    /**
+     * Census ZCTAs of one state (SCRUM-209): every row's primary state must be the state of the import. Its counties
+     * may lie in another state (a ZCTA can cross a state line), so they are checked only as five-digit FIPS codes.
+     */
+    static final class Zctas implements RowMapper {
+        private static final List<Column> COLUMNS = columnList("source_row", "integer", "zcta", "text",
+            "state_fips", "text", "state_code", "text", "county_fips5s", "text", "land_area_m2", "bigint",
+            "water_area_m2", "bigint", "source_url", "text", "vintage", "text", "geom_wkt", "text");
+        private final String stateFips;
+
+        Zctas(String stateFips) { this.stateFips = stateFips; }
+
+        @Override public List<Column> columns() { return COLUMNS; }
+
+        @Override
+        public List<String> map(CSVRecord r) {
+            String zcta = required(r.get("zcta"), "zcta");
+            if (!FIVE_DIGITS.matcher(zcta).matches()) throw new IllegalArgumentException("zcta must be five digits, not " + zcta);
+            String state = required(r.get("state_fips"), "state_fips");
+            if (!state.equals(stateFips)) {
+                throw new IllegalArgumentException("state_fips " + state + " is not the state " + stateFips + " of this import");
+            }
+            String stateCode = required(r.get("state_code"), "state_code");
+            if (!STATE_CODE.matcher(stateCode).matches()) {
+                throw new IllegalArgumentException("state_code must be two capital letters, not " + stateCode);
+            }
+            List<String> counties = new ArrayList<>();
+            for (String county : required(r.get("county_fips5s"), "county_fips5s").split("\\s+")) {
+                if (!FIVE_DIGITS.matcher(county).matches()) {
+                    throw new IllegalArgumentException("county_fips5s holds " + county + ", not a five-digit county FIPS code");
+                }
+                counties.add(county);
+            }
+            String land = integer(r.get("land_area_m2"), "land_area_m2");
+            String water = integer(r.get("water_area_m2"), "water_area_m2");
+            if ((land != null && Long.parseLong(land) < 0) || (water != null && Long.parseLong(water) < 0)) {
+                throw new IllegalArgumentException("land_area_m2 and water_area_m2 must not be negative");
+            }
+            return values(r.getRecordNumber(), zcta, state, stateCode, String.join(" ", counties), land, water,
+                required(r.get("source_url"), "source_url"), required(r.get("vintage"), "vintage"),
+                polygonWkt(r.get("geom_wkt"), true));
+        }
+    }
+
+    private static final Pattern SOURCE_KEY = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
+
+    /**
+     * Official city neighborhoods (SCRUM-209): every row must be in the state of the import, its counties and its
+     * municipality's Census place GEOID too. The source's name, id and geometry are kept as published.
+     */
+    static final class Neighborhoods implements RowMapper {
+        private static final List<Column> COLUMNS = columnList("source_row", "integer", "source_key", "text",
+            "source_feature_id", "text", "name", "text", "state_fips", "text", "state_code", "text",
+            "county_fips5s", "text", "municipality", "text", "municipality_geoid", "text", "source_name", "text",
+            "source_url", "text", "vintage", "text", "geom_wkt", "text");
+        private final String stateFips;
+
+        Neighborhoods(String stateFips) { this.stateFips = stateFips; }
+
+        @Override public List<Column> columns() { return COLUMNS; }
+
+        @Override
+        public List<String> map(CSVRecord r) {
+            String sourceKey = required(r.get("source_key"), "source_key");
+            if (!SOURCE_KEY.matcher(sourceKey).matches() || sourceKey.length() > 40) {
+                throw new IllegalArgumentException("source_key must be lowercase words joined by '-', e.g. miami-city, not " + sourceKey);
+            }
+            String featureId = required(r.get("source_feature_id"), "source_feature_id");
+            if (featureId.length() > 64) throw new IllegalArgumentException("source_feature_id is longer than 64 characters");
+            String state = required(r.get("state_fips"), "state_fips");
+            if (!state.equals(stateFips)) {
+                throw new IllegalArgumentException("state_fips " + state + " is not the state " + stateFips + " of this import");
+            }
+            String stateCode = required(r.get("state_code"), "state_code");
+            if (!STATE_CODE.matcher(stateCode).matches()) {
+                throw new IllegalArgumentException("state_code must be two capital letters, not " + stateCode);
+            }
+            List<String> counties = new ArrayList<>();
+            for (String county : required(r.get("county_fips5s"), "county_fips5s").split("\\s+")) {
+                counties.add(countyFips(county, stateFips));
+            }
+            String placeGeoid = text(r.get("municipality_geoid"));
+            if (placeGeoid != null && (!PLACE_GEOID.matcher(placeGeoid).matches() || !placeGeoid.startsWith(stateFips))) {
+                throw new IllegalArgumentException("municipality_geoid " + placeGeoid + " is not a place of the state " + stateFips);
+            }
+            return values(r.getRecordNumber(), sourceKey, featureId, required(r.get("name"), "name"), state, stateCode,
+                String.join(" ", counties), required(r.get("municipality"), "municipality"), placeGeoid,
+                required(r.get("source_name"), "source_name"), required(r.get("source_url"), "source_url"),
+                required(r.get("vintage"), "vintage"), polygonWkt(r.get("geom_wkt"), true));
         }
     }
 
