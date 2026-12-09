@@ -1,0 +1,1283 @@
+{
+  "info": {
+    "name": "SCRUM-115 Lender dashboard: collateral and geographic exposure",
+    "description": "Manual checks for GET /api/dashboards/lender/collateral-exposure. See docs/lender-collateral-exposure-card.md. Run the folders in order with the Collection Runner. Needs a running service (baseUrl), a Keycloak realm (keycloakUrl, clientIdKc) and three users: A and B have the lender realm role, A creates a new organization and its applications, B is not a member and creates its own organization; C is signed in without the lender role (folder 6 only). Users must have logged in to GeoZentra once. The property ids are those of the SCRUM-127 checks (docs/location-intelligence-risk.md): idFull every source loaded, idPartial county flood map not loaded, idNoParcel property without parcel; on another database pick them with the SELECTs of that doc. Every run creates new organizations, so the collection can be repeated. Passwords are left empty: set them in your local environment and never commit them.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Tokens",
+      "item": [
+        {
+          "name": "Token for user A (lender)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userA}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordA}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Token for user B (lender, not a member)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userB}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordB}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Token for user C (no lender role)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenC', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userC}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordC}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Empty data",
+      "item": [
+        {
+          "name": "A creates a new organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('organizationId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/organizations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "organizations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"SCRUM-115 Postman organization\"}"
+            }
+          }
+        },
+        {
+          "name": "Organization without applications: 200 EMPTY, every count 0, LTV null",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('status EMPTY, no error', () => { pm.expect(d.status).to.eql('EMPTY'); pm.expect(d.error).to.eql(null); });",
+                  "pm.test('no application', () => { pm.expect(d.totalApplications).to.eql(0); pm.expect(d.analyzedApplications).to.eql(0); pm.expect(d.failedApplications).to.eql(0); pm.expect(d.truncated).to.eql(false); });",
+                  "pm.test('aggregate LTV null, never 0', () => pm.expect(d.collateral.aggregateLtvPercent).to.eql(null));",
+                  "pm.test('no county', () => pm.expect(d.geography.byCounty).to.eql([]));",
+                  "pm.test('every count 0', () => [d.collateral.ltvBands, d.collateral.missingValuation, d.geography.riskCoverage, d.geography.missingCoverage].forEach(l => l.forEach(x => pm.expect(x.count, x.value).to.eql(0))));",
+                  "pm.test('REJECTED and WITHDRAWN left out', () => pm.expect(d.includedStages).to.eql(['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'FUNDED']));",
+                  "pm.test('every value listed, 0 included', () => { pm.expect(d.collateral.ltvBands.map(x => x.value)).to.eql(['UP_TO_60', '60_TO_80', '80_TO_100', 'OVER_100']); pm.expect(d.collateral.missingValuation.map(x => x.value)).to.eql(['NO_COLLATERAL_PROPERTY', 'COLLATERAL_PROPERTY_NOT_FOUND', 'VALUATION_UNAVAILABLE', 'INVALID_VALUATION']); pm.expect(d.geography.riskCoverage.map(x => x.value)).to.eql(['AVAILABLE', 'PARTIAL', 'NO_COVERAGE', 'UNAVAILABLE']); pm.expect(d.geography.missingCoverage.map(x => x.value)).to.eql(['FLOOD', 'HAZARDS', 'STORMS']); pm.expect(d.riskSummary.flood.map(x => x.value)).to.eql(['IN_SPECIAL_FLOOD_HAZARD_AREA', 'OUTSIDE_SPECIAL_FLOOD_HAZARD_AREA', 'UNKNOWN']); });",
+                  "pm.test('disclaimer: not a credit decision', () => pm.expect(d.disclaimer).to.eql('Informational only; not a credit decision or approval.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Setup: applications of A and of B",
+      "item": [
+        {
+          "name": "A: property with every source (300000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 property with every source\",\"requestedAmount\":300000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idFull}}}"
+            }
+          }
+        },
+        {
+          "name": "A: property with a missing source (200000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 property with a missing source\",\"requestedAmount\":200000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idPartial}}}"
+            }
+          }
+        },
+        {
+          "name": "A: property without parcel (150000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 property without parcel\",\"requestedAmount\":150000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idNoParcel}}}"
+            }
+          }
+        },
+        {
+          "name": "A: no property (100000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 no property\",\"requestedAmount\":100000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\"}"
+            }
+          }
+        },
+        {
+          "name": "A: unknown property (120000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 unknown property\",\"requestedAmount\":120000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idUnknownProperty}}}"
+            }
+          }
+        },
+        {
+          "name": "A: application to withdraw (50000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('withdrawnId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 withdrawn\",\"requestedAmount\":50000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idFull}}}"
+            }
+          }
+        },
+        {
+          "name": "A withdraws it: it must not be counted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('WITHDRAWN', () => pm.expect(pm.response.json().stage).to.eql('WITHDRAWN'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{withdrawnId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{withdrawnId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"WITHDRAWN\"}"
+            }
+          }
+        },
+        {
+          "name": "B creates its own organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('organizationIdB', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/organizations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "organizations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"SCRUM-115 Postman organization\"}"
+            }
+          }
+        },
+        {
+          "name": "B: one application in B's organization (999000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationIdB}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationIdB}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-115 application of B\",\"requestedAmount\":999000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idFull}}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Success",
+      "item": [
+        {
+          "name": "A's organization: 200 OK, the 5 applications in progress added up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "const sum = (list, f) => list.reduce((t, x) => t + Number(x[f]), 0);",
+                  "pm.test('status OK', () => pm.expect(d.status).to.eql('OK'));",
+                  "pm.test('the 5 applications in progress, not the withdrawn one', () => { pm.expect(d.totalApplications).to.eql(5); pm.expect(d.analyzedApplications).to.eql(5); pm.expect(d.failedApplications).to.eql(0); pm.expect(d.truncated).to.eql(false); });",
+                  "pm.test('only A\\'s organization: total loan 870000, B\\'s 999000 not in it', () => pm.expect(sum(d.geography.byCounty, 'loanAmount')).to.eql(870000));",
+                  "pm.test('each application counted once', () => { const c = d.collateral; pm.expect(c.applicationsWithLtv + c.applicationsWithLimitedLtv + c.applicationsWithoutLtv).to.eql(5); pm.expect(sum(d.geography.riskCoverage, 'count')).to.eql(5); pm.expect(sum(d.riskSummary.flood, 'applications')).to.eql(5); pm.expect(sum(d.riskSummary.hazardRating, 'applications')).to.eql(5); });",
+                  "pm.test('one LTV band per application with an LTV', () => pm.expect(sum(d.collateral.ltvBands, 'count')).to.eql(d.collateral.applicationsWithLtv + d.collateral.applicationsWithLimitedLtv));",
+                  "pm.test('aggregate LTV = loans / values x 100, or null without any LTV', () => { const c = d.collateral; if (c.applicationsWithLtv + c.applicationsWithLimitedLtv === 0) { pm.expect(c.aggregateLtvPercent).to.eql(null); } else { pm.expect(c.aggregateLtvPercent).to.be.closeTo(c.loanAmountWithLtv * 100 / c.collateralValueWithLtv, 0.01); } });",
+                  "pm.test('counties sorted by loan amount', () => { const a = d.geography.byCounty.map(x => x.loanAmount); pm.expect(a).to.eql([...a].sort((x, y) => y - x)); });",
+                  "pm.test('currency USD', () => pm.expect(d.currency).to.eql('USD'));",
+                  "pm.test('REJECTED and WITHDRAWN left out', () => pm.expect(d.includedStages).to.eql(['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'FUNDED']));",
+                  "pm.test('every value listed, 0 included', () => { pm.expect(d.collateral.ltvBands.map(x => x.value)).to.eql(['UP_TO_60', '60_TO_80', '80_TO_100', 'OVER_100']); pm.expect(d.collateral.missingValuation.map(x => x.value)).to.eql(['NO_COLLATERAL_PROPERTY', 'COLLATERAL_PROPERTY_NOT_FOUND', 'VALUATION_UNAVAILABLE', 'INVALID_VALUATION']); pm.expect(d.geography.riskCoverage.map(x => x.value)).to.eql(['AVAILABLE', 'PARTIAL', 'NO_COVERAGE', 'UNAVAILABLE']); pm.expect(d.geography.missingCoverage.map(x => x.value)).to.eql(['FLOOD', 'HAZARDS', 'STORMS']); pm.expect(d.riskSummary.flood.map(x => x.value)).to.eql(['IN_SPECIAL_FLOOD_HAZARD_AREA', 'OUTSIDE_SPECIAL_FLOOD_HAZARD_AREA', 'UNKNOWN']); });",
+                  "pm.test('disclaimer: not a credit decision', () => pm.expect(d.disclaimer).to.eql('Informational only; not a credit decision or approval.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Missing valuation and risk coverage",
+      "item": [
+        {
+          "name": "Missing value and risk data are shown, never as 0 or low risk",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "const sum = (list, f) => list.reduce((t, x) => t + Number(x[f]), 0);",
+                  "const count = (list, v) => (list.find(x => x.value === v) || {count: 0}).count;",
+                  "pm.test('application without property: no LTV, reason given', () => pm.expect(count(d.collateral.missingValuation, 'NO_COLLATERAL_PROPERTY')).to.eql(1));",
+                  "pm.test('linked property not found: no LTV, reason given', () => pm.expect(count(d.collateral.missingValuation, 'COLLATERAL_PROPERTY_NOT_FOUND')).to.eql(1));",
+                  "pm.test('every application without LTV has a reason', () => pm.expect(sum(d.collateral.missingValuation, 'count')).to.eql(d.collateral.applicationsWithoutLtv));",
+                  "pm.test('unknown location kept as its own line (2 applications, 220000)', () => { const u = d.geography.byCounty.find(x => x.county === null); pm.expect(u, 'no null county line').to.exist; pm.expect(u.applications).to.be.at.least(2); pm.expect(u.loanAmount).to.be.at.least(220000); });",
+                  "pm.test('the 2 applications without property have no risk data: UNAVAILABLE and UNKNOWN', () => { pm.expect(count(d.geography.riskCoverage, 'UNAVAILABLE')).to.be.at.least(2); pm.expect(d.riskSummary.flood.find(x => x.value === 'UNKNOWN').applications).to.be.at.least(2); pm.expect(d.riskSummary.hazardRating.find(x => x.value === 'UNKNOWN').applications).to.be.at.least(2); });",
+                  "pm.test('property without parcel or flood map: a missing section is counted', () => pm.expect(sum(d.geography.missingCoverage, 'count')).to.be.above(0));",
+                  "pm.test('no rating or approval wording added', () => { const t = pm.response.text().toLowerCase(); ['\"approved\"', 'low risk\"', 'acceptable', 'eligible', 'recommend'].forEach(w => pm.expect(t).to.not.include(w)); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Invalid input",
+      "item": [
+        {
+          "name": "organizationId missing: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ]
+            }
+          }
+        },
+        {
+          "name": "organizationId 0: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "organizationId negative: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId=-1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "-1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "organizationId not a number: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId=abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "abc"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Ownership and roles",
+      "item": [
+        {
+          "name": "No token: 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "User C without the lender role: 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenC}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "User B is not a member of A's organization: 404, no figures returned",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('no figures in the body', () => { const t = pm.response.text(); pm.expect(t).to.not.include('collateral'); pm.expect(t).to.not.include('byCounty'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown organization: 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{unknownOrganizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{unknownOrganizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "B's own organization: only B's application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('B sees only the application of B\\'s organization', () => { pm.expect(d.totalApplications).to.eql(1); pm.expect(d.geography.byCounty.reduce((t, x) => t + Number(x.loanAmount), 0)).to.eql(999000); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationIdB}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationIdB}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": ""
+    },
+    {
+      "key": "clientIdKc",
+      "value": ""
+    },
+    {
+      "key": "userA",
+      "value": ""
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": ""
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "userC",
+      "value": ""
+    },
+    {
+      "key": "passwordC",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    },
+    {
+      "key": "tokenC",
+      "value": ""
+    },
+    {
+      "key": "idFull",
+      "value": "1"
+    },
+    {
+      "key": "idPartial",
+      "value": "7"
+    },
+    {
+      "key": "idNoParcel",
+      "value": "5"
+    },
+    {
+      "key": "idUnknownProperty",
+      "value": "999999999"
+    },
+    {
+      "key": "organizationId",
+      "value": ""
+    },
+    {
+      "key": "organizationIdB",
+      "value": ""
+    },
+    {
+      "key": "withdrawnId",
+      "value": ""
+    },
+    {
+      "key": "unknownOrganizationId",
+      "value": "999999999"
+    }
+  ]
+}

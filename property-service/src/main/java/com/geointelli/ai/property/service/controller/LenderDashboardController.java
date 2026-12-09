@@ -2,10 +2,12 @@ package com.geointelli.ai.property.service.controller;
 
 import com.geointelli.ai.property.service.dto.LenderApplicationPipelineCardDTO;
 import com.geointelli.ai.property.service.dto.LenderApprovedFundedCardDTO;
+import com.geointelli.ai.property.service.dto.LenderCollateralExposureCardDTO;
 import com.geointelli.ai.property.service.dto.MortgageContextCardDTO;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.LenderApplicationPipelineCardService;
 import com.geointelli.ai.property.service.service.LenderApprovedFundedService;
+import com.geointelli.ai.property.service.service.LenderCollateralExposureCardService;
 import com.geointelli.ai.property.service.service.LenderDashboardMortgageContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -35,6 +37,7 @@ public class LenderDashboardController {
     private final LenderDashboardMortgageContextService mortgageContextService;
     private final LenderApprovedFundedService approvedFundedService;
     private final LenderApplicationPipelineCardService applicationPipelineService;
+    private final LenderCollateralExposureCardService collateralExposureService;
     private final CurrentUserService currentUser;
 
     /**
@@ -99,5 +102,27 @@ public class LenderDashboardController {
     public ResponseEntity<LenderApplicationPipelineCardDTO> applicationPipeline(@RequestParam Long organizationId) {
         Long actor = currentUser.getCurrentUserEntity().getId();
         return ResponseEntity.ok(applicationPipelineService.getCard(actor, organizationId));
+    }
+
+    /**
+     * Collateral and geographic exposure card: the collateral analysis of the organization's applications in
+     * progress, added up.
+     *
+     * @param organizationId organization the current user belongs to
+     * @return 200 with the card (EMPTY without applications in progress); 400 if organizationId is missing, not a
+     *         number or not positive; 401 without a bearer token; 403 without the lender role; 404 if the
+     *         organization is missing or the user is not a member
+     */
+    @GetMapping("/collateral-exposure")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Collateral and geographic exposure card of the lender dashboard", description = "Adds up "
+            + "the collateral analysis of the applications of organizationId (membership required) in DRAFT, "
+            + "SUBMITTED, UNDER_REVIEW, APPROVED or FUNDED, the most recent 200 at most: LTV of the applications "
+            + "with a value, why the others have none, applications and loan amount by county, coverage of the risk "
+            + "sources, FEMA flood zone and National Risk Index rating as published. Missing data is counted apart, "
+            + "never as 0 or low risk. Informational only; not a credit decision or approval.")
+    public ResponseEntity<LenderCollateralExposureCardDTO> collateralExposure(@RequestParam Long organizationId) {
+        Long actor = currentUser.getCurrentUserEntity().getId();
+        return ResponseEntity.ok(collateralExposureService.getCard(actor, organizationId));
     }
 }
