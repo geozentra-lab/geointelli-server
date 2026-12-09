@@ -11,9 +11,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -30,15 +35,19 @@ import com.geointelli.ai.property.service.dto.MapHeatmapDTO.MetricValueDTO;
 import com.geointelli.ai.property.service.dto.MapHeatmapDTO.ZipFeatureDTO;
 import com.geointelli.ai.property.service.repository.HeatmapReader;
 import com.geointelli.ai.property.service.repository.HeatmapReader.CountyRow;
+import com.geointelli.ai.property.service.repository.HeatmapReader.CountySaleMonth;
 import com.geointelli.ai.property.service.repository.HeatmapReader.ListingMonth;
 import com.geointelli.ai.property.service.repository.HeatmapReader.RentObservation;
+import com.geointelli.ai.property.service.repository.HeatmapReader.SaleWindow;
 import com.geointelli.ai.property.service.repository.HeatmapReader.SourceCoverage;
 import com.geointelli.ai.property.service.repository.HeatmapReader.ZipArea;
+import com.geointelli.ai.property.service.repository.JdbcRecordedSaleRepository;
 import com.geointelli.ai.property.service.service.MapHeatmapService;
 
 /**
  * The ZIP heatmap rules of SCRUM-215 with the reader mocked: county checks, the choice of one listing and one rent
- * provider, each value's status and reason, and the legend. The expected values are worked out by hand.
+ * provider, each value's status and reason, and the legend; since SCRUM-221 the sale source, the county's sale window
+ * and the sale values. The expected values are worked out by hand; "today" is 10 September 2026.
  */
 class MapHeatmapServiceImplTest {
 
@@ -48,9 +57,15 @@ class MapHeatmapServiceImplTest {
     private static final String A = "PROV_A";
     private static final String B = "PROV_B";
     private static final String RENTS = "RENT_PROV";
+    private static final String SALES = JdbcRecordedSaleRepository.WINDOW_SOURCE;
+    private static final String MONTHLY_SALES = JdbcRecordedSaleRepository.SOURCE;
+    private static final YearMonth AUG_2026 = YearMonth.of(2026, 8);
+    private static final YearMonth JUL_2026 = YearMonth.of(2026, 7);
+    private static final YearMonth JUL_2025 = YearMonth.of(2025, 7);
 
     private final HeatmapReader reader = mock(HeatmapReader.class);
-    private final MapHeatmapServiceImpl service = new MapHeatmapServiceImpl(reader);
+    private final MapHeatmapServiceImpl service = new MapHeatmapServiceImpl(reader,
+            Clock.fixed(Instant.parse("2026-09-10T12:00:00Z"), RecordedSaleRules.ZONE));
 
     @BeforeEach
     void miamiDadeWithTwoZips() {
@@ -60,6 +75,7 @@ class MapHeatmapServiceImplTest {
                 .thenReturn(List.of(zip("33130"), zip("33139")));
         when(reader.listingSources(MIAMI_DADE)).thenReturn(List.of());
         when(reader.rentSources(MIAMI_DADE)).thenReturn(List.of());
+        when(reader.saleSources(MIAMI_DADE)).thenReturn(List.of());
     }
 
     // ---------------------------------------------------------------- rows
@@ -101,6 +117,33 @@ class MapHeatmapServiceImplTest {
         when(reader.newestRents(MIAMI_DADE, RENTS, "ASKING")).thenReturn(List.of(observations));
     }
 
+    /** A 3-month window of ZIP figures ending in {@code last}. */
+    private static SaleWindow window(String zcta, YearMonth last, Integer count, String price, String perSqft) {
+        return new SaleWindow(zcta, last.minusMonths(2).atDay(1), last.atEndOfMonth(), count, decimal(price),
+                decimal(perSqft));
+    }
+
+    /** County sales of each month from {@code first} to {@code last}, all {@code count}. */
+    private static Map<YearMonth, Integer> months(YearMonth first, YearMonth last, int count) {
+        Map<YearMonth, Integer> months = new HashMap<>();
+        for (YearMonth m = first; !m.isAfter(last); m = m.plusMonths(1)) months.put(m, count);
+        return months;
+    }
+
+    /**
+     * The sale source with its windows ending in the given months (newest first) and the county's monthly sales of
+     * its 1-month series.
+     */
+    private void sales(String source, int zips, Map<YearMonth, Integer> countyMonths, YearMonth... windowEnds) {
+        when(reader.saleSources(MIAMI_DADE)).thenReturn(List.of(new SourceCoverage(source, null, zips)));
+        when(reader.saleWindowEnds(MIAMI_DADE, source))
+                .thenReturn(java.util.Arrays.stream(windowEnds).map(YearMonth::atEndOfMonth).toList());
+        List<CountySaleMonth> rows = new ArrayList<>();
+        countyMonths.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .forEach(e -> rows.add(new CountySaleMonth(e.getKey().atDay(1), e.getValue())));
+        when(reader.countySaleMonths(MIAMI_DADE, MapHeatmapServiceImpl.monthlySource(source))).thenReturn(rows);
+    }
+
     private static MetricValueDTO metric(MapHeatmapDTO heatmap, String zcta, String code) {
         ZipFeatureDTO feature = heatmap.getFeatures().stream().filter(f -> f.getZcta().equals(zcta)).findFirst()
                 .orElseThrow();
@@ -139,7 +182,8 @@ class MapHeatmapServiceImplTest {
         assertThat(heatmap.getFeatures()).isEmpty();
         assertThat(heatmap.getMessage()).contains("migration V62 not applied");
         assertThat(heatmap.getLegend()).containsOnlyKeys(
-                "price", "pricePerSqft", "activeListings", "priceChange12m", "rent", "grossYield");
+                "price", "pricePerSqft", "activeListings", "priceChange12m", "rent", "grossYield",
+                "salePrice", "salePricePerSqft", "homesSold", "salePriceChange12m");
         assertThat(heatmap.getLegend().get("price")).isEqualTo(new LegendDTO("USD", null, null, 0));
         verify(reader, never()).zipAreas(anyString(), anyDouble());
     }
@@ -155,7 +199,8 @@ class MapHeatmapServiceImplTest {
         assertThat(heatmap.getMessage()).isEqualTo("No ZIP areas (Census ZCTA) are loaded for Miami-Dade, FL");
         assertThat(heatmap.getCounty().getName()).isEqualTo("Miami-Dade");
         assertThat(heatmap.getMetrics()).extracting("code").containsExactly(
-                "price", "pricePerSqft", "activeListings", "priceChange12m", "rent", "grossYield");
+                "price", "pricePerSqft", "activeListings", "priceChange12m", "rent", "grossYield",
+                "salePrice", "salePricePerSqft", "homesSold", "salePriceChange12m");
     }
 
     // ---------------------------------------------------------------- providers
@@ -235,8 +280,12 @@ class MapHeatmapServiceImplTest {
                 + "used)");
         // the rent is checked first, as in the area summary
         assertThat(metric(heatmap, "33130", "grossYield").getStatusReason()).startsWith("Needs the median rent: ");
+        assertThat(metric(heatmap, "33130", "salePrice").getStatusReason()).isEqualTo("No sale figures over 3 "
+                + "calendar months (ACTUAL SALE observations) are available for the ZIPs of Miami-Dade, FL");
+        assertThat(heatmap.getSources().getSale()).isNull();
+        assertThat(heatmap.getSources().getSaleWindowEnd()).isNull();
         assertThat(heatmap.getMessage())
-                .isEqualTo("No ZIP-level listing or rent evidence is imported for the ZIPs of Miami-Dade, FL");
+                .isEqualTo("No ZIP-level listing, rent or sale evidence is available for the ZIPs of Miami-Dade, FL");
         assertThat(heatmap.getLegend().get("price").getAvailable()).isZero();
     }
 
@@ -250,8 +299,10 @@ class MapHeatmapServiceImplTest {
 
         assertThat(metric(heatmap, "33139", "price").getStatusReason()).contains("migration V48 not applied");
         assertThat(metric(heatmap, "33139", "rent").getStatusReason()).contains("migration V60 not applied");
+        assertThat(metric(heatmap, "33139", "homesSold").getStatusReason()).contains("migration V48 not applied");
         verify(reader, never()).listingSources(anyString());
         verify(reader, never()).rentSources(anyString());
+        verify(reader, never()).saleSources(anyString());
     }
 
     // ---------------------------------------------------------------- values
@@ -468,5 +519,232 @@ class MapHeatmapServiceImplTest {
         // 2000 x 12 x 100 / 400000 = 6.00; 33139's price is INSUFFICIENT_DATA
         assertThat(heatmap.getLegend().get("grossYield").getAvailable()).isEqualTo(1);
         assertThat(heatmap.getLegend().get("grossYield").getMax()).isEqualByComparingTo("6.00");
+    }
+
+    // ---------------------------------------------------------------- sales (SCRUM-221)
+
+    @Test
+    @DisplayName("Sale values of the county's window: AVAILABLE from 10 sales, with the window, source and sample")
+    void availableSaleValues() {
+        // August 2026 has 1 county sale against 70 a month before: incomplete, so the window ends in July
+        Map<YearMonth, Integer> county = months(YearMonth.of(2025, 7), JUL_2026, 70);
+        county.put(AUG_2026, 1);
+        sales(SALES, 2, county, AUG_2026, JUL_2026, YearMonth.of(2026, 6));
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2026.atEndOfMonth())).thenReturn(List.of(
+                window("33139", JUL_2026, 40, "500000", "350.25"), window("33130", JUL_2026, 10, "300000", null)));
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2025.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2025, 30, "400000", "300")));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        assertThat(heatmap.getSources().getSale()).isEqualTo(SALES);
+        assertThat(heatmap.getSources().getSaleZips()).isEqualTo(2);
+        assertThat(heatmap.getSources().getOtherSaleSources()).isEmpty();
+        assertThat(heatmap.getSources().getSaleWindowStart()).isEqualTo(LocalDate.of(2026, 5, 1));
+        assertThat(heatmap.getSources().getSaleWindowEnd()).isEqualTo(LocalDate.of(2026, 7, 31));
+        // the completeness is read from the 1-month rows of the same sales
+        verify(reader).countySaleMonths(MIAMI_DADE, MONTHLY_SALES);
+        verify(reader, never()).saleWindows(MIAMI_DADE, SALES, AUG_2026.atEndOfMonth());
+
+        MetricValueDTO price = metric(heatmap, "33139", "salePrice");
+        assertThat(price.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(price.getValue()).isEqualByComparingTo("500000");
+        assertThat(price.getUnit()).isEqualTo("USD");
+        assertThat(price.getSource()).isEqualTo(SALES);
+        assertThat(price.getPeriodStart()).isEqualTo(LocalDate.of(2026, 5, 1));
+        assertThat(price.getPeriodEnd()).isEqualTo(LocalDate.of(2026, 7, 31));
+        assertThat(price.getSampleSize()).isEqualTo(40);
+        assertThat(metric(heatmap, "33139", "salePricePerSqft").getValue()).isEqualByComparingTo("350.25");
+        assertThat(metric(heatmap, "33139", "salePricePerSqft").getUnit()).isEqualTo("USD_PER_SQFT");
+        assertThat(metric(heatmap, "33139", "homesSold").getValue()).isEqualByComparingTo("40");
+
+        // (500000 - 400000) x 100 / 400000 = 25.0
+        MetricValueDTO change = metric(heatmap, "33139", "salePriceChange12m");
+        assertThat(change.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(change.getValue()).isEqualByComparingTo("25.0");
+        assertThat(change.getPreviousValue()).isEqualByComparingTo("400000");
+        assertThat(change.getPreviousPeriodStart()).isEqualTo(LocalDate.of(2025, 5, 1));
+        assertThat(change.getPreviousPeriodEnd()).isEqualTo(LocalDate.of(2025, 7, 31));
+
+        // exactly 10 sales is enough; a price per sqft the source did not give is NO_DATA
+        assertThat(metric(heatmap, "33130", "salePrice").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(metric(heatmap, "33130", "salePricePerSqft").getStatusReason()).isEqualTo(SALES + " does not "
+                + "report the median sale price per square foot of ZIP 33130 for 2026-05..2026-07");
+        assertThat(metric(heatmap, "33130", "salePriceChange12m").getStatusReason()).isEqualTo("No sale recorded by "
+                + SALES + " for ZIP 33130 in 2025-05..2025-07 to compare with");
+        assertThat(heatmap.getLegend().get("salePrice")).isEqualTo(new LegendDTO("USD", new BigDecimal("300000"),
+                new BigDecimal("500000"), 2));
+        assertThat(heatmap.getMessage()).isNull();
+    }
+
+    @Test
+    @DisplayName("Fewer than 10 sales: prices and change INSUFFICIENT_DATA, homes sold still given; none: NO_DATA")
+    void tooFewSales() {
+        sales(SALES, 1, months(YearMonth.of(2025, 8), JUL_2026, 70), JUL_2026);
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2026.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2026, 9, "450000", "300")));
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2025.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2025, 40, "400000", "280")));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        MetricValueDTO price = metric(heatmap, "33139", "salePrice");
+        assertThat(price.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(price.getValue()).isNull();
+        assertThat(price.getSampleSize()).isEqualTo(9);
+        assertThat(price.getStatusReason()).isEqualTo("9 sales in 2026-05..2026-07, at least 10 are needed");
+        assertThat(metric(heatmap, "33139", "salePricePerSqft").getStatus())
+                .isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(metric(heatmap, "33139", "salePriceChange12m").getStatus())
+                .isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(metric(heatmap, "33139", "homesSold").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+        assertThat(metric(heatmap, "33139", "homesSold").getValue()).isEqualByComparingTo("9");
+
+        // no sale in the window: NO_DATA naming the source, the ZIP and the window, never 0
+        MetricValueDTO none = metric(heatmap, "33130", "homesSold");
+        assertThat(none.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(none.getValue()).isNull();
+        assertThat(none.getStatusReason()).isEqualTo("No sale recorded by " + SALES + " for ZIP 33130 in "
+                + "2026-05..2026-07");
+        assertThat(heatmap.getLegend().get("salePrice").getAvailable()).isZero();
+    }
+
+    @Test
+    @DisplayName("Sale change: INSUFFICIENT_DATA when the window one year earlier has fewer than 10 sales")
+    void saleChangeNeedsEnoughSalesAYearEarlier() {
+        sales(SALES, 1, Map.of(), JUL_2026);
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2026.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2026, 25, "450000", "300")));
+        when(reader.saleWindows(MIAMI_DADE, SALES, JUL_2025.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2025, 4, "400000", "280")));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        MetricValueDTO change = metric(heatmap, "33139", "salePriceChange12m");
+        assertThat(change.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_INSUFFICIENT_DATA);
+        assertThat(change.getStatusReason()).isEqualTo("4 sales in 2025-05..2025-07, at least 10 are needed");
+        assertThat(change.getPreviousValue()).isEqualByComparingTo("400000");
+        assertThat(metric(heatmap, "33139", "salePrice").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("The window never ends in the current month, even when that month looks complete")
+    void windowEndsBeforeTheCurrentMonth() {
+        sales(SALES, 1, months(YearMonth.of(2025, 8), YearMonth.of(2026, 9), 70), YearMonth.of(2026, 9), AUG_2026);
+        when(reader.saleWindows(MIAMI_DADE, SALES, AUG_2026.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", AUG_2026, 30, "500000", "300")));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        assertThat(heatmap.getSources().getSaleWindowStart()).isEqualTo(LocalDate.of(2026, 6, 1));
+        assertThat(heatmap.getSources().getSaleWindowEnd()).isEqualTo(LocalDate.of(2026, 8, 31));
+        assertThat(metric(heatmap, "33139", "salePrice").getValue()).isEqualByComparingTo("500000");
+        verify(reader, never()).saleWindows(MIAMI_DADE, SALES, LocalDate.of(2026, 9, 30));
+    }
+
+    @Test
+    @DisplayName("No window ends on a complete month before the current one: sale values NO_DATA, nothing read")
+    void noCompleteWindow() {
+        Map<YearMonth, Integer> county = months(YearMonth.of(2025, 8), JUL_2026, 70);
+        county.put(AUG_2026, 2);
+        sales(SALES, 2, county, YearMonth.of(2026, 9), AUG_2026);
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        assertThat(heatmap.getSources().getSale()).isEqualTo(SALES);
+        assertThat(heatmap.getSources().getSaleWindowStart()).isNull();
+        assertThat(heatmap.getSources().getSaleWindowEnd()).isNull();
+        MetricValueDTO price = metric(heatmap, "33139", "salePrice");
+        assertThat(price.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(price.getStatusReason()).isEqualTo("No 3-month sale window from " + SALES + " ends on a complete "
+                + "month before 2026-09 for the ZIPs of Miami-Dade, FL");
+        verify(reader, never()).saleWindows(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("saleSource given in any case: that source only; a ZIP it lacks is never filled from another")
+    void requestedSaleSourceNeverMixed() {
+        when(reader.saleSources(MIAMI_DADE)).thenReturn(List.of(new SourceCoverage("WIDE_3M", null, 2),
+                new SourceCoverage("NARROW_3M", null, 1)));
+        when(reader.saleWindowEnds(MIAMI_DADE, "NARROW_3M")).thenReturn(List.of(JUL_2026.atEndOfMonth()));
+        when(reader.countySaleMonths(MIAMI_DADE, "NARROW_3M")).thenReturn(List.of());
+        when(reader.saleWindows(MIAMI_DADE, "NARROW_3M", JUL_2026.atEndOfMonth()))
+                .thenReturn(List.of(window("33139", JUL_2026, 20, "610000", "410")));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null, " narrow_3m ");
+
+        assertThat(heatmap.getSources().getSale()).isEqualTo("NARROW_3M");
+        assertThat(heatmap.getSources().getSaleZips()).isEqualTo(1);
+        assertThat(heatmap.getSources().getOtherSaleSources()).containsExactly("WIDE_3M");
+        assertThat(metric(heatmap, "33139", "salePrice").getSource()).isEqualTo("NARROW_3M");
+        assertThat(metric(heatmap, "33139", "salePrice").getValue()).isEqualByComparingTo("610000");
+        MetricValueDTO missing = metric(heatmap, "33130", "salePrice");
+        assertThat(missing.getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(missing.getSource()).isEqualTo("NARROW_3M");
+        assertThat(missing.getStatusReason()).isEqualTo("No sale recorded by NARROW_3M for ZIP 33130 in "
+                + "2026-05..2026-07");
+        verify(reader, never()).saleWindowEnds(MIAMI_DADE, "WIDE_3M");
+        verify(reader, never()).saleWindows(MIAMI_DADE, "WIDE_3M", JUL_2026.atEndOfMonth());
+    }
+
+    @Test
+    @DisplayName("No saleSource: the sale source covering the most ZIPs, on a tie the first by code")
+    void widestSaleSource() {
+        when(reader.saleSources(MIAMI_DADE)).thenReturn(List.of(new SourceCoverage("B_3M", null, 2),
+                new SourceCoverage("A_3M", null, 2), new SourceCoverage("C_3M", null, 1)));
+
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null);
+
+        assertThat(heatmap.getSources().getSale()).isEqualTo("A_3M");
+        assertThat(heatmap.getSources().getOtherSaleSources()).containsExactly("B_3M", "C_3M");
+        verify(reader, never()).saleWindowEnds(MIAMI_DADE, "B_3M");
+    }
+
+    @Test
+    @DisplayName("Requested sale source without data: NO_DATA and a message naming what was asked")
+    void requestedSaleSourceWithoutData() {
+        MapHeatmapDTO heatmap = service.getHeatmap(MIAMI_DADE, null, "nothing_3m");
+
+        assertThat(heatmap.getSources().getSale()).isEqualTo("NOTHING_3M");
+        assertThat(metric(heatmap, "33139", "salePrice").getStatus()).isEqualTo(MapHeatmapDTO.STATUS_NO_DATA);
+        assertThat(heatmap.getMessage()).isEqualTo("No ZIP-level listing, rent or sale evidence is available for the "
+                + "ZIPs of Miami-Dade, FL (sales asked from NOTHING_3M)");
+    }
+
+    @Test
+    @DisplayName("Complete month: at least half the median of the 12 months before, months without a row left out")
+    void completeMonth() {
+        YearMonth month = AUG_2026;
+        // nothing before to compare with: complete
+        assertThat(MapHeatmapServiceImpl.complete(month, Map.of())).isTrue();
+        assertThat(MapHeatmapServiceImpl.complete(month, Map.of(month, 1))).isTrue();
+
+        // twelve months of 70: half is 35
+        Map<YearMonth, Integer> county = months(month.minusMonths(12), month.minusMonths(1), 70);
+        county.put(month, 35);
+        assertThat(MapHeatmapServiceImpl.complete(month, county)).isTrue();
+        county.put(month, 34);
+        assertThat(MapHeatmapServiceImpl.complete(month, county)).isFalse();
+        // no row for the month itself: 0 sales
+        county.remove(month);
+        assertThat(MapHeatmapServiceImpl.complete(month, county)).isFalse();
+
+        // only two months before with rows, 10 and 20: median 15, so 8 is complete and 7 is not
+        Map<YearMonth, Integer> sparse = new HashMap<>(Map.of(month.minusMonths(1), 10, month.minusMonths(5), 20));
+        sparse.put(month, 8);
+        assertThat(MapHeatmapServiceImpl.complete(month, sparse)).isTrue();
+        sparse.put(month, 7);
+        assertThat(MapHeatmapServiceImpl.complete(month, sparse)).isFalse();
+        // a month 13 months before is not looked at
+        sparse.put(month.minusMonths(13), 1000);
+        assertThat(MapHeatmapServiceImpl.complete(month, sparse)).isFalse();
+    }
+
+    @Test
+    @DisplayName("The 3-month rows of our sales are checked with our 1-month rows; other sources with themselves")
+    void monthlySource() {
+        assertThat(MapHeatmapServiceImpl.monthlySource(JdbcRecordedSaleRepository.WINDOW_SOURCE))
+                .isEqualTo(JdbcRecordedSaleRepository.SOURCE);
+        assertThat(MapHeatmapServiceImpl.monthlySource("OTHER_3M")).isEqualTo("OTHER_3M");
     }
 }

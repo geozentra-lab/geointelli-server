@@ -55,7 +55,10 @@ import com.geointelli.ai.property.service.service.IngestionJobService;
 import com.geointelli.ai.property.service.service.IngestionJobService.Counters;
 import com.geointelli.ai.property.service.service.IngestionJobWorker.Result;
 
-/** Recorded sale prices jobs (SCRUM-220): months in chunks, each replaced in one transaction with the progress. */
+/**
+ * Recorded sale prices jobs (SCRUM-220): months in chunks, each replaced in one transaction with the progress; since
+ * SCRUM-221 with the 3-month windows ending in the chunk, read with the 2 months before it.
+ */
 class RecordedSalePriceJobWorkerTest {
 
     @TempDir Path directory;
@@ -142,15 +145,25 @@ class RecordedSalePriceJobWorkerTest {
                 any(), eq(LocalDate.of(2026, 12, 6)), eq(job.getId().toString()), any());
         verify(repository).replaceMonths(eq(LocalDate.of(2025, 1, 1)), eq(LocalDate.of(2025, 6, 1)),
                 eq(List.of()), any(), any(), any(), any());
+        // SCRUM-221: the windows ending March, April and May 2024 hold the March sales, for the county and the ZIP
+        ArgumentCaptor<List<RecordedSaleMonth>> windows = rows();
+        verify(repository).replaceWindows(eq(LocalDate.of(2024, 1, 1)), eq(LocalDate.of(2024, 12, 1)),
+                windows.capture(), any(), eq(LocalDate.of(2026, 12, 6)), eq(job.getId().toString()), any());
+        assertEquals(6, windows.getValue().size());
+        assertEquals(List.of(LocalDate.of(2024, 3, 1), LocalDate.of(2024, 4, 1), LocalDate.of(2024, 5, 1)),
+                windows.getValue().stream().map(RecordedSaleMonth::month).distinct().sorted().toList());
+        verify(repository).replaceWindows(eq(LocalDate.of(2025, 1, 1)), eq(LocalDate.of(2025, 6, 1)),
+                eq(List.of()), any(), any(), any(), any());
         List<RecordedSaleMonth> first = rows.getValue();
         assertEquals(2, first.size(), "Miami-Dade and ZIP 33139 in March 2024");
         assertEquals(MarketGeographyLevel.COUNTY, first.get(0).level());
         assertEquals(new BigDecimal("400000.00"), first.get(0).medianPrice());
         assertEquals(2, first.get(1).saleCount());
-        // sales dated before 1900 or after the run date are read with the first chunk only
-        verify(repository).streamSales(eq(LocalDate.of(2024, 1, 1)), eq(LocalDate.of(2024, 12, 31)), any(),
+        // each chunk is read from 2 months before it (SCRUM-221); sales dated before 1900 or after the run date are
+        // read with the first chunk only
+        verify(repository).streamSales(eq(LocalDate.of(2023, 11, 1)), eq(LocalDate.of(2024, 12, 31)), any(),
                 eq(LocalDate.of(2026, 12, 6)), any(), any());
-        verify(repository).streamSales(eq(LocalDate.of(2025, 1, 1)), eq(LocalDate.of(2025, 6, 30)), any(), isNull(),
+        verify(repository).streamSales(eq(LocalDate.of(2024, 11, 1)), eq(LocalDate.of(2025, 6, 30)), any(), isNull(),
                 any(), any());
         // two read-only reads, then the two chunks and the summary, each committed with the progress
         verify(transactionManager, times(5)).commit(any());
@@ -165,6 +178,39 @@ class RecordedSalePriceJobWorkerTest {
     }
 
     @Test
+    @DisplayName("SCRUM-221: sales of the 2 months before the chunk fill its windows, never its months or counts")
+    void lookBackFillsWindowsOnly() throws Exception {
+        job.setParametersJson("{\"from\":\"2024-01\",\"to\":\"2024-03\"}");
+        sales.add(sale("2023-12-15", "Q", "300000"));
+        sales.add(sale("2024-01-10", "Q", "500000"));
+
+        assertEquals("COMPLETED", worker.run(context()).status());
+
+        ArgumentCaptor<List<RecordedSaleMonth>> months = rows();
+        verify(repository).replaceMonths(eq(LocalDate.of(2024, 1, 1)), eq(LocalDate.of(2024, 3, 1)), months.capture(),
+                any(), any(), any(), any());
+        assertEquals(2, months.getValue().size(), "January 2024 only, for the county and the ZIP");
+        assertTrue(months.getValue().stream().allMatch(m -> m.month().equals(LocalDate.of(2024, 1, 1))
+                && m.saleCount() == 1));
+        ArgumentCaptor<List<RecordedSaleMonth>> windows = rows();
+        verify(repository).replaceWindows(eq(LocalDate.of(2024, 1, 1)), eq(LocalDate.of(2024, 3, 1)),
+                windows.capture(), any(), any(), any(), any());
+        RecordedSaleMonth january = windows.getValue().stream()
+                .filter(w -> w.level() == MarketGeographyLevel.ZIP && w.month().equals(LocalDate.of(2024, 1, 1)))
+                .findFirst().orElseThrow();
+        // November 2023 - January 2024: the December sale is in, (300000 + 500000) / 2
+        assertEquals(2, january.saleCount());
+        assertEquals(new BigDecimal("400000.00"), january.medianPrice());
+        RecordedSaleMonth march = windows.getValue().stream()
+                .filter(w -> w.level() == MarketGeographyLevel.ZIP && w.month().equals(LocalDate.of(2024, 3, 1)))
+                .findFirst().orElseThrow();
+        assertEquals(1, march.saleCount(), "January - March 2024");
+        ArgumentCaptor<Counters> counters = ArgumentCaptor.forClass(Counters.class);
+        verify(jobService, atLeastOnce()).recordProgress(any(), any(), counters.capture(), any(), any(), any());
+        assertEquals(new Counters(1, 1, 0, 0), counters.getValue(), "the December sale is counted by its own chunk");
+    }
+
+    @Test
     @DisplayName("Months after the current one are not read; a run of one month is one transaction")
     void stopsAtCurrentMonth() throws Exception {
         job.setParametersJson("{\"from\":\"2026-12\",\"to\":\"2027-03\"}");
@@ -174,6 +220,7 @@ class RecordedSalePriceJobWorkerTest {
         verify(repository).replaceMonths(eq(LocalDate.of(2026, 12, 1)), eq(LocalDate.of(2026, 12, 1)), any(), any(),
                 any(), any(), any());
         verify(repository, times(1)).replaceMonths(any(), any(), any(), any(), any(), any(), any());
+        verify(repository, times(1)).replaceWindows(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

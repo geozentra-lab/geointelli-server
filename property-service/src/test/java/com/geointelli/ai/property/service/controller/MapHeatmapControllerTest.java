@@ -28,7 +28,10 @@ import com.geointelli.ai.property.service.dto.MapHeatmapDTO.MetricValueDTO;
 import com.geointelli.ai.property.service.dto.MapHeatmapDTO.ZipFeatureDTO;
 import com.geointelli.ai.property.service.service.MapHeatmapService;
 
-/** The ZIP heatmap endpoint of SCRUM-215: parameters, JSON shape and 400 for a missing or bad county. */
+/**
+ * The ZIP heatmap endpoint of SCRUM-215: parameters (saleSource since SCRUM-221), JSON shape and 400 for a missing or
+ * bad county.
+ */
 @WebMvcTest(MapHeatmapController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class MapHeatmapControllerTest {
@@ -37,6 +40,9 @@ class MapHeatmapControllerTest {
         MapHeatmapDTO heatmap = new MapHeatmapDTO();
         heatmap.setCounty(new CountyDTO("12086", "Miami-Dade", "FL"));
         heatmap.getSources().setMarket("REALTOR_COM_RESEARCH");
+        heatmap.getSources().setSale("COUNTY_APPRAISER_SALES_3M");
+        heatmap.getSources().setSaleWindowStart(LocalDate.of(2026, 8, 1));
+        heatmap.getSources().setSaleWindowEnd(LocalDate.of(2026, 10, 31));
         ZipFeatureDTO zip = new ZipFeatureDTO();
         zip.setZcta("33139");
         zip.setGeometry(new GeometryDTO("MultiPolygon", List.of()));
@@ -52,8 +58,17 @@ class MapHeatmapControllerTest {
         rent.setUnit("USD_PER_MONTH");
         rent.setStatus(MapHeatmapDTO.STATUS_NO_DATA);
         rent.setStatusReason("No median rent is imported");
+        MetricValueDTO salePrice = new MetricValueDTO();
+        salePrice.setValue(new BigDecimal("980000"));
+        salePrice.setUnit("USD");
+        salePrice.setStatus(MapHeatmapDTO.STATUS_AVAILABLE);
+        salePrice.setSource("COUNTY_APPRAISER_SALES_3M");
+        salePrice.setPeriodStart(LocalDate.of(2026, 8, 1));
+        salePrice.setPeriodEnd(LocalDate.of(2026, 10, 31));
+        salePrice.setSampleSize(42);
         zip.getMetrics().put("price", price);
         zip.getMetrics().put("rent", rent);
+        zip.getMetrics().put("salePrice", salePrice);
         heatmap.getFeatures().add(zip);
         heatmap.setCount(1);
         return heatmap;
@@ -68,7 +83,7 @@ class MapHeatmapControllerTest {
     @Test
     @DisplayName("200 with the county's ZIP areas; empty values leave out their null fields")
     void heatmapOfCounty() throws Exception {
-        when(service.getHeatmap("12086", "realtor_com_research")).thenReturn(heatmap());
+        when(service.getHeatmap("12086", "realtor_com_research", null)).thenReturn(heatmap());
 
         mockMvc.perform(get("/api/map/heatmap").param("county", "12086").param("source", "realtor_com_research"))
                 .andExpect(status().isOk())
@@ -81,16 +96,33 @@ class MapHeatmapControllerTest {
                 .andExpect(jsonPath("$.features[0].metrics.price.periodStart").value("2026-10-01"))
                 .andExpect(jsonPath("$.features[0].metrics.rent.status").value("NO_DATA"))
                 .andExpect(jsonPath("$.features[0].metrics.rent", not(hasKey("value"))))
+                .andExpect(jsonPath("$.sources.sale").value("COUNTY_APPRAISER_SALES_3M"))
+                .andExpect(jsonPath("$.sources.saleWindowStart").value("2026-08-01"))
+                .andExpect(jsonPath("$.sources.saleWindowEnd").value("2026-10-31"))
+                .andExpect(jsonPath("$.features[0].metrics.salePrice.value").value(980000))
+                .andExpect(jsonPath("$.features[0].metrics.salePrice.sampleSize").value(42))
+                .andExpect(jsonPath("$.features[0].metrics.salePrice.periodEnd").value("2026-10-31"))
                 .andExpect(jsonPath("$", not(hasKey("message"))));
     }
 
     @Test
-    @DisplayName("Without source: the service chooses the provider")
+    @DisplayName("Without source or saleSource: the service chooses the providers")
     void withoutSource() throws Exception {
-        when(service.getHeatmap("12086", null)).thenReturn(heatmap());
+        when(service.getHeatmap("12086", null, null)).thenReturn(heatmap());
 
         mockMvc.perform(get("/api/map/heatmap").param("county", "12086")).andExpect(status().isOk());
-        verify(service).getHeatmap("12086", null);
+        verify(service).getHeatmap("12086", null, null);
+    }
+
+    @Test
+    @DisplayName("SCRUM-221: saleSource is passed to the service as given")
+    void withSaleSource() throws Exception {
+        when(service.getHeatmap("12086", null, "county_appraiser_sales_3m")).thenReturn(heatmap());
+
+        mockMvc.perform(get("/api/map/heatmap").param("county", "12086").param("saleSource", "county_appraiser_sales_3m"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sources.sale").value("COUNTY_APPRAISER_SALES_3M"));
+        verify(service).getHeatmap("12086", null, "county_appraiser_sales_3m");
     }
 
     @Test
@@ -105,7 +137,7 @@ class MapHeatmapControllerTest {
     @Test
     @DisplayName("400 with the service's message for a malformed or unknown county")
     void badCounty() throws Exception {
-        when(service.getHeatmap("99999", null)).thenThrow(new IllegalArgumentException("Unknown county: 99999"));
+        when(service.getHeatmap("99999", null, null)).thenThrow(new IllegalArgumentException("Unknown county: 99999"));
 
         mockMvc.perform(get("/api/map/heatmap").param("county", "99999"))
                 .andExpect(status().isBadRequest())

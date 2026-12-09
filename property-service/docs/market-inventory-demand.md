@@ -27,7 +27,7 @@ user's property, file or organization, so every signed-in user may read every ma
 | `level` | yes | `STATE`, `COUNTY` or `ZIP` (upper case) |
 | `code` | yes | Two-letter state (`fl` is accepted for `FL`), five-digit county FIPS (`12086`) or five-digit ZIP (`33139`) |
 | `from`, `to` | no | `yyyy-MM-dd`, both or neither. Only observations whose whole period lies inside the window are used. Without them, the period is the 12 calendar months ending with the newest calendar month that has an actual observation for the market (of `source`, when given; without it our recorded sales, `COUNTY_APPRAISER_SALES`, do not count). |
-| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most calendar months in the period; our recorded sales (`COUNTY_APPRAISER_SALES`, SCRUM-220, see [recorded-sale-prices.md](recorded-sale-prices.md)) are used only when named here. |
+| `source` | no | Market evidence provider to use (case-insensitive). Without it, the provider with the most calendar months in the period; our recorded sales (`COUNTY_APPRAISER_SALES`, SCRUM-220, see [recorded-sale-prices.md](recorded-sale-prices.md)) are used only when named here. Their 3-month rows (`COUNTY_APPRAISER_SALES_3M`, SCRUM-221) never count: these indicators read calendar months only. |
 
 Errors:
 
