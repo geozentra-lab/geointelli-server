@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -14,6 +15,10 @@ import com.geointelli.ai.property.service.entity.LenderApplicationStage;
 public interface LenderApplicationRepository extends JpaRepository<LenderApplication, Long> {
     Page<LenderApplication> findByOrganizationId(Long organizationId, Pageable pageable);
     Page<LenderApplication> findByOrganizationIdAndStage(Long organizationId, LenderApplicationStage stage, Pageable pageable);
+    /** Applications of the organization in the given stages, one page (collateral exposure card, SCRUM-115). */
+    List<LenderApplication> findByOrganizationIdAndStageIn(Long organizationId,
+                                                           Collection<LenderApplicationStage> stages, Pageable pageable);
+    long countByOrganizationIdAndStageIn(Long organizationId, Collection<LenderApplicationStage> stages);
     Optional<LenderApplication> findByIdAndOrganizationId(Long id, Long organizationId);
     Optional<LenderApplication> findByOrganizationIdAndSourceAndExternalId(Long organizationId, String source, String externalId);
 
