@@ -8,6 +8,7 @@ import com.geointelli.ai.property.service.service.LenderApplicationPipelineCardS
 import com.geointelli.ai.property.service.service.LenderApprovedFundedService;
 import com.geointelli.ai.property.service.service.LenderCollateralExposureCardService;
 import com.geointelli.ai.property.service.service.LenderDashboardMortgageContextService;
+import com.geointelli.ai.property.service.service.LenderDashboardService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,9 @@ public class LenderDashboardControllerTest {
 
     @MockBean
     LenderCollateralExposureCardService collateralExposureService;
+
+    @MockBean
+    LenderDashboardService dashboardService;
 
     @MockBean
     CurrentUserService currentUserService;
@@ -278,7 +282,7 @@ public class LenderDashboardControllerTest {
             givenCurrentUser();
             LenderCollateralExposureCardDTO card = new LenderCollateralExposureCardDTO(42L,
                     LenderCollateralExposureCardDTO.STATUS_OK, null, Instant.parse("2026-12-02T10:00:00Z"),
-                    List.of(), 3, 2, 1, false, "USD",
+                    List.of(), 3L, 2, 1, false, "USD",
                     new LenderCollateralExposureCardDTO.Collateral(1, 1, 0, new BigDecimal("800000.00"),
                             new BigDecimal("1000000.00"), new BigDecimal("80.00"), List.of(), List.of()),
                     new LenderCollateralExposureCardDTO.Geography(List.of(), List.of(), List.of()),
