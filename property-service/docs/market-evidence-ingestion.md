@@ -155,7 +155,8 @@ period granularity, licence terms and refresh cadence.
 
 Source `COUNTY_APPRAISER_SALES` is not imported from a file: a background job computes monthly SALE rows by ZIP and
 county from the recorded sales in `sales`, with a reviewed qualification-code mapping, and replaces its own months on
-each run. See [recorded-sale-prices.md](recorded-sale-prices.md).
+each run. Since SCRUM-221 it also writes 3-month rows under source `COUNTY_APPRAISER_SALES_3M`, read by the ZIP
+heatmap. See [recorded-sale-prices.md](recorded-sale-prices.md) and [map-heatmap.md](map-heatmap.md).
 
 ## Provider adapters and background ingestion
 

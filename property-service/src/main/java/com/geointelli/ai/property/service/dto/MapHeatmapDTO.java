@@ -16,9 +16,9 @@ import lombok.NoArgsConstructor;
 
 /**
  * The ZIP heatmap of one county (SCRUM-215), as returned by {@code GET /api/map/heatmap}: every ZIP area of the
- * county with its outline and the six values of the map's heatmap views, so the frontend switches views without a
- * new request. Each value states its period, its source and a status: it is given only when the evidence supports
- * it, and a ZIP without evidence is {@code NO_DATA}, never 0.
+ * county with its outline and the values of the map's heatmap views (listing, rent and, since SCRUM-221, sale
+ * figures), so the frontend switches views without a new request. Each value states its period, its source and a
+ * status: it is given only when the evidence supports it, and a ZIP without evidence is {@code NO_DATA}, never 0.
  */
 @Data
 public class MapHeatmapDTO {
@@ -33,11 +33,11 @@ public class MapHeatmapDTO {
     @Schema(description = "The county the ZIP areas lie in")
     private CountyDTO county;
 
-    @Schema(description = "The six values of each ZIP, in display order: code, name, unit and definition")
+    @Schema(description = "The values of each ZIP, in display order: code, name, unit and definition")
     private List<MetricDefinitionDTO> metrics = new ArrayList<>();
 
-    @Schema(description = "Providers the values come from: one listing provider and one rent provider for the "
-            + "whole answer, so the ZIPs can be compared")
+    @Schema(description = "Sources the values come from: one listing provider, one rent provider and one sale "
+            + "source for the whole answer, so the ZIPs can be compared")
     private SourcesDTO sources = new SourcesDTO();
 
     @Schema(description = "Number of ZIP areas returned", example = "84")
@@ -70,7 +70,7 @@ public class MapHeatmapDTO {
         private String state;
     }
 
-    /** What one of the six values means. */
+    /** What one of the values means. */
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
@@ -90,7 +90,7 @@ public class MapHeatmapDTO {
         private String definition;
     }
 
-    /** The providers used, and the others that have data for the county's ZIPs. */
+    /** The sources used, and the others that have data for the county's ZIPs. */
     @Data
     public static class SourcesDTO {
 
@@ -117,6 +117,24 @@ public class MapHeatmapDTO {
         @Schema(description = "Other rent providers and types with data for the county's ZIPs, as SOURCE (TYPE); "
                 + "not used", example = "[\"HUD_FMR (ACHIEVED)\"]")
         private List<String> otherRentSources = new ArrayList<>();
+
+        @Schema(description = "SCRUM-221: source of salePrice, salePricePerSqft, homesSold and salePriceChange12m "
+                + "(3-month sale figures); null when none has data", example = "COUNTY_APPRAISER_SALES_3M")
+        private String sale;
+
+        @Schema(description = "Number of the county's ZIPs the sale source covers", example = "82")
+        private int saleZips;
+
+        @Schema(description = "Other sale sources with 3-month figures for the county's ZIPs; not used")
+        private List<String> otherSaleSources = new ArrayList<>();
+
+        @Schema(description = "First day of the county's sale window, the same for every ZIP; null when there is "
+                + "none", example = "2026-05-01")
+        private LocalDate saleWindowStart;
+
+        @Schema(description = "Last day of the county's sale window (sale data through this day): the newest "
+                + "complete month before the current one; null when there is none", example = "2026-07-31")
+        private LocalDate saleWindowEnd;
     }
 
     /** One ZIP area with its values. */
@@ -137,7 +155,7 @@ public class MapHeatmapDTO {
         private GeometryDTO labelPoint;
 
         @Schema(description = "The values by metric code: price, pricePerSqft, activeListings, priceChange12m, rent, "
-                + "grossYield")
+                + "grossYield, salePrice, salePricePerSqft, homesSold, salePriceChange12m")
         private Map<String, MetricValueDTO> metrics = new LinkedHashMap<>();
     }
 
@@ -162,22 +180,28 @@ public class MapHeatmapDTO {
         @Schema(description = "Provider of the value (for grossYield, of the price)", example = "REALTOR_COM_RESEARCH")
         private String source;
 
-        @Schema(description = "First day the value covers (for grossYield, the price's month)", example = "2026-10-01")
+        @Schema(description = "First day the value covers (for grossYield, the price's month; for sale values, the "
+                + "window's first day)", example = "2026-10-01")
         private LocalDate periodStart;
 
-        @Schema(description = "Last day the value covers (for grossYield, the price's month)", example = "2026-10-31")
+        @Schema(description = "Last day the value covers (for grossYield, the price's month; for sale values, the "
+                + "window's last day)", example = "2026-10-31")
         private LocalDate periodEnd;
 
-        @Schema(description = "Listing values: active listings of the month the value is based on", example = "412")
+        @Schema(description = "Listing values: active listings of the month the value is based on; sale values: "
+                + "qualified sales of the window", example = "412")
         private Integer sampleSize;
 
-        @Schema(description = "priceChange12m: the median asking price one year earlier", example = "952000")
+        @Schema(description = "priceChange12m and salePriceChange12m: the median price one year earlier",
+                example = "952000")
         private BigDecimal previousValue;
 
-        @Schema(description = "priceChange12m: first day of the month compared with", example = "2025-10-01")
+        @Schema(description = "priceChange12m and salePriceChange12m: first day of the period compared with",
+                example = "2025-10-01")
         private LocalDate previousPeriodStart;
 
-        @Schema(description = "priceChange12m: last day of the month compared with", example = "2025-10-31")
+        @Schema(description = "priceChange12m and salePriceChange12m: last day of the period compared with",
+                example = "2025-10-31")
         private LocalDate previousPeriodEnd;
 
         @Schema(description = "rent and grossYield: ASKING (advertised) or ACHIEVED (paid) rent", example = "ASKING")

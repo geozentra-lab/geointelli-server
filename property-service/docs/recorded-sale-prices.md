@@ -1,16 +1,19 @@
-# Monthly sale prices from our recorded sales (SCRUM-220)
+# Monthly sale prices from our recorded sales (SCRUM-220, SCRUM-221)
 
 The county property appraisers' sales we already hold (`sales`, about 39 million rows) are turned into monthly
 market figures: for every ZIP code and every county, per calendar month, how many qualified residential sales were
 recorded and at what median price, average price and median price per square foot. The rows go to
 `market_evidence_observations` (see [market-evidence-ingestion.md](market-evidence-ingestion.md)) and are read with
-`GET /api/market-evidence?level=ZIP&code=33139&type=SALE&source=COUNTY_APPRAISER_SALES`.
+`GET /api/market-evidence?level=ZIP&code=33139&type=SALE&source=COUNTY_APPRAISER_SALES`. Since SCRUM-221 the same
+job also writes the figures of every 3 consecutive months (source `COUNTY_APPRAISER_SALES_3M`, below), which the ZIP
+heatmap shows ([map-heatmap.md](map-heatmap.md)).
 
 They are a separate series, not a provider: the inventory and demand indicators
 ([market-inventory-demand.md](market-inventory-demand.md)) and the area summary use them only when asked for with
 `source=COUNTY_APPRAISER_SALES`. Without `source` those panels choose the provider with the most months and place
 their default period on its newest month; our sales, with more months than any provider, sales only and the current,
-still incomplete month, would win both and hide the provider's listings. The heatmap reads listing (ASKING) rows only.
+still incomplete month, would win both and hide the provider's listings. The 3-month rows are not a provider either
+and those panels never use them. The heatmap reads the 3-month rows for its sale values, never the 1-month ones.
 
 ## What is written
 
@@ -34,6 +37,29 @@ counties and Maricopa (AZ) only, unevenly (two Florida counties have no usable q
 figure would be a figure of whichever counties happen to be covered; a reader that needs one sums the county rows it
 trusts. Months are always calendar months, the unit the liquidity indicators count in.
 
+## 3-month windows (SCRUM-221)
+
+For every ZIP and county and every month M of the run, one more row covers M and the 2 months before it, with the
+same columns as above except:
+
+| Column | Value |
+|---|---|
+| `source` | `COUNTY_APPRAISER_SALES_3M` |
+| `period_start`, `period_end` | first day of M - 2 months, last day of M (e.g. 2026-05-01 to 2026-07-31 for M = July 2026) |
+| `sale_count`, prices | over all the qualified sales of the 3 months together |
+| `county_id` of a ZIP row | the county with the most of its sales over the 3 months |
+
+The medians are computed from the 3 months' prices together, **never combined from the monthly medians**: the median
+of three medians is not the median of the sales (sales of 100,000 in January, 200,000 and 900,000 in February and
+300,000 in March give a window median of 250,000; the monthly medians 100,000, 550,000 and 300,000 would give 300,000). A row exists when the window has at
+least one qualified sale. Same rules, same mapping, same exclusions: a window is exactly the sales of its 1-month rows.
+
+**No migration**: the rows go to the same table under their own source; the unique key includes `period_start` and
+`period_end`, so a 3-month row never collides with a 1-month one.
+
+Readers: `GET /api/market-evidence?level=ZIP&code=33139&type=SALE&source=COUNTY_APPRAISER_SALES_3M`, and the
+heatmap's `salePrice`, `salePricePerSqft`, `homesSold` and `salePriceChange12m`.
+
 ## Running it
 
 It is an ingestion job (`ImportJobType.RECORDED_SALE_STATISTICS`, dataset `RECORDED_SALE_PRICES`), with no input
@@ -49,7 +75,7 @@ file and no migration: `ingestion_jobs.job_type` and `dataset` have no check con
   is not an error. On by default, `RECORDED_SALES_REFRESH_ENABLED=false` turns it off; off in `application-test.yml`.
 * **Following a job:** `GET /api/ingestion/jobs/{id}` or `GET /api/admin/import-jobs/{id}`. Counters are sales:
   `total` read, `completed` qualified, `skipped` excluded. When the job ends, its `currentStep` gives the rows written
-  (`Done 2015-01..2026-12: N ZIP and M county rows, Q of T sales qualified`) and its items (status `SKIPPED`) list
+  (`Done 2015-01..2026-12: N ZIP, M county, W 3-month rows, Q of T sales qualified`) and its items (status `SKIPPED`) list
   every exclusion count (`EXCLUDED <RULE>`), every unmapped code with its county and number of sales
   (`UNMAPPED <fips> <code>`), the qualified sales without a ZIP (county rows only) and those without a usable heated
   area (no price per sq ft). A failed run is retried with `POST /api/admin/import-jobs/{id}/retry` (same months).
@@ -64,7 +90,15 @@ The months are done in chunks of at most 12. For each chunk the sales are read i
 the new rows, together with the job's progress. A reader sees a month either as before or as recomputed, never half
 written; a month that has no qualified sale any more loses its old row; months outside the run and other sources are
 never touched. The daily 6-month run is a single chunk, so a single transaction. An interrupted job resumes after its
-last committed chunk; the checkpoint keeps the exclusion counts so the final report covers the whole run.
+last committed chunk; the checkpoint keeps the exclusion counts (and since SCRUM-221 the 3-month row count) so the
+final report covers the whole run.
+
+**3-month rows (SCRUM-221).** Each chunk also reads the **2 months before it** (never before 1900-01), so the windows
+ending in its first two months are complete. Those look-back sales only fill the windows: they are not counted in the
+job's counters or exclusions and give no 1-month row (their own chunk or run does that), so no sale is counted twice.
+In the same transaction as the 1-month rows, every `COUNTY_APPRAISER_SALES_3M` SALE row whose **`period_end`** falls
+in the chunk is deleted and the chunk's windows are inserted. The daily run thus rewrites the windows ending in the
+last 6 months, which reach back 8 months.
 
 ## Which sales count
 
@@ -148,7 +182,8 @@ There is **no index on `sales(sale_date)`**. The planner reads the dates from `i
 | Job read of 2025 from a workstation | 1,318,503 | 161 s |
 
 So a daily 6-month run costs one scan of about a minute or two, and the 2015–2026 backfill 12 such scans (about 15–30
-minutes). An index would make the monthly reads proportional to the months read; it is **not** added here:
+minutes). Since SCRUM-221 each chunk reads 2 more months (a daily run reads 8 months, a 12-month chunk 14); the cost
+is the same index scan, and the windows are built in memory from the prices already read. An index would make the monthly reads proportional to the months read; it is **not** added here:
 
 ```sql
 CREATE INDEX CONCURRENTLY idx_sales_sale_date ON sales (sale_date);
@@ -237,7 +272,7 @@ SELECT 'COUNTY 12086', count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY sal
 * `RecordedSalePriceJobWorker` — chunks, transactions, checkpoint and job items.
 * `JdbcRecordedSaleRepository` — the read (deed windows) and the replace.
 * `SaleQualificationMapping` — the reviewed file; `RecordedSaleRules` — the cleaning rules;
-  `RecordedSaleStatistics` — counts and monthly medians.
-* Tests: `SaleQualificationMappingTest`, `RecordedSaleRulesTest`, `RecordedSalePriceJobWorkerTest`,
+  `RecordedSaleStatistics` — counts, monthly medians and the 3-month windows (SCRUM-221).
+* Tests: `SaleQualificationMappingTest`, `RecordedSaleRulesTest`, `RecordedSaleStatisticsTest`, `RecordedSalePriceJobWorkerTest`,
   `RecordedSalePriceSecurityTest`, `RecordedSalePriceSchedulerTest`, `IngestionLaunchServiceImplTest`, and the
   opt-in `RecordedSalePriceDatabaseTest` (`ENVIRONMENTAL_TEST_DB_URL` pointing at a local `_test` database).
