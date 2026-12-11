@@ -1,6 +1,5 @@
 package com.geointelli.ai.property.service.controller;
 
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -134,47 +133,12 @@ class UserEmailLookupControllerTest {
     }
 
     @Test
-    void ownerGetsSuggestionsWithMembershipAsTheAuthenticatedActorTenByDefault() throws Exception {
-        when(organizations.searchMembers(7L, 10L, "cle", 10)).thenReturn(List.of(
-            new LenderMemberLookupDTO(8L, "clement@bank.example", "Clement", "Rey", true),
-            new LenderMemberLookupDTO(9L, "cleo@bank.example", "Cleo", "Banks", false)));
-        when(organizations.searchMembers(7L, 10L, "cle", 3)).thenReturn(List.of());
-
+    void ownerSearchByPrefixIsGoneSoNoAccountIsListed() throws Exception {
+        // SCRUM-196: a prefix search listed any account of the platform (email and names) to every organization
+        // owner; an owner now finds a colleague by exact email only (GET .../members/lookup). The old path now only
+        // matches DELETE .../members/{userId}, so a GET answers 405 with no account in the body.
         mvc.perform(get("/api/lender/organizations/10/members/search").param("q", "cle"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(2))
-            .andExpect(jsonPath("$[0].userId").value(8))
-            .andExpect(jsonPath("$[0].member").value(true))
-            .andExpect(jsonPath("$[1].userId").value(9))
-            .andExpect(jsonPath("$[1].email").value("cleo@bank.example"))
-            .andExpect(jsonPath("$[1].firstName").value("Cleo"))
-            .andExpect(jsonPath("$[1].lastName").value("Banks"))
-            .andExpect(jsonPath("$[1].member").value(false))
-            .andExpect(jsonPath("$[1].keycloakUserId").doesNotExist());
-        mvc.perform(get("/api/lender/organizations/10/members/search").param("q", "cle").param("size", "3"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$").isEmpty());
-    }
-
-    @Test
-    void ownerSearchErrors() throws Exception {
-        mvc.perform(get("/api/lender/organizations/10/members/search")).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/lender/organizations/10/members/search").param("q", "cle").param("size", "many"))
-            .andExpect(status().isBadRequest());
-        when(organizations.searchMembers(7L, 10L, "c", 10))
-            .thenThrow(new IllegalArgumentException("q must have at least 2 characters"));
-        mvc.perform(get("/api/lender/organizations/10/members/search").param("q", "c"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("q must have at least 2 characters"));
-        when(organizations.searchMembers(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(11L),
-                anyString(), anyInt())).thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Only the organization owner may manage members"));
-        mvc.perform(get("/api/lender/organizations/11/members/search").param("q", "cle"))
-            .andExpect(status().isForbidden());
-        when(organizations.searchMembers(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(12L),
-                anyString(), anyInt())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND,
-                    "Organization not found"));
-        mvc.perform(get("/api/lender/organizations/12/members/search").param("q", "cle"))
-            .andExpect(status().isNotFound());
+            .andExpect(status().isMethodNotAllowed())
+            .andExpect(jsonPath("$[0].email").doesNotExist());
     }
 }
