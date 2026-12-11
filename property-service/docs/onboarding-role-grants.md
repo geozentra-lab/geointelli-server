@@ -170,25 +170,22 @@ All routes are under `/api/users/me/**` and `/api/admin/**`, so the SCRUM-94 rou
 
 ## Adding a lender organization member
 
-The owner of an organization finds the colleague first, then adds them by id:
+The owner of an organization finds the colleague by exact email first, then adds them by id:
 
-1. Either of these (owner only); both answer `{"userId", "email", "firstName", "lastName", "member"}`, where `member`
-   is true when the account is already the owner or a member:
-   - `GET /api/lender/organizations/{organizationId}/members/search?q=jo&size=10`: suggestions while typing, an array
-     with the same accounts in the same order as the [admin user search](#admin-user-search) (same `q` and `size`
-     rules, `[]` when none). 400 `q` missing, under 2 or over 254 characters, `size` outside 1-25; 403 a member who is
-     not the owner; 404 an outsider.
-   - `GET /api/lender/organizations/{organizationId}/members/lookup?email=`: one account by exact email, case ignored.
-     400 missing or malformed email, 403 a member who is not the owner, 404 an outsider or no account uses the email.
+1. `GET /api/lender/organizations/{organizationId}/members/lookup?email=` (owner only): one account by exact email,
+   case ignored, as `{"userId", "email", "firstName", "lastName", "member"}`, where `member` is true when the account
+   is already the owner or a member. 400 missing or malformed email, 403 a member who is not the owner, 404 an
+   outsider or no account uses the email.
 2. `POST /api/lender/organizations/{organizationId}/members` `{"userId": ...}` (unchanged, 204).
 
 Accounts are found only once their owner has signed in to GeoZentra at least once (the account row is created on the
 first call). Both routes are under `/api/lender/**` (lender or admin role); the owner check is in
-`LenderOrganizationServiceImpl`, and neither locks the organization. The search reads the membership of the accounts
-it found in one query (`LenderOrganizationMemberRepository.findByOrganizationIdAndUserIdIn`).
+`LenderOrganizationServiceImpl`, and neither locks the organization.
 
-Until 2026-11-27 suggestions were for admins only. Since then an organization owner, that is any lender who created an
-organization, can list other users' names and emails a few letters at a time, as an admin can.
+From 2026-11-27 an owner could also search accounts by the first letters of an email or name
+(`GET .../members/search`). Any lender who created an organization could then list other users' names and emails a
+few letters at a time, so SCRUM-196 removed that route (`docs/ownership-checks.md`). Suggestions are for admins only
+again ([admin user search](#admin-user-search)).
 
 ## Admin user search
 
