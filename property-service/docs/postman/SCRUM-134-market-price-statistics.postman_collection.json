@@ -1,0 +1,1170 @@
+{
+  "info": {
+    "_postman_id": "a3b1e378-63f4-50f1-bc31-373d58954fa9",
+    "name": "SCRUM-134 Market price and rent statistics",
+    "description": "Manual checks for GET /api/market-statistics/prices (recorded sales, listing prices and rents of one market). Run in order. Set password and adminPassword. The expected values come from the local test rows of docs/postman/samples/market-price-statistics/ (TEST_134_% sources), to load into a local test database only. Contract: docs/market-price-statistics.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for a normal user (Keycloak password grant)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{user}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Token for an admin",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{adminUser}}"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Available: ZIP with 12 months, default period (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            }
+          ]
+        },
+        "description": "Saved examples: \"Available\" (this request) and \"Insufficient data\" (request 06), from the local verification database."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('sales is AVAILABLE', () => pm.expect(r.sales.status).to.eql('AVAILABLE'));",
+              "pm.test('listings is AVAILABLE', () => pm.expect(r.listings.status).to.eql('AVAILABLE'));",
+              "pm.test('rents block present', () => { pm.expect(r.rents.asking.status).to.be.a('string'); pm.expect(r.rents.achieved.status).to.be.a('string'); });",
+              "pm.test('default period documented', () => { pm.expect(r.defaultPeriod).to.eql(true); pm.expect(r.periodFrom).to.be.a('string'); pm.expect(r.periodTo).to.be.a('string'); });",
+              "pm.test('sample size and source reported', () => { pm.expect(r.sales.saleCount).to.be.at.least(10); pm.expect(r.sales.months).to.be.at.least(3); pm.expect(r.sales.source).to.be.a('string'); pm.expect(r.listings.activeListingCount).to.be.at.least(10); pm.expect(r.listings.source).to.be.a('string'); });",
+              "pm.test('figures filled', () => { pm.expect(r.sales.latestMedianSalePrice).to.be.a('number'); pm.expect(r.listings.latestMedianAskingPrice).to.be.a('number'); });"
+            ]
+          }
+        }
+      ],
+      "response": [
+        {
+          "name": "Available (ZIP 33139, local verification database)",
+          "originalRequest": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "market-statistics",
+                "prices"
+              ],
+              "query": [
+                {
+                  "key": "level",
+                  "value": "ZIP"
+                },
+                {
+                  "key": "code",
+                  "value": "{{availableZip}}"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ]
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"geographyLevel\": \"ZIP\",\n  \"geographyCode\": \"33139\",\n  \"geographyName\": \"Miami Beach\",\n  \"periodFrom\": \"2025-11-01\",\n  \"periodTo\": \"2026-10-31\",\n  \"defaultPeriod\": true,\n  \"currency\": \"USD\",\n  \"sales\": {\n    \"status\": \"AVAILABLE\",\n    \"statusReason\": null,\n    \"source\": \"TEST_134_PROVIDER_A\",\n    \"sourceReleaseDate\": \"2026-11-10\",\n    \"otherSources\": [\n      \"SAMPLE_PROVIDER\"\n    ],\n    \"months\": 12,\n    \"estimatesExcluded\": 1,\n    \"firstPeriodStart\": \"2025-11-01\",\n    \"latestPeriodEnd\": \"2026-10-31\",\n    \"saleCount\": 426,\n    \"latestMedianSalePrice\": 623000.0,\n    \"latestMedianSalePricePerSqft\": 712.0,\n    \"lowestMonthlyMedianSalePrice\": 590000.0,\n    \"highestMonthlyMedianSalePrice\": 623000.0,\n    \"medianSalePriceChangePercent\": 5.6\n  },\n  \"listings\": {\n    \"status\": \"AVAILABLE\",\n    \"statusReason\": null,\n    \"source\": \"TEST_134_PROVIDER_A\",\n    \"sourceReleaseDate\": \"2026-11-10\",\n    \"otherSources\": [\n      \"SAMPLE_PROVIDER\"\n    ],\n    \"months\": 12,\n    \"estimatesExcluded\": 0,\n    \"firstPeriodStart\": \"2025-11-01\",\n    \"latestPeriodEnd\": \"2026-10-31\",\n    \"activeListingCount\": 256,\n    \"newListingCount\": 1146,\n    \"latestMedianAskingPrice\": 688500.0,\n    \"latestMedianAskingPricePerSqft\": 769.0,\n    \"lowestMonthlyMedianAskingPrice\": 688500.0,\n    \"highestMonthlyMedianAskingPrice\": 705000.0,\n    \"medianAskingPriceChangePercent\": -2.3,\n    \"latestMedianDaysOnMarket\": 61.0\n  },\n  \"rents\": {\n    \"asking\": {\n      \"status\": \"AVAILABLE\",\n      \"statusReason\": null,\n      \"source\": \"SAMPLE_LISTINGS\",\n      \"otherSources\": [],\n      \"sourceDataset\": \"SAMPLE file for SCRUM-132 verification - not real data\",\n      \"sourceReleaseDate\": \"2026-11-01\",\n      \"observationKind\": \"ACTUAL\",\n      \"periodStart\": \"2026-10-01\",\n      \"periodEnd\": \"2026-10-31\",\n      \"rentPeriod\": \"MONTHLY\",\n      \"convertedFrom\": null,\n      \"currency\": \"USD\",\n      \"medianRent\": 3200.0,\n      \"medianRentMoe\": null,\n      \"averageRent\": 3410.0,\n      \"medianRentPerSqft\": 3.05,\n      \"sampleCount\": 212,\n      \"previousMedianRent\": null,\n      \"previousPeriodStart\": null,\n      \"previousPeriodEnd\": null,\n      \"medianRentChangePercent\": null\n    },\n    \"achieved\": {\n      \"status\": \"NO_DATA\",\n      \"statusReason\": \"No achieved rent observation has been imported for this market. Rents imported per census tract are not combined into a county or ZIP figure\",\n      \"source\": null,\n      \"otherSources\": [],\n      \"sourceDataset\": null,\n      \"sourceReleaseDate\": null,\n      \"observationKind\": null,\n      \"periodStart\": null,\n      \"periodEnd\": null,\n      \"rentPeriod\": null,\n      \"convertedFrom\": null,\n      \"currency\": null,\n      \"medianRent\": null,\n      \"medianRentMoe\": null,\n      \"averageRent\": null,\n      \"medianRentPerSqft\": null,\n      \"sampleCount\": null,\n      \"previousMedianRent\": null,\n      \"previousPeriodStart\": null,\n      \"previousPeriodEnd\": null,\n      \"medianRentChangePercent\": null\n    }\n  }\n}"
+        },
+        {
+          "name": "Insufficient data (ZIP 33140)",
+          "originalRequest": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{insufficientZip}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "market-statistics",
+                "prices"
+              ],
+              "query": [
+                {
+                  "key": "level",
+                  "value": "ZIP"
+                },
+                {
+                  "key": "code",
+                  "value": "{{insufficientZip}}"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ]
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"geographyLevel\": \"ZIP\",\n  \"geographyCode\": \"33140\",\n  \"geographyName\": \"Miami Beach\",\n  \"periodFrom\": \"2025-11-01\",\n  \"periodTo\": \"2026-10-31\",\n  \"defaultPeriod\": true,\n  \"currency\": \"USD\",\n  \"sales\": {\n    \"status\": \"INSUFFICIENT_DATA\",\n    \"statusReason\": \"2 months of data, at least 3 are needed\",\n    \"source\": \"TEST_134_PROVIDER_A\",\n    \"sourceReleaseDate\": null,\n    \"otherSources\": [],\n    \"months\": 2,\n    \"estimatesExcluded\": 0,\n    \"firstPeriodStart\": \"2026-09-01\",\n    \"latestPeriodEnd\": \"2026-10-31\",\n    \"saleCount\": 53,\n    \"latestMedianSalePrice\": null,\n    \"latestMedianSalePricePerSqft\": null,\n    \"lowestMonthlyMedianSalePrice\": null,\n    \"highestMonthlyMedianSalePrice\": null,\n    \"medianSalePriceChangePercent\": null\n  },\n  \"listings\": {\n    \"status\": \"INSUFFICIENT_DATA\",\n    \"statusReason\": \"6 active listings in the newest month, at least 10 are needed\",\n    \"source\": \"TEST_134_PROVIDER_A\",\n    \"sourceReleaseDate\": null,\n    \"otherSources\": [],\n    \"months\": 3,\n    \"estimatesExcluded\": 0,\n    \"firstPeriodStart\": \"2026-08-01\",\n    \"latestPeriodEnd\": \"2026-10-31\",\n    \"activeListingCount\": 6,\n    \"newListingCount\": null,\n    \"latestMedianAskingPrice\": null,\n    \"latestMedianAskingPricePerSqft\": null,\n    \"lowestMonthlyMedianAskingPrice\": null,\n    \"highestMonthlyMedianAskingPrice\": null,\n    \"medianAskingPriceChangePercent\": null,\n    \"latestMedianDaysOnMarket\": null\n  },\n  \"rents\": {\n    \"asking\": {\n      \"status\": \"NO_DATA\",\n      \"statusReason\": \"No asking rent observation has been imported for this market. Rents imported per census tract are not combined into a county or ZIP figure\",\n      \"source\": null,\n      \"otherSources\": [],\n      \"sourceDataset\": null,\n      \"sourceReleaseDate\": null,\n      \"observationKind\": null,\n      \"periodStart\": null,\n      \"periodEnd\": null,\n      \"rentPeriod\": null,\n      \"convertedFrom\": null,\n      \"currency\": null,\n      \"medianRent\": null,\n      \"medianRentMoe\": null,\n      \"averageRent\": null,\n      \"medianRentPerSqft\": null,\n      \"sampleCount\": null,\n      \"previousMedianRent\": null,\n      \"previousPeriodStart\": null,\n      \"previousPeriodEnd\": null,\n      \"medianRentChangePercent\": null\n    },\n    \"achieved\": {\n      \"status\": \"NO_DATA\",\n      \"statusReason\": \"No achieved rent observation has been imported for this market. Rents imported per census tract are not combined into a county or ZIP figure\",\n      \"source\": null,\n      \"otherSources\": [],\n      \"sourceDataset\": null,\n      \"sourceReleaseDate\": null,\n      \"observationKind\": null,\n      \"periodStart\": null,\n      \"periodEnd\": null,\n      \"rentPeriod\": null,\n      \"convertedFrom\": null,\n      \"currency\": null,\n      \"medianRent\": null,\n      \"medianRentMoe\": null,\n      \"averageRent\": null,\n      \"medianRentPerSqft\": null,\n      \"sampleCount\": null,\n      \"previousMedianRent\": null,\n      \"previousPeriodStart\": null,\n      \"previousPeriodEnd\": null,\n      \"medianRentChangePercent\": null\n    }\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "04 Documented period: from and to (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}&from=2026-01-01&to=2026-06-30",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-01-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-06-30"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('period as requested', () => { pm.expect(r.defaultPeriod).to.eql(false); pm.expect(r.periodFrom).to.eql('2026-01-01'); pm.expect(r.periodTo).to.eql('2026-06-30'); });",
+              "pm.test('only months inside the period', () => { if (r.sales.firstPeriodStart) { pm.expect(r.sales.firstPeriodStart >= '2026-01-01').to.eql(true); pm.expect(r.sales.latestPeriodEnd <= '2026-06-30').to.eql(true); } });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 One provider: source chosen by the caller (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}&source={{otherSource}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            },
+            {
+              "key": "source",
+              "value": "{{otherSource}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('the requested provider is used', () => { pm.expect(r.sales.source).to.eql(pm.collectionVariables.get('otherSource').toUpperCase()); pm.expect(r.listings.source).to.eql(pm.collectionVariables.get('otherSource').toUpperCase()); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Insufficient data: too few months or listings (200, INSUFFICIENT_DATA)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{insufficientZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{insufficientZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('sales is INSUFFICIENT_DATA', () => pm.expect(r.sales.status).to.eql('INSUFFICIENT_DATA'));",
+              "pm.test('listings is INSUFFICIENT_DATA', () => pm.expect(r.listings.status).to.eql('INSUFFICIENT_DATA'));",
+              "pm.test('reason given, sample still reported, no figures', () => { pm.expect(r.sales.statusReason).to.include('at least'); pm.expect(r.sales.saleCount).to.be.a('number'); pm.expect(r.sales.latestMedianSalePrice).to.eql(null); pm.expect(r.listings.latestMedianAskingPrice).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Missing data: market without observations (200, NO_DATA)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{emptyZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{emptyZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('sales is NO_DATA', () => pm.expect(r.sales.status).to.eql('NO_DATA'));",
+              "pm.test('listings is NO_DATA', () => pm.expect(r.listings.status).to.eql('NO_DATA'));",
+              "pm.test('rents.asking is NO_DATA', () => pm.expect(r.rents.asking.status).to.eql('NO_DATA'));",
+              "pm.test('rents.achieved is NO_DATA', () => pm.expect(r.rents.achieved.status).to.eql('NO_DATA'));",
+              "pm.test('explained, not an error', () => { pm.expect(r.sales.statusReason).to.be.a('string'); pm.expect(r.sales.saleCount).to.eql(null); });",
+              "pm.test('rents: census tracts are not combined', () => pm.expect(r.rents.achieved.statusReason).to.include('census tract'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Rents: asking (ACTUAL, with one-year change) and achieved (ESTIMATE over 5 years) are separate (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{rentZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{rentZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('two rent blocks, never combined', () => { pm.expect(r.rents).to.have.property('asking'); pm.expect(r.rents).to.have.property('achieved'); pm.expect(r.rents.asking.source).to.not.eql(r.rents.achieved.source); });",
+              "pm.test('asking: newest ACTUAL for all sizes, monthly, with sample', () => { const a = r.rents.asking; pm.expect(a.status).to.eql('AVAILABLE'); pm.expect(a.observationKind).to.eql('ACTUAL'); pm.expect(a.periodStart).to.eql('2026-10-01'); pm.expect(a.medianRent).to.eql(2800); pm.expect(a.rentPeriod).to.eql('MONTHLY'); pm.expect(a.sampleCount).to.eql(95); });",
+              "pm.test('asking: ACTUAL preferred over a newer ESTIMATE, other provider listed', () => pm.expect(r.rents.asking.otherSources).to.include('TEST_134_RENT_B'));",
+              "pm.test('asking: change against one year earlier', () => { const a = r.rents.asking; pm.expect(a.previousMedianRent).to.eql(2600); pm.expect(a.previousPeriodStart).to.eql('2025-10-01'); pm.expect(a.medianRentChangePercent).to.eql(7.7); });",
+              "pm.test('achieved: ESTIMATE labelled, exact 5-year dates, margin of error, no change', () => { const b = r.rents.achieved; pm.expect(b.status).to.eql('AVAILABLE'); pm.expect(b.observationKind).to.eql('ESTIMATE'); pm.expect(b.periodStart).to.eql('2019-01-01'); pm.expect(b.periodEnd).to.eql('2023-12-31'); pm.expect(b.medianRent).to.eql(2094); pm.expect(b.medianRentMoe).to.eql(236); pm.expect(b.medianRentChangePercent).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Rents: annual amounts converted to monthly and marked (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{annualRentZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{annualRentZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('30000 a year -> 2500 a month, convertedFrom ANNUAL', () => { const b = r.rents.achieved; pm.expect(b.status).to.eql('AVAILABLE'); pm.expect(b.rentPeriod).to.eql('MONTHLY'); pm.expect(b.convertedFrom).to.eql('ANNUAL'); pm.expect(b.medianRent).to.eql(2500); pm.expect(b.medianRentMoe).to.eql(200); });",
+              "pm.test('change against the year before', () => { pm.expect(r.rents.achieved.previousMedianRent).to.eql(2400); pm.expect(r.rents.achieved.medianRentChangePercent).to.eql(4.2); });",
+              "pm.test('no asking rent: NO_DATA with reason', () => { pm.expect(r.rents.asking.status).to.eql('NO_DATA'); pm.expect(r.rents.asking.statusReason).to.include('No asking rent'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Rents: sample under 10 (200, INSUFFICIENT_DATA)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{smallRentZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{smallRentZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('insufficient, sample reported, no amount', () => { const a = r.rents.asking; pm.expect(a.status).to.eql('INSUFFICIENT_DATA'); pm.expect(a.sampleCount).to.eql(6); pm.expect(a.statusReason).to.include('at least 10'); pm.expect(a.medianRent).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Rents: per-bedroom figures only are not added up (200, NO_DATA)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{bedroomRentZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{bedroomRentZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('NO_DATA explained', () => { pm.expect(r.rents.asking.status).to.eql('NO_DATA'); pm.expect(r.rents.asking.statusReason).to.include('per-bedroom'); pm.expect(r.rents.asking.medianRent).to.eql(null); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Rents: provider chosen with rentSource (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{rentZip}}&rentSource={{otherRentSource}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{rentZip}}"
+            },
+            {
+              "key": "rentSource",
+              "value": "{{otherRentSource}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('asking from the requested provider, ESTIMATE labelled', () => { pm.expect(r.rents.asking.source).to.eql('TEST_134_RENT_B'); pm.expect(r.rents.asking.observationKind).to.eql('ESTIMATE'); pm.expect(r.rents.asking.otherSources).to.include('TEST_134_RENT_A'); });",
+              "pm.test('achieved: none from that provider', () => { pm.expect(r.rents.achieved.status).to.eql('NO_DATA'); pm.expect(r.rents.achieved.statusReason).to.include('from TEST_134_RENT_B'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Rents: period given, newest observation overlapping it (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{rentZip}}&from=2025-01-01&to=2025-12-31",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{rentZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2025-01-01"
+            },
+            {
+              "key": "to",
+              "value": "2025-12-31"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('asking of 2025-10, not 2026', () => { pm.expect(r.rents.asking.periodStart).to.eql('2025-10-01'); pm.expect(r.rents.asking.medianRent).to.eql(2600); });",
+              "pm.test('the 2019-2023 survey does not overlap 2025: NO_DATA', () => { pm.expect(r.rents.achieved.status).to.eql('NO_DATA'); pm.expect(r.rents.achieved.statusReason).to.include('this market and period'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Any role: the admin reads a county (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=COUNTY&code={{countyFips}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "COUNTY"
+            },
+            {
+              "key": "code",
+              "value": "{{countyFips}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('sales and listings are separate blocks', () => { pm.expect(r).to.have.property('sales'); pm.expect(r).to.have.property('listings'); pm.expect(r.sales).to.not.have.property('medianAskingPriceChangePercent'); pm.expect(r.listings).to.not.have.property('saleCount'); });",
+              "pm.test('county market', () => pm.expect(r.geographyLevel).to.eql('COUNTY'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Invalid input: level missing (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?code={{availableZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"level is required\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 Invalid input: unknown level (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=CITY&code={{availableZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "CITY"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"level\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Invalid input: code does not fit the level (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code=3313",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "3313"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"five-digit ZIP\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Invalid input: only from (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}&from=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"Give both from and to\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 Invalid input: to before from (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}&from=2026-06-01&to=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            },
+            {
+              "key": "from",
+              "value": "2026-06-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"to must not be before from\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 No token (401)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/market-statistics/prices?level=ZIP&code={{availableZip}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "market-statistics",
+            "prices"
+          ],
+          "query": [
+            {
+              "key": "level",
+              "value": "ZIP"
+            },
+            {
+              "key": "code",
+              "value": "{{availableZip}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "availableZip",
+      "value": "33139"
+    },
+    {
+      "key": "insufficientZip",
+      "value": "33140"
+    },
+    {
+      "key": "emptyZip",
+      "value": "33499"
+    },
+    {
+      "key": "countyFips",
+      "value": "12086"
+    },
+    {
+      "key": "otherSource",
+      "value": "sample_provider"
+    },
+    {
+      "key": "rentZip",
+      "value": "33141"
+    },
+    {
+      "key": "annualRentZip",
+      "value": "33142"
+    },
+    {
+      "key": "smallRentZip",
+      "value": "33143"
+    },
+    {
+      "key": "bedroomRentZip",
+      "value": "33144"
+    },
+    {
+      "key": "otherRentSource",
+      "value": "test_134_rent_b"
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    }
+  ]
+}
