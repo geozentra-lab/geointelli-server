@@ -22,9 +22,11 @@ public interface ListingImportService {
     /**
      * Normalizes every record and stores it. A listing is found again by its source identifiers (source, property id,
      * listing id), never by its position in the file: a re-import updates the stored row, an identical record changes
-     * nothing, a record older at the source than the stored one is not written, and a relisting (new listing id) is a
-     * new row. A record that cannot be stored is rejected with its reason and the others are still imported. The whole
-     * import is written in one transaction, with a row in listing_imports.
+     * nothing, a record older than the stored one is not written (by the source's last_update_date, or by the files'
+     * collection times when those dates are equal or missing), and a relisting (new listing id) is a new row. Every
+     * stored listing the file holds gets the file's collection time as last_seen_at. A record that cannot be stored is
+     * rejected with its reason and the others are still imported. The whole import is written in one transaction,
+     * with a row in listing_imports.
      *
      * @param request    source code, file name, collection time and raw records
      * @param importedBy user running the import, kept with the import
@@ -32,7 +34,7 @@ public interface ListingImportService {
      * @throws IllegalArgumentException when the request is invalid (400)
      * @throws com.geointelli.ai.property.service.exception.ListingSourceNotFoundException unknown source (404)
      * @throws org.springframework.web.server.ResponseStatusException 409 when the source is not AUTHORIZED, migration
-     *                                                                V63 is not applied, or an import of the same
+     *                                                                V66 is not applied, or an import of the same
      *                                                                source is running
      */
     ListingImportResultDTO importListings(ListingImportRequest request, String importedBy);
@@ -47,7 +49,7 @@ public interface ListingImportService {
      * @return the listings, by property and most recent listing first; empty when none
      * @throws IllegalArgumentException when no filter is given, or a value is invalid (400)
      * @throws com.geointelli.ai.property.service.exception.ListingSourceNotFoundException unknown source (404)
-     * @throws org.springframework.web.server.ResponseStatusException 409 when migration V63 is not applied
+     * @throws org.springframework.web.server.ResponseStatusException 409 when migration V66 is not applied
      */
     List<ListingDTO> find(String sourceCode, String sourcePropertyId, String zipCode, Integer limit);
 }

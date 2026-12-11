@@ -1,6 +1,6 @@
 -- SCRUM-119: listings imported from an authorized listing source (SCRUM-118, V45). Parent story SCRUM-50.
 -- PostgreSQL only. Requires V10 (counties) and V45 (listing_sources). See docs/listing-import.md.
--- V56 to V62 are taken by other branches (SCRUM-208, SCRUM-209, SCRUM-132), so this is V63.
+-- V63 and V64 are on master and V65 (tax bills, payments and valuations) is applied by hand, so this is V66.
 -- Apply by hand in ONE transaction (psql -1 -f ...). Adds two tables; changes no existing table or row.
 --
 -- Rules: the asking price and the completed-sale price are separate columns, never mixed. A value the source does
@@ -67,8 +67,12 @@ CREATE TABLE listings (
     status_changed_at TIMESTAMP WITH TIME ZONE,
     source_updated_at TIMESTAMP WITH TIME ZONE,
     tax_record_updated_at DATE,
-    -- when the collector fetched the record (the import's collected_at)
+    -- newest collected_at of an import whose file held the values stored now (the one that wrote them, or a later
+    -- one where they were unchanged). When last_update_date cannot tell which record is newer (equal, or missing on
+    -- either side), a record from a file collected before this is older and is not written
     collected_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    -- latest collected_at of an import whose file held this listing, whether it was written or not; never moves back
+    last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL,
     -- address and location, for the matching of SCRUM-120
     address_line TEXT,
     street_number VARCHAR(20),
@@ -102,6 +106,7 @@ CREATE TABLE listings (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
     CONSTRAINT uq_listings_source_identity UNIQUE (source_code, source_property_id, source_listing_id),
+    CONSTRAINT ck_listings_seen CHECK (last_seen_at >= collected_at),
     CONSTRAINT ck_listings_status
         CHECK (listing_status IN ('FOR_SALE', 'PENDING', 'SOLD', 'OFF_MARKET', 'OTHER')),
     CONSTRAINT ck_listings_prices CHECK (

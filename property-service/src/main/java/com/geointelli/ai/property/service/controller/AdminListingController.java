@@ -52,7 +52,7 @@ public class AdminListingController {
     @ApiResponse(responseCode = "401", description = "No token")
     @ApiResponse(responseCode = "403", description = "Not an admin")
     @ApiResponse(responseCode = "404", description = "Unknown source code")
-    @ApiResponse(responseCode = "409", description = "Source not AUTHORIZED, migration V63 not applied, or an "
+    @ApiResponse(responseCode = "409", description = "Source not AUTHORIZED, migration V66 not applied, or an "
             + "import of the same source is running")
     public ListingImportResultDTO importListings(@RequestBody ListingImportRequest request, Principal principal) {
         return service.importListings(request, principal == null ? null : principal.getName());
@@ -69,7 +69,7 @@ public class AdminListingController {
     @ApiResponse(responseCode = "401", description = "No token")
     @ApiResponse(responseCode = "403", description = "Not an admin")
     @ApiResponse(responseCode = "404", description = "Unknown source code")
-    @ApiResponse(responseCode = "409", description = "Migration V63 not applied")
+    @ApiResponse(responseCode = "409", description = "Migration V66 not applied")
     public List<ListingDTO> find(
             @Parameter(description = "Listing source code", example = "REALTOR_COM")
             @RequestParam(defaultValue = "REALTOR_COM") String sourceCode,

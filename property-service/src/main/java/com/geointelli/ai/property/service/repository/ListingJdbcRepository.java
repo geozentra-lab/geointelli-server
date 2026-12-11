@@ -28,8 +28,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Reads and writes the listings of migration V63 (SCRUM-119) with plain SQL, like the other imports: the tables may
- * not exist yet on a database where V63 has not been applied, and the application must still start. One row per
+ * Reads and writes the listings of migration V66 (SCRUM-119) with plain SQL, like the other imports: the tables may
+ * not exist yet on a database where V66 has not been applied, and the application must still start. One row per
  * (source, source property id, source listing id).
  */
 @Repository
@@ -50,7 +50,7 @@ public class ListingJdbcRepository {
             garage_spaces""";
 
     private static final String INSERT = "INSERT INTO listings (source_code, " + VALUE_COLUMNS + """
-            , collected_at, first_import_id, last_import_id, content_hash, created_at, updated_at)
+            , collected_at, last_seen_at, first_import_id, last_import_id, content_hash, created_at, updated_at)
             VALUES (:sourceCode, :sourcePropertyId, :sourceListingId, :mlsNumber, :mlsSet, :sourcePermalink,
                 :sourcePublicRecordId, :sourceTaxParcelId, :listingStatus, :mlsStatus, :flagPending, :flagContingent,
                 :flagNewConstruction, :tags, :askingPrice, :askingPriceMin, :askingPriceMax, :askingPricePerSqft,
@@ -58,7 +58,8 @@ public class ListingJdbcRepository {
                 :sourceUpdatedAt, :taxRecordUpdatedAt, :addressLine, :streetNumber, :streetDirection, :streetName,
                 :streetSuffix, :unit, :city, :stateCode, :zipCode, :latitude, :longitude, :countyName, :countyFips,
                 :neighborhoodName, :propertyType, :bedrooms, :bathroomsFull, :bathroomsHalf, :livingSqft, :lotSqft,
-                :yearBuilt, :stories, :garageSpaces, :collectedAt, :importId, :importId, :contentHash, :now, :now)
+                :yearBuilt, :stories, :garageSpaces, :collectedAt, :collectedAt, :importId, :importId, :contentHash,
+                :now, :now)
             """;
 
     /**
@@ -86,12 +87,26 @@ public class ListingJdbcRepository {
                 property_type = :propertyType, bedrooms = :bedrooms, bathrooms_full = :bathroomsFull,
                 bathrooms_half = :bathroomsHalf, living_sqft = :livingSqft, lot_sqft = :lotSqft,
                 year_built = :yearBuilt, stories = :stories, garage_spaces = :garageSpaces,
-                collected_at = :collectedAt, last_import_id = :importId, content_hash = :contentHash, updated_at = :now
+                collected_at = :collectedAt, last_seen_at = GREATEST(last_seen_at, :collectedAt),
+                last_import_id = :importId, content_hash = :contentHash, updated_at = :now
             WHERE id = :id
             """;
 
+    /** A file held these listings with the stored values: they are confirmed as of its collection time. */
+    private static final String CONFIRM = """
+            UPDATE listings SET collected_at = GREATEST(collected_at, :collectedAt),
+                last_seen_at = GREATEST(last_seen_at, :collectedAt)
+            WHERE id IN (:ids)
+            """;
+
+    /** A file held these listings with older values: they were seen, nothing else changes. */
+    private static final String SEEN = """
+            UPDATE listings SET last_seen_at = GREATEST(last_seen_at, :collectedAt)
+            WHERE id IN (:ids)
+            """;
+
     private static final String STORED = """
-            SELECT id, source_property_id, source_listing_id, source_updated_at, content_hash
+            SELECT id, source_property_id, source_listing_id, source_updated_at, collected_at, content_hash
             FROM listings
             WHERE source_code = :sourceCode AND source_property_id IN (:propertyIds)
             """;
@@ -105,7 +120,7 @@ public class ListingJdbcRepository {
             """;
 
     private static final String FIND = "SELECT id, source_code, " + VALUE_COLUMNS + """
-            , collected_at, first_import_id, last_import_id, created_at, updated_at
+            , collected_at, last_seen_at, first_import_id, last_import_id, created_at, updated_at
             FROM listings
             WHERE source_code = :sourceCode
               AND (CAST(:sourcePropertyId AS VARCHAR) IS NULL OR source_property_id = :sourcePropertyId)
@@ -116,7 +131,7 @@ public class ListingJdbcRepository {
 
     private static final RowMapper<ListingDTO> LISTING = (rs, row) -> new ListingDTO(
             rs.getLong("id"), rs.getString("source_code"), listing(rs), instant(rs, "collected_at"),
-            rs.getLong("first_import_id"), rs.getLong("last_import_id"), instant(rs, "created_at"),
+            instant(rs, "last_seen_at"), rs.getLong("first_import_id"), rs.getLong("last_import_id"), instant(rs, "created_at"),
             instant(rs, "updated_at"));
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -128,8 +143,11 @@ public class ListingJdbcRepository {
     /** Identity of a listing at its source: property id and listing id (empty when never listed). */
     public record Key(String sourcePropertyId, String sourceListingId) {}
 
-    /** What is needed to decide whether a stored listing changes: its id, freshness and hash. */
-    public record Stored(Long id, Instant sourceUpdatedAt, String contentHash) {}
+    /**
+     * What is needed to decide whether a stored listing changes: its id, its freshness (the source's
+     * last_update_date, and the newest collection time of a file that held the stored values) and its hash.
+     */
+    public record Stored(Long id, Instant sourceUpdatedAt, Instant collectedAt, String contentHash) {}
 
     /** One listing to write: the stored id (null for a new one), its values and their hash. */
     public record Write(Long id, ListingRecord listing, String contentHash) {}
@@ -149,7 +167,8 @@ public class ListingJdbcRepository {
                     .addValue("propertyIds", ids.subList(from, Math.min(from + BATCH_SIZE, ids.size())));
             jdbc.query(STORED, params, rs -> {
                 stored.put(new Key(rs.getString("source_property_id"), rs.getString("source_listing_id")),
-                        new Stored(rs.getLong("id"), instant(rs, "source_updated_at"), rs.getString("content_hash")));
+                        new Stored(rs.getLong("id"), instant(rs, "source_updated_at"), instant(rs, "collected_at"),
+                                rs.getString("content_hash")));
             });
         }
         return stored;
@@ -188,6 +207,26 @@ public class ListingJdbcRepository {
     /** Updates stored listings (by id), in batches. */
     public void update(String sourceCode, List<Write> listings, Instant collectedAt, long importId, Instant now) {
         write(UPDATE, sourceCode, listings, collectedAt, importId, now);
+    }
+
+    /**
+     * Stored listings a file held with the same values: collected_at and last_seen_at move up to the file's
+     * collection time, never back.
+     */
+    public void confirm(List<Long> ids, Instant collectedAt) {
+        touch(CONFIRM, ids, collectedAt);
+    }
+
+    /** Stored listings a file held with older values: last_seen_at moves up to the file's collection time. */
+    public void markSeen(List<Long> ids, Instant collectedAt) {
+        touch(SEEN, ids, collectedAt);
+    }
+
+    private void touch(String sql, List<Long> ids, Instant collectedAt) {
+        for (int from = 0; from < ids.size(); from += BATCH_SIZE) {
+            jdbc.update(sql, new MapSqlParameterSource("ids", ids.subList(from, Math.min(from + BATCH_SIZE,
+                    ids.size()))).addValue("collectedAt", utc(collectedAt)));
+        }
     }
 
     /**

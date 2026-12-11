@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * One listing record of the source after normalization (SCRUM-119), one field per column of the {@code listings}
- * table (migration V63), in the order of docs/listing-source-field-mapping.md. A value the source does not give is
+ * table (migration V66), in the order of docs/listing-source-field-mapping.md. A value the source does not give is
  * null, never 0. The asking price and the last completed sale are separate fields and are never copied into each
  * other. Amounts are in USD with two decimals.
  */

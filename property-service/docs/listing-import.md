@@ -8,15 +8,15 @@ that field mapping. Matching a listing to one of our properties is SCRUM-120: no
 
 | Condition | Otherwise |
 |---|---|
-| Migration `V63__add_listings.sql` applied (by hand, in one transaction) | `409` "apply migration V63 first" |
+| Migration `V66__add_listings.sql` applied (by hand, in one transaction) | `409` "apply migration V66 first" |
 | The source is `AUTHORIZED` in `listing_sources` | `409`. `REALTOR_COM` is `PENDING` until the product owner decides; record the decision in `listing_sources.authorization_status` and `authorized_at` (SCRUM-118) |
 | No other import of the same source running in this instance | `409` |
 
-V63 is the first number free on every branch (V56 to V62 are used by SCRUM-208, SCRUM-209 and SCRUM-132). The
+V66 because V63 and V64 are on master and V65 (tax bills, payments and valuations) is applied by hand. The
 tables are read with plain SQL, not JPA: with `ddl-auto: validate`, an entity on a table that does not exist yet would
 stop the application from starting.
 
-## Tables (V63)
+## Tables (V66)
 
 | Table | One row per | Key |
 |---|---|---|
@@ -24,8 +24,13 @@ stop the application from starting.
 | `listings` | listing event of a home at the source | unique `(source_code, source_property_id, source_listing_id)`; `source_listing_id` is `''` when the home was never listed |
 
 `listings` holds every mapped column of SCRUM-118 (identifiers, status, asking price, last sale, source timestamps,
-address, description), plus `collected_at`, `first_import_id`, `last_import_id`, `content_hash`, `created_at`,
-`updated_at`.
+address, description), plus `collected_at`, `last_seen_at`, `first_import_id`, `last_import_id`, `content_hash`,
+`created_at`, `updated_at`:
+
+| Column | Meaning |
+|---|---|
+| `collected_at` | newest `collectedAt` of a file that held the values stored now: the file that wrote them, or a later one where they were unchanged |
+| `last_seen_at` | newest `collectedAt` of a file that held the listing, with any values (also an older record that was not written); never moves back. A listing whose `last_seen_at` is older than the latest file of its area was not in that file |
 
 ## Request
 
@@ -42,7 +47,7 @@ POST /api/admin/listings/import          admin realm role
 | Field | Rule |
 |---|---|
 | `sourceCode` | required, any letter case; unknown code `404` |
-| `fileName` | optional, at most 200 characters, kept for provenance |
+| `fileName` | optional, at most 200 characters, no NUL character; kept for provenance |
 | `collectedAt` | required, when the collector fetched the records; not in the future |
 | `records` | required (`[]` for an empty file), at most 10,000; the raw objects exactly as the collector saved them |
 
@@ -53,39 +58,54 @@ POST /api/admin/listings/import          admin realm role
    - `price_per_sqft` kept only when the status is `for_sale` or `pending` (on a sold record it comes from the sale);
    - `status` `for_sale` → `FOR_SALE`; a ZIP+4 keeps its 5 digits; the state code is upper case;
    - a value the source does not give stays `null`, never `0`; flags `null` mean unknown, not false;
+   - an identifier sent as a JSON number is read as its digits: `2971234567.0` and `2971234567` give `"2971234567"`,
+     like the text `"2971234567"` (a pandas float column writes whole numbers with `.0`); a text identifier is never
+     rewritten;
    - not stored: `description.text`, photos, advertisers, estimates, and tags about financing (financ, mortgage,
      foreclos, loan, assumable, payment, interest).
-2. **Rejected** with a reason when it cannot be stored; the other records are still imported:
+2. **Rejected** with a reason when it cannot be stored; the other records are still imported. A wrong value never
+   fails the whole import: numbers are checked before they are rounded, so `1e999` (infinity once read) or
+   `"1e300000000"` reject their record at once:
 
 | Reason | Example |
 |---|---|
 | `NOT_AN_OBJECT` | `"abc"` instead of an object |
 | `MISSING_PROPERTY_ID` | no `property_id` |
-| `INVALID_IDENTIFIER` | `property_id` or `listing_id` over 40 characters |
+| `INVALID_IDENTIFIER` | `property_id` or `listing_id` over 40 characters; an identifier sent as a number that is not whole (`2971234567.5`), or a floating-point number above 2^53, which is no longer exact once read (send such identifiers as text) |
 | `MISSING_STATUS`, `UNKNOWN_STATUS` | no `status`, or `"auction"` |
 | `RENTAL_OUT_OF_SCOPE` | `status` `for_rent` |
-| `INVALID_PRICE` | `list_price` `-5` or `"abc"` |
+| `INVALID_PRICE` | `list_price` `-5`, `"abc"`, `1e999`, `"NaN"`, `"1e300000000"`, or a number text over 40 characters |
 | `TEXT_TOO_LONG` | an MLS number over 40 characters |
-| `INVALID_DATE` | `list_date` `"yesterday"` |
-| `INVALID_NUMBER` | `beds` `2.5` or `-1` |
+| `INVALID_TEXT` | a text with a NUL character (`\u0000`) inside: PostgreSQL cannot store it |
+| `INVALID_DATE` | `list_date` `"yesterday"`, or a date outside the years 1800 to 2200 (`0001-01-01`, `+999999999-12-31T23:59:59Z`) |
+| `INVALID_NUMBER` | `beds` `2.5`, `-1` or `1e400` |
 | `INVALID_LOCATION` | no 5-digit county FIPS, ZIP not 5 digits, latitude over 90, only one coordinate |
 | `UNSUPPORTED_COUNTY` | county FIPS not in our `counties` table: not a supported market |
-| `DUPLICATE_IN_FILE` | same `property_id` and `listing_id` earlier in the same file (the first one is kept) |
+| `DUPLICATE_IN_FILE` | same `property_id` and `listing_id` as another record of the file: the one with the latest `last_update_date` is kept, the first one when the dates are equal or missing |
 
-3. **Compared** with the stored row of the same identity:
+Every number has at most 18 digits before the decimal point and 100 after it; a coordinate out of range is
+`INVALID_LOCATION`. `rejections` is ordered by position in the file.
+
+3. **Compared** with the stored row of the same identity, in this order:
 
 | Case | Result |
 |---|---|
 | no stored row | `created` |
-| stored, same values (same SHA-256 of the normalized record) | `unchanged`, nothing written |
-| stored, values changed | `updated` (`last_import_id`, `collected_at` and `updated_at` change) |
-| `last_update_date` older than the stored one | `older`, nothing written: an old file never undoes a newer one |
+| stored, same values (same SHA-256 of the normalized record) | `unchanged`, values not written; `collected_at` and `last_seen_at` move up to this file |
+| `last_update_date` before the stored one | `older`, nothing written but `last_seen_at` |
+| `last_update_date` equal to the stored one, or missing on either side, and this file collected before the stored `collected_at` | `older`, nothing written but `last_seen_at` |
+| otherwise, values changed | `updated` (`last_import_id`, `collected_at`, `last_seen_at` and `updated_at` change) |
 | same `property_id`, new `listing_id` (relisting) | `created`: a new row, the previous listing is kept |
+
+So an old file never undoes a newer one: the source's `last_update_date` decides when both records have one and they
+differ, otherwise the file collected last wins. A file collected at the same time as the stored values is not older.
+`last_seen_at` never moves back.
 
 On an update, the asking-price columns keep their last known value when the new record has none: a sold record
 without `list_price` keeps the last asking price, and the sale price goes to `last_sold_price` only.
 
-4. **Written** in one transaction: the `listing_imports` row, the new rows and the updated rows, or nothing.
+4. **Written** in one transaction: the `listing_imports` row, the new rows, the updated rows and the
+   `collected_at`/`last_seen_at` of the rows not written, or nothing.
 
 ## Response
 
@@ -113,7 +133,7 @@ GET /api/admin/listings?zipCode=33136&limit=50
 
 At least one of `sourcePropertyId` and `zipCode`; `sourceCode` defaults to `REALTOR_COM`; `limit` 1 to 200, default 50.
 Ordered by property, most recent listing first. Each item: `id`, `sourceCode`, `listing` (the normalized values),
-`collectedAt`, `firstImportId`, `lastImportId`, `createdAt`, `updatedAt`.
+`collectedAt`, `lastSeenAt`, `firstImportId`, `lastImportId`, `createdAt`, `updatedAt`.
 
 ## Errors
 
@@ -121,9 +141,9 @@ Ordered by property, most recent listing first. Each item: `id`, `sourceCode`, `
 |---|---|
 | no token | 401 |
 | not an admin | 403 |
-| missing `sourceCode`, `collectedAt` or `records`; `collectedAt` in the future; over 10,000 records; body not JSON; read without a filter, ZIP not 5 digits, `limit` out of range | 400 |
+| missing `sourceCode`, `collectedAt` or `records`; `collectedAt` in the future; over 10,000 records; `fileName` over 200 characters or with a NUL character; body not JSON (also a number literal over 1,000 digits, refused by the JSON parser); read without a filter, ZIP not 5 digits, `limit` out of range | 400 |
 | unknown source code | 404 |
-| source not `AUTHORIZED`, V63 not applied, import of the same source running | 409 |
+| source not `AUTHORIZED`, V66 not applied, import of the same source running | 409 |
 
 ## Implementation
 
@@ -134,9 +154,10 @@ Ordered by property, most recent listing first. Each item: `id`, `sourceCode`, `
 | Repository | `repository/ListingJdbcRepository.java` (plain SQL); `ListingSourceRepository` (SCRUM-118) for the source |
 | DTO | `ListingImportRequest`, `ListingImportResultDTO`, `ListingRecord`, `ListingDTO` |
 | Types | `entity/ListingStatus`, `entity/ListingRejectionReason`, `exception/InvalidListingRecordException` |
-| Migration | `V63__add_listings.sql` |
+| Migration | `V66__add_listings.sql` |
+| Tests | `ListingNormalizationServiceImplTest`, `ListingImportServiceImplTest` (no database); `AdminListingSecurityTest` (HTTP); `ListingDatabaseTest` (opt-in, on a local `_test` database: migration, writes, older and last-seen rules) |
 
-No security change (`/api/admin/**` already requires the admin role). No automated tests (ticket).
+No security change (`/api/admin/**` already requires the admin role).
 
 ## Open points
 
@@ -155,4 +176,4 @@ No security change (`/api/admin/**` already requires the admin role). No automat
 | 1 | 401 without a token, 403 without the admin role | any |
 | 2 | 400 for each invalid input, 404 unknown source | any, nothing written |
 | 3 | 409 while `REALTOR_COM` is `PENDING` | any, nothing written |
-| 4 | import (2 kept, 4 rejected with reasons), same file again (unchanged), read-back (asking and sale prices apart, identifiers and timestamps kept, no broker text), price drop (updated), sold (asking price kept), older record (not written), relisting (new row), empty file | **local only**: V63 applied, county 12086 present, `REALTOR_COM` set to `AUTHORIZED` locally |
+| 4 | import (2 kept, 4 rejected with reasons), same file again (unchanged), read-back (asking and sale prices apart, identifiers and timestamps kept, no broker text), price drop (updated), sold (asking price kept), older record (not written), relisting (new row), empty file, impossible values (each record rejected, the import still answers 200) | **local only**: V66 applied, county 12086 present, `REALTOR_COM` set to `AUTHORIZED` locally |

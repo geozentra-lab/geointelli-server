@@ -122,7 +122,7 @@ class AdminListingSecurityTest {
                 .thenThrow(new IllegalArgumentException("Give sourcePropertyId or zipCode"));
         when(service.find("ZILLOW", null, "33136", null)).thenThrow(new ListingSourceNotFoundException("ZILLOW"));
         when(service.find("REALTOR_COM", "1", null, null)).thenThrow(new ResponseStatusException(HttpStatus.CONFLICT,
-                "The table listings is missing: apply migration V63 first"));
+                "The table listings is missing: apply migration V66 first"));
 
         mockMvc.perform(get(READ_URL).header("Authorization", "Bearer admin-token"))
                 .andExpect(status().isBadRequest())

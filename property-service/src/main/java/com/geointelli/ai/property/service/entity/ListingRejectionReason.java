@@ -9,7 +9,10 @@ public enum ListingRejectionReason {
     NOT_AN_OBJECT,
     /** No {@code property_id}: the record cannot be identified. */
     MISSING_PROPERTY_ID,
-    /** {@code property_id} or {@code listing_id} longer than 40 characters. */
+    /**
+     * {@code property_id} or {@code listing_id} longer than 40 characters, or an identifier sent as a JSON number
+     * that is not a whole number or too large to be read exactly.
+     */
     INVALID_IDENTIFIER,
     /** No {@code status}. */
     MISSING_STATUS,
@@ -17,18 +20,23 @@ public enum ListingRejectionReason {
     UNKNOWN_STATUS,
     /** {@code status} {@code for_rent}: rentals are out of scope for sale listings. */
     RENTAL_OUT_OF_SCOPE,
-    /** A price or fee that is not a number, negative or too large. */
+    /** A price or fee that is not a finite number, negative, too large or with an absurd exponent ({@code 1e999}). */
     INVALID_PRICE,
     /** A text longer than its column, for example an MLS number over 40 characters. */
     TEXT_TOO_LONG,
-    /** A date that cannot be read. */
+    /** A text holding a NUL character (U+0000), which the database cannot store. */
+    INVALID_TEXT,
+    /** A date that cannot be read, or outside the years 1800 to 2200. */
     INVALID_DATE,
-    /** A count (beds, square feet, year...) that is not a whole number, or negative. */
+    /** A count (beds, square feet, year...) that is not a whole number, negative or absurdly large. */
     INVALID_NUMBER,
     /** No 5-digit county FIPS code, a ZIP code that is not 5 digits, or coordinates out of range. */
     INVALID_LOCATION,
     /** A county that is not one of ours: the market is not supported. */
     UNSUPPORTED_COUNTY,
-    /** The same source identifiers appear earlier in the same file; the first one is kept. */
+    /**
+     * Another record of the same file has the same source identifiers. The one updated last at the source
+     * ({@code last_update_date}) is kept; when the dates are equal or unknown, the first one in the file.
+     */
     DUPLICATE_IN_FILE
 }

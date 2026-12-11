@@ -36,6 +36,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -106,6 +107,9 @@ public class ListingImportServiceImpl implements ListingImportService {
         if (fileName != null && fileName.length() > MAX_FILE_NAME) {
             throw new IllegalArgumentException("fileName must not be longer than " + MAX_FILE_NAME + " characters");
         }
+        if (fileName != null && fileName.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("fileName must not contain a NUL character");
+        }
 
         // 2. The source: known, and authorized by the product owner
         ListingSource source = source(request.sourceCode());
@@ -148,6 +152,9 @@ public class ListingImportServiceImpl implements ListingImportService {
         return listings.find(source.getCode(), propertyId, zip, rows);
     }
 
+    /** A valid record of the file, with its position in {@code records}. */
+    private record Candidate(int index, JsonNode raw, ListingRecord listing) {}
+
     /** Normalizes, sorts and writes the records; the counts are known before anything is written. */
     private ListingImportResultDTO importRecords(String code, String fileName, Instant collectedAt,
                                                  List<JsonNode> records, String importedBy, Instant now) {
@@ -158,44 +165,57 @@ public class ListingImportServiceImpl implements ListingImportService {
         }
         List<Rejection> rejections = new ArrayList<>();
 
-        // Normalize; the first record of an identity wins, a repeat in the same file is rejected
-        Map<Key, ListingRecord> valid = new LinkedHashMap<>();
+        // Normalize. When two records of the file have the same identity, the one updated last at the source is
+        // kept (the first one when last_update_date is equal or missing on either) and the other is rejected.
+        Map<Key, Candidate> valid = new LinkedHashMap<>();
         for (int index = 0; index < records.size(); index++) {
             JsonNode raw = records.get(index);
+            ListingRecord listing;
             try {
-                ListingRecord listing = normalization.normalize(raw, counties);
-                Key key = new Key(listing.sourcePropertyId(), listing.sourceListingId());
-                if (valid.putIfAbsent(key, listing) != null) {
-                    throw new InvalidListingRecordException(ListingRejectionReason.DUPLICATE_IN_FILE,
-                            "property_id " + key.sourcePropertyId() + " and listing_id " + key.sourceListingId()
-                                    + " already appear earlier in the file");
-                }
+                listing = normalization.normalize(raw, counties);
             } catch (InvalidListingRecordException e) {
-                reasons.merge(e.getReason(), 1, Integer::sum);
-                if (rejections.size() < MAX_REJECTIONS_LISTED) {
-                    rejections.add(new Rejection(index, rawText(raw, "property_id"), rawText(raw, "listing_id"),
-                            e.getReason().name(), e.getMessage()));
-                }
+                reject(reasons, rejections, index, raw, e.getReason(), e.getMessage());
+                continue;
+            }
+            Key key = new Key(listing.sourcePropertyId(), listing.sourceListingId());
+            Candidate kept = valid.get(key);
+            if (kept == null) {
+                valid.put(key, new Candidate(index, raw, listing));
+            } else if (updatedLater(listing.sourceUpdatedAt(), kept.listing().sourceUpdatedAt())) {
+                valid.put(key, new Candidate(index, raw, listing));
+                reject(reasons, rejections, kept.index(), kept.raw(), ListingRejectionReason.DUPLICATE_IN_FILE,
+                        duplicate(key) + " also appear at index " + index + ", updated later at the source");
+            } else {
+                reject(reasons, rejections, index, raw, ListingRejectionReason.DUPLICATE_IN_FILE,
+                        duplicate(key) + " already appear at index " + kept.index()
+                                + ", not updated earlier at the source");
             }
         }
+        rejections.sort(Comparator.comparingInt(Rejection::index));
 
-        // Compare with what is stored: new, changed, unchanged, or older at the source than the stored row
+        // Compare with what is stored: unchanged, older than the stored row, changed, or new
         Map<Key, Stored> stored = listings.findStored(code,
                 valid.keySet().stream().map(Key::sourcePropertyId).collect(LinkedHashSet::new, Set::add, Set::addAll));
         List<Write> inserts = new ArrayList<>();
         List<Write> updates = new ArrayList<>();
+        // Stored rows held by the file but not written. Same values: the file confirms them, so collected_at and
+        // last_seen_at move up to this file. Older record: only last_seen_at moves up.
+        List<Long> confirmed = new ArrayList<>();
+        List<Long> seen = new ArrayList<>();
         int unchanged = 0;
         int older = 0;
-        for (Map.Entry<Key, ListingRecord> entry : valid.entrySet()) {
-            ListingRecord listing = entry.getValue();
+        for (Map.Entry<Key, Candidate> entry : valid.entrySet()) {
+            ListingRecord listing = entry.getValue().listing();
             String hash = hash(listing);
             Stored current = stored.get(entry.getKey());
             if (current == null) {
                 inserts.add(new Write(null, listing, hash));
-            } else if (isOlder(listing.sourceUpdatedAt(), current.sourceUpdatedAt())) {
-                older++;
             } else if (hash.equals(current.contentHash())) {
                 unchanged++;
+                confirmed.add(current.id());
+            } else if (isOlder(listing.sourceUpdatedAt(), collectedAt, current)) {
+                older++;
+                seen.add(current.id());
             } else {
                 updates.add(new Write(current.id(), listing, hash));
             }
@@ -204,15 +224,18 @@ public class ListingImportServiceImpl implements ListingImportService {
         int rejected = records.size() - valid.size();
         List<ReasonCount> counts = reasons.entrySet().stream()
                 .map(e -> new ReasonCount(e.getKey().name(), e.getValue())).toList();
+        List<Rejection> listed = List.copyOf(rejections.subList(0, Math.min(rejections.size(), MAX_REJECTIONS_LISTED)));
         ListingImportResultDTO counted = new ListingImportResultDTO(null, code, fileName, collectedAt, now,
                 importedBy, records.size(), inserts.size(), updates.size(), unchanged, older, rejected, counts,
-                List.copyOf(rejections), rejected > rejections.size());
+                listed, rejected > listed.size());
 
         // Write everything, or nothing
         ListingImportResultDTO result = transaction.execute(status -> {
             long importId = listings.insertImport(counted, json(reasons));
             listings.insert(code, inserts, collectedAt, importId, now);
             listings.update(code, updates, collectedAt, importId, now);
+            listings.confirm(confirmed, collectedAt);
+            listings.markSeen(seen, collectedAt);
             return new ListingImportResultDTO(importId, counted.sourceCode(), counted.fileName(),
                     counted.collectedAt(), counted.importedAt(), counted.importedBy(), counted.read(),
                     counted.created(), counted.updated(), counted.unchanged(), counted.older(), counted.rejected(),
@@ -224,6 +247,18 @@ public class ListingImportServiceImpl implements ListingImportService {
         return result;
     }
 
+    /** Counts one rejected record and keeps it for the list of the response. */
+    private static void reject(Map<ListingRejectionReason, Integer> reasons, List<Rejection> rejections, int index,
+                               JsonNode raw, ListingRejectionReason reason, String detail) {
+        reasons.merge(reason, 1, Integer::sum);
+        rejections.add(new Rejection(index, rawText(raw, "property_id"), rawText(raw, "listing_id"), reason.name(),
+                detail));
+    }
+
+    private static String duplicate(Key key) {
+        return "property_id " + key.sourcePropertyId() + " and listing_id " + key.sourceListingId();
+    }
+
     /** The source by code, in any letter case; 400 when missing, 404 when unknown. */
     private ListingSource source(String code) {
         if (code == null || code.isBlank()) {
@@ -233,17 +268,31 @@ public class ListingImportServiceImpl implements ListingImportService {
                 .orElseThrow(() -> new ListingSourceNotFoundException(code.trim().toUpperCase(Locale.ROOT)));
     }
 
-    /** 409 when migration V63 has not been applied to this database. */
+    /** 409 when migration V66 has not been applied to this database. */
     private void requireTable() {
         if (!scopes.hasTable(TABLE)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "The table " + TABLE + " is missing: apply migration V63 first");
+                    "The table " + TABLE + " is missing: apply migration V66 first");
         }
     }
 
-    /** True when both dates are known and the incoming record was updated at the source before the stored one. */
-    private static boolean isOlder(Instant incoming, Instant stored) {
-        return incoming != null && stored != null && incoming.isBefore(stored);
+    /** True when both dates are known and the first one is later. */
+    private static boolean updatedLater(Instant first, Instant second) {
+        return first != null && second != null && first.isAfter(second);
+    }
+
+    /**
+     * Whether an incoming record is older than the stored row and must not be written, so that an old file never
+     * undoes a newer one. The source's last_update_date decides when both are known and differ; otherwise (equal,
+     * or missing on either side) the record is older when its file was collected before the newest file that held
+     * the stored values (collected_at). A file collected at the same time is not older.
+     */
+    static boolean isOlder(Instant incomingUpdatedAt, Instant incomingCollectedAt, Stored stored) {
+        if (incomingUpdatedAt != null && stored.sourceUpdatedAt() != null
+                && !incomingUpdatedAt.equals(stored.sourceUpdatedAt())) {
+            return incomingUpdatedAt.isBefore(stored.sourceUpdatedAt());
+        }
+        return incomingCollectedAt.isBefore(stored.collectedAt());
     }
 
     /** SHA-256 of every normalized value: the same values always give the same hash. */

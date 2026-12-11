@@ -38,6 +38,26 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
     private static final BigDecimal MAX_PRICE = new BigDecimal("1000000000000");      // numeric(14,2)
     private static final BigDecimal MAX_SMALL_AMOUNT = new BigDecimal("100000000");   // numeric(10,2)
 
+    /*
+     * Limits checked before a number is rounded or converted. A value such as "1e300000000" is short to send but
+     * takes minutes to round, and "1e999999999" cannot be rounded at all: such a value rejects its record at once.
+     */
+    /** Longest text read as a number. */
+    static final int MAX_NUMBER_TEXT = 40;
+    /** Most digits before the decimal point (the widest column, numeric(14,2), has 12). */
+    static final int MAX_INTEGER_DIGITS = 18;
+    /** Most digits after the decimal point. */
+    static final int MAX_DECIMALS = 100;
+    /** A whole number sent as a JSON floating-point number is exact only up to 2^53. */
+    private static final BigDecimal MAX_EXACT_DOUBLE = BigDecimal.valueOf(1L << 53);
+    /** Longest text read as a date or a date and time. */
+    static final int MAX_DATE_TEXT = 40;
+    /** Dates and times outside these years are not plausible, and some cannot be stored by PostgreSQL. */
+    static final int MIN_YEAR = 1800;
+    static final int MAX_YEAR = 2200;
+    /** Longest part of a wrong value quoted in a rejection detail. */
+    private static final int MAX_QUOTED = 60;
+
     /** {@inheritDoc} */
     @Override
     public ListingRecord normalize(JsonNode raw, Set<String> supportedCounties) {
@@ -45,13 +65,14 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
             throw reject(ListingRejectionReason.NOT_AN_OBJECT, "the record is not a JSON object");
         }
 
-        // Identity: property_id is required; listing_id is empty when the home was never listed
-        String propertyId = text(raw.path("property_id"), "property_id", MAX_IDENTIFIER,
+        // Identity: property_id is required; listing_id is empty when the home was never listed. An identifier sent
+        // as a JSON number (2971234567.0, as a pandas float column writes it) is read as its digits, "2971234567"
+        String propertyId = identifier(raw.path("property_id"), "property_id", MAX_IDENTIFIER,
                 ListingRejectionReason.INVALID_IDENTIFIER);
-        if (propertyId == null) {
+        if (propertyId == null || propertyId.isEmpty()) {
             throw reject(ListingRejectionReason.MISSING_PROPERTY_ID, "property_id is missing");
         }
-        String listingId = text(raw.path("listing_id"), "listing_id", MAX_IDENTIFIER,
+        String listingId = identifier(raw.path("listing_id"), "listing_id", MAX_IDENTIFIER,
                 ListingRejectionReason.INVALID_IDENTIFIER);
 
         // Status: rentals are out of scope
@@ -87,19 +108,21 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         JsonNode tax = raw.path("tax_record");
         JsonNode flags = raw.path("flags");
         JsonNode description = raw.path("description");
-        String publicRecordId = text(tax.path("public_record_id"), "tax_record.public_record_id", 60);
+        String publicRecordId = identifier(tax.path("public_record_id"), "tax_record.public_record_id", 60,
+                ListingRejectionReason.TEXT_TOO_LONG);
         if (publicRecordId == null) {
-            publicRecordId = text(tax.path("cl_id"), "tax_record.cl_id", 60);
+            publicRecordId = identifier(tax.path("cl_id"), "tax_record.cl_id", 60, ListingRejectionReason.TEXT_TOO_LONG);
         }
 
         return new ListingRecord(
                 propertyId,
                 listingId == null ? "" : listingId,
-                text(source.path("listing_id"), "source.listing_id", 40),
+                identifier(source.path("listing_id"), "source.listing_id", 40, ListingRejectionReason.TEXT_TOO_LONG),
                 text(source.path("id"), "source.id", 40),
                 text(raw.path("permalink"), "permalink", 2000),
                 publicRecordId,
-                text(tax.path("tax_parcel_id"), "tax_record.tax_parcel_id", 60),
+                identifier(tax.path("tax_parcel_id"), "tax_record.tax_parcel_id", 60,
+                        ListingRejectionReason.TEXT_TOO_LONG),
                 status,
                 text(raw.path("mls_status"), "mls_status", 40),
                 bool(flags.path("is_pending")),
@@ -153,7 +176,10 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         return text(node, field, maxLength, ListingRejectionReason.TEXT_TOO_LONG);
     }
 
-    /** Trimmed text; null when missing; rejected with the given reason when too long or not a plain value. */
+    /**
+     * Trimmed text; null when missing; rejected with the given reason when too long or not a plain value, and as
+     * INVALID_TEXT when it holds a NUL character, which PostgreSQL text cannot store.
+     */
     private static String text(JsonNode node, String field, int maxLength, ListingRejectionReason tooLong) {
         if (missing(node)) {
             return null;
@@ -165,7 +191,39 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         if (value.length() > maxLength) {
             throw reject(tooLong, field + " is longer than " + maxLength + " characters");
         }
+        if (value.indexOf('\0') >= 0) {
+            throw reject(ListingRejectionReason.INVALID_TEXT, field + " contains a NUL character");
+        }
         return value;
+    }
+
+    /**
+     * A source identifier: text as given, or a JSON number written as its digits (2971234567.0 and 2971234567 both
+     * give "2971234567", like the text "2971234567"). A number that is not whole, or a floating-point number above
+     * 2^53 (no longer exact once read), is rejected as INVALID_IDENTIFIER; a text identifier is never rewritten.
+     */
+    private static String identifier(JsonNode node, String field, int maxLength, ListingRejectionReason tooLong) {
+        if (missing(node) || !node.isNumber()) {
+            return text(node, field, maxLength, tooLong);
+        }
+        BigDecimal value;
+        try {
+            value = node.decimalValue();
+        } catch (NumberFormatException e) {
+            throw reject(ListingRejectionReason.INVALID_IDENTIFIER, field + " is not a finite number: " + quote(node));
+        }
+        if (value.precision() - value.scale() > maxLength || value.scale() > MAX_DECIMALS) {
+            throw reject(tooLong, field + " is longer than " + maxLength + " characters");
+        }
+        if (node.isFloatingPointNumber() && value.abs().compareTo(MAX_EXACT_DOUBLE) > 0) {
+            throw reject(ListingRejectionReason.INVALID_IDENTIFIER, field + " is too large to be read exactly as a "
+                    + "number; send it as text: " + quote(node));
+        }
+        try {
+            return value.stripTrailingZeros().toBigIntegerExact().toString();
+        } catch (ArithmeticException e) {
+            throw reject(ListingRejectionReason.INVALID_IDENTIFIER, field + " is not a whole number: " + quote(node));
+        }
     }
 
     /** Amount in USD with two decimals; null when missing; rejected when not a number, negative or too large. */
@@ -175,11 +233,11 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         }
         BigDecimal value = number(node, field, ListingRejectionReason.INVALID_PRICE);
         if (value.signum() < 0) {
-            throw reject(ListingRejectionReason.INVALID_PRICE, field + " is negative: " + node.asText());
+            throw reject(ListingRejectionReason.INVALID_PRICE, field + " is negative: " + quote(node));
         }
         BigDecimal amount = value.setScale(2, RoundingMode.HALF_UP);
         if (amount.compareTo(limit) >= 0) {
-            throw reject(ListingRejectionReason.INVALID_PRICE, field + " is too large: " + node.asText());
+            throw reject(ListingRejectionReason.INVALID_PRICE, field + " is too large: " + quote(node));
         }
         return amount;
     }
@@ -193,27 +251,45 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         try {
             int whole = value.intValueExact();
             if (whole < 0) {
-                throw reject(ListingRejectionReason.INVALID_NUMBER, field + " is negative: " + node.asText());
+                throw reject(ListingRejectionReason.INVALID_NUMBER, field + " is negative: " + quote(node));
             }
             return whole;
         } catch (ArithmeticException e) {
-            throw reject(ListingRejectionReason.INVALID_NUMBER, field + " is not a whole number: " + node.asText());
+            throw reject(ListingRejectionReason.INVALID_NUMBER, field + " is not a whole number: " + quote(node));
         }
     }
 
-    /** A JSON number, or a text holding one. */
+    /**
+     * A JSON number, or a text holding one, checked before any rounding or conversion: rejected with the given reason
+     * when it is not finite (1e999 is read by JSON as infinity), when the text is over {@value #MAX_NUMBER_TEXT}
+     * characters, or when it has more than {@value #MAX_INTEGER_DIGITS} digits before the decimal point or
+     * {@value #MAX_DECIMALS} after it ("1e300000000", "1e-999999999"). Each of these checks is instant.
+     */
     private static BigDecimal number(JsonNode node, String field, ListingRejectionReason reason) {
+        BigDecimal value = null;
         if (node.isNumber()) {
-            return node.decimalValue();
-        }
-        if (node.isTextual()) {
             try {
-                return new BigDecimal(node.asText().trim());
+                value = node.decimalValue();
+            } catch (NumberFormatException e) {
+                throw reject(reason, field + " is not a finite number: " + quote(node));
+            }
+        } else if (node.isTextual() && node.asText().trim().length() <= MAX_NUMBER_TEXT) {
+            try {
+                value = new BigDecimal(node.asText().trim());
             } catch (NumberFormatException e) {
                 // rejected below
             }
         }
-        throw reject(reason, field + " is not a number: " + node);
+        if (value == null) {
+            throw reject(reason, field + " is not a number: " + quote(node));
+        }
+        if (value.signum() == 0) {
+            return BigDecimal.ZERO;
+        }
+        if (value.precision() - value.scale() > MAX_INTEGER_DIGITS || value.scale() > MAX_DECIMALS) {
+            throw reject(reason, field + " is not a plausible number: " + quote(node));
+        }
+        return value;
     }
 
     /** Latitude or longitude with six decimals; rejected when out of range. */
@@ -223,7 +299,7 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         }
         BigDecimal value = number(node, field, ListingRejectionReason.INVALID_LOCATION);
         if (value.abs().compareTo(BigDecimal.valueOf(range)) > 0) {
-            throw reject(ListingRejectionReason.INVALID_LOCATION, field + " is out of range: " + node.asText());
+            throw reject(ListingRejectionReason.INVALID_LOCATION, field + " is out of range: " + quote(node));
         }
         return value.setScale(6, RoundingMode.HALF_UP);
     }
@@ -250,6 +326,9 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
                 continue;
             }
             String value = tag.asText().trim();
+            if (value.indexOf('\0') >= 0) {
+                throw reject(ListingRejectionReason.INVALID_TEXT, "tags contains a NUL character");
+            }
             String lower = value.toLowerCase(Locale.ROOT);
             if (FINANCING_WORDS.stream().noneMatch(lower::contains) && !tags.contains(value)) {
                 tags.add(value);
@@ -260,13 +339,24 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
 
     /**
      * A date and time in UTC. Accepts 2026-10-05T14:00:00Z, with an offset or fractions of a second, without a zone
-     * (read as UTC), with a space instead of T, or a date alone (midnight UTC).
+     * (read as UTC), with a space instead of T, or a date alone (midnight UTC). Rejected outside the years
+     * {@value #MIN_YEAR} to {@value #MAX_YEAR}.
      */
     private static Instant instant(JsonNode node, String field) {
         if (missing(node)) {
             return null;
         }
         String value = node.asText().trim().replace(' ', 'T');
+        Instant instant = value.length() > MAX_DATE_TEXT ? null : parseInstant(value);
+        if (instant == null) {
+            throw reject(ListingRejectionReason.INVALID_DATE, field + " is not a date: " + quote(node));
+        }
+        checkYear(instant.atOffset(ZoneOffset.UTC).getYear(), node, field);
+        return instant;
+    }
+
+    /** The instant written in one of the accepted formats; null when none fits. */
+    private static Instant parseInstant(String value) {
         try {
             return OffsetDateTime.parse(value).toInstant();
         } catch (DateTimeParseException e) {
@@ -280,20 +370,33 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         try {
             return LocalDate.parse(value).atStartOfDay(ZoneOffset.UTC).toInstant();
         } catch (DateTimeParseException e) {
-            throw reject(ListingRejectionReason.INVALID_DATE, field + " is not a date: " + node.asText());
+            return null;
         }
     }
 
-    /** A calendar date: 2019-06-12, or the date part of 2019-06-12T00:00:00Z. */
+    /**
+     * A calendar date: 2019-06-12, or the date part of 2019-06-12T00:00:00Z. Rejected outside the years
+     * {@value #MIN_YEAR} to {@value #MAX_YEAR}.
+     */
     private static LocalDate date(JsonNode node, String field) {
         if (missing(node)) {
             return null;
         }
         String value = node.asText().trim();
+        LocalDate date;
         try {
-            return LocalDate.parse(value.length() > 10 ? value.substring(0, 10) : value);
+            date = LocalDate.parse(value.length() > 10 ? value.substring(0, 10) : value);
         } catch (DateTimeParseException e) {
-            throw reject(ListingRejectionReason.INVALID_DATE, field + " is not a date: " + node.asText());
+            throw reject(ListingRejectionReason.INVALID_DATE, field + " is not a date: " + quote(node));
+        }
+        checkYear(date.getYear(), node, field);
+        return date;
+    }
+
+    private static void checkYear(int year, JsonNode node, String field) {
+        if (year < MIN_YEAR || year > MAX_YEAR) {
+            throw reject(ListingRejectionReason.INVALID_DATE, field + " is outside the years " + MIN_YEAR + " to "
+                    + MAX_YEAR + ": " + quote(node));
         }
     }
 
@@ -308,7 +411,7 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         }
         if (!value.matches("\\d{5}")) {
             throw reject(ListingRejectionReason.INVALID_LOCATION,
-                    "location.county.fips_code is not 5 digits: " + node.asText());
+                    "location.county.fips_code is not 5 digits: " + quote(node));
         }
         return value;
     }
@@ -321,7 +424,7 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         String value = node.asText().trim();
         if (!value.matches("\\d{5}(-\\d{4})?")) {
             throw reject(ListingRejectionReason.INVALID_LOCATION,
-                    "location.address.postal_code is not a ZIP code: " + node.asText());
+                    "location.address.postal_code is not a ZIP code: " + quote(node));
         }
         return value.substring(0, 5);
     }
@@ -334,9 +437,15 @@ public class ListingNormalizationServiceImpl implements ListingNormalizationServ
         String value = node.asText().trim().toUpperCase(Locale.ROOT);
         if (!value.matches("[A-Z]{2}")) {
             throw reject(ListingRejectionReason.INVALID_LOCATION,
-                    "location.address.state_code is not 2 letters: " + node.asText());
+                    "location.address.state_code is not 2 letters: " + quote(node));
         }
         return value;
+    }
+
+    /** The value as written, cut to {@value #MAX_QUOTED} characters, for a rejection detail. */
+    private static String quote(JsonNode node) {
+        String text = node.isValueNode() ? node.asText() : node.toString();
+        return text.length() > MAX_QUOTED ? text.substring(0, MAX_QUOTED) + "..." : text;
     }
 
     private static InvalidListingRecordException reject(ListingRejectionReason reason, String detail) {

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SCRUM-119 Listing import",
-    "description": "Manual checks for POST /api/admin/listings/import and GET /api/admin/listings (SCRUM-119). Variables: baseUrl, keycloakUrl (realm), clientId, adminUser/adminPassword (realm role admin), user/password (no admin role); passwords stay empty in the file. Folders 0 to 3 write nothing and run on any database. Folder 3 expects 409 while REALTOR_COM is PENDING. Folder 4 WRITES listings: run it only on a LOCAL database with V63 applied, county 12086 in counties, and REALTOR_COM set to AUTHORIZED in that local database; never on the shared database before the product owner's decision. Each run of 41 uses a new property_id (PM + time), so folder 4 can be run again.",
+    "description": "Manual checks for POST /api/admin/listings/import and GET /api/admin/listings (SCRUM-119). Variables: baseUrl, keycloakUrl (realm), clientId, adminUser/adminPassword (realm role admin), user/password (no admin role); passwords stay empty in the file. Folders 0 to 3 write nothing and run on any database. Folder 3 expects 409 while REALTOR_COM is PENDING. Folder 4 WRITES listings: run it only on a LOCAL database with V66 applied, county 12086 in counties, and REALTOR_COM set to AUTHORIZED in that local database; never on the shared database before the product owner's decision. Each run of 41 uses a new property_id (PM + time), so folder 4 can be run again.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -767,7 +767,7 @@
       ]
     },
     {
-      "name": "4 Import flow (LOCAL database only: V63 applied, REALTOR_COM AUTHORIZED)",
+      "name": "4 Import flow (LOCAL database only: V66 applied, REALTOR_COM AUTHORIZED)",
       "item": [
         {
           "name": "41 Import a file: 2 homes kept, 4 rejected with their reason",
@@ -810,7 +810,7 @@
                   "pm.test('rejected = 4', () => pm.expect(d.rejected).to.eql(4));",
                   "const n = (r) => d.rejectionCounts.find(c => c.reason === r).count;",
                   "pm.test('each reason counted', () => { pm.expect(n('MISSING_PROPERTY_ID')).to.eql(1); pm.expect(n('INVALID_PRICE')).to.eql(1); pm.expect(n('RENTAL_OUT_OF_SCOPE')).to.eql(1); pm.expect(n('DUPLICATE_IN_FILE')).to.eql(1); });",
-                  "pm.test('every reason listed, 0 included', () => pm.expect(d.rejectionCounts.length).to.eql(13));",
+                  "pm.test('every reason listed, 0 included', () => pm.expect(d.rejectionCounts.length).to.eql(14));",
                   "pm.test('rejections give the position in the file', () => pm.expect(d.rejections.map(r => r.index)).to.eql([2, 3, 4, 5]));",
                   "pm.test('import recorded', () => pm.expect(d.importId).to.be.a('number'));"
                 ]

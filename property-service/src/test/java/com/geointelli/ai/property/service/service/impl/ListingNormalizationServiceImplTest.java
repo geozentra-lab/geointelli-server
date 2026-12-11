@@ -3,8 +3,10 @@ package com.geointelli.ai.property.service.service.impl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -219,5 +221,103 @@ class ListingNormalizationServiceImplTest {
         ObjectNode georgia = home();
         ((ObjectNode) georgia.path("location").path("county")).put("fips_code", "13121");
         assertEquals(ListingRejectionReason.UNSUPPORTED_COUNTY, rejected(georgia));
+    }
+
+    @Test
+    @DisplayName("When a number is infinite, absurdly large or absurdly precise, then only the record is rejected, at once")
+    void whenImpossibleNumber_thenRejectedAtOnce() throws Exception {
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            ObjectNode infinite = (ObjectNode) JSON.readTree(home().toString().replace("\"list_price\":450000",
+                    "\"list_price\":1e999"));
+            assertEquals(ListingRejectionReason.INVALID_PRICE, rejected(infinite));
+
+            for (String value : List.of("1e999999999", "1e300000000", "1e-999999999", "NaN", "Infinity",
+                    "1".repeat(41))) {
+                ObjectNode price = home();
+                price.put("list_price", value);
+                assertEquals(ListingRejectionReason.INVALID_PRICE, rejected(price), value);
+            }
+
+            ObjectNode beds = home();
+            ((ObjectNode) beds.path("description")).put("beds", "1e400");
+            assertEquals(ListingRejectionReason.INVALID_NUMBER, rejected(beds));
+
+            ObjectNode latitude = home();
+            ((ObjectNode) latitude.path("location").path("address").path("coordinate")).put("lat", "1e-999999999");
+            assertEquals(ListingRejectionReason.INVALID_LOCATION, rejected(latitude));
+        });
+
+        ObjectNode precise = home();
+        precise.put("list_price", "450000.004");
+        precise.put("last_sold_price", "3.1e5");
+        ListingRecord l = service.normalize(precise, COUNTIES);
+        assertEquals(new BigDecimal("450000.00"), l.askingPrice());
+        assertEquals(new BigDecimal("310000.00"), l.lastSoldPrice());
+    }
+
+    @Test
+    @DisplayName("When a text holds a NUL character inside, then the record is rejected (PostgreSQL cannot store it)")
+    void whenNulCharacter_thenRejected() throws Exception {
+        ObjectNode line = home();
+        ((ObjectNode) line.path("location").path("address")).put("line", "1234 NW\0 5th Ave");
+        assertEquals(ListingRejectionReason.INVALID_TEXT, rejected(line));
+
+        ObjectNode id = home();
+        id.put("property_id", "98765" + '\0' + "43210");
+        assertEquals(ListingRejectionReason.INVALID_TEXT, rejected(id));
+
+        ObjectNode tag = home();
+        tag.putArray("tags").add("po" + '\0' + "ol");
+        assertEquals(ListingRejectionReason.INVALID_TEXT, rejected(tag));
+    }
+
+    @Test
+    @DisplayName("When a date is outside the years 1800 to 2200, then the record is rejected")
+    void whenDateOutOfRange_thenRejected() throws Exception {
+        for (String value : List.of("0001-01-01T00:00:00Z", "+999999999-12-31T23:59:59Z", "1799-12-31",
+                "2201-01-01 00:00:00", "2026-10-05T14:00:00Z" + " ".repeat(10) + "x".repeat(40))) {
+            ObjectNode listed = home();
+            listed.put("list_date", value);
+            assertEquals(ListingRejectionReason.INVALID_DATE, rejected(listed), value);
+        }
+        ObjectNode sold = home();
+        sold.put("last_sold_date", "1799-12-31");
+        assertEquals(ListingRejectionReason.INVALID_DATE, rejected(sold));
+
+        ObjectNode edges = home();
+        edges.put("list_date", "1800-01-01");
+        edges.put("last_sold_date", "2200-12-31");
+        ListingRecord l = service.normalize(edges, COUNTIES);
+        assertEquals(Instant.parse("1800-01-01T00:00:00Z"), l.listedAt());
+        assertEquals(LocalDate.of(2200, 12, 31), l.lastSoldAt());
+    }
+
+    @Test
+    @DisplayName("When identifiers come as JSON numbers, then whole ones are read as their digits, others rejected")
+    void whenNumericIdentifiers_thenDigits() throws Exception {
+        ObjectNode numbers = (ObjectNode) JSON.readTree(home().toString()
+                .replace("\"property_id\":\"9876543210\"", "\"property_id\":9876543210.0")
+                .replace("\"listing_id\":\"2971234567\",\"status\"", "\"listing_id\":2971234567,\"status\"")
+                .replace("\"listing_id\":\"A11223344\"", "\"listing_id\":11223344.0"));
+        ListingRecord l = service.normalize(numbers, COUNTIES);
+        assertEquals("9876543210", l.sourcePropertyId());
+        assertEquals("2971234567", l.sourceListingId());
+        assertEquals("11223344", l.mlsNumber());
+
+        ObjectNode text = home();
+        text.put("property_id", "9876543210.0");
+        assertEquals("9876543210.0", service.normalize(text, COUNTIES).sourcePropertyId());
+
+        ObjectNode fraction = home();
+        fraction.put("listing_id", 2971234567.5);
+        assertEquals(ListingRejectionReason.INVALID_IDENTIFIER, rejected(fraction));
+
+        ObjectNode inexact = (ObjectNode) JSON.readTree(home().toString()
+                .replace("\"property_id\":\"9876543210\"", "\"property_id\":12345678901234567890.0"));
+        assertEquals(ListingRejectionReason.INVALID_IDENTIFIER, rejected(inexact));
+
+        ObjectNode infinite = (ObjectNode) JSON.readTree(home().toString()
+                .replace("\"property_id\":\"9876543210\"", "\"property_id\":1e999"));
+        assertEquals(ListingRejectionReason.INVALID_IDENTIFIER, rejected(infinite));
     }
 }

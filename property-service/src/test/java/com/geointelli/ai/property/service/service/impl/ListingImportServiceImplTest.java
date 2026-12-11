@@ -119,7 +119,7 @@ class ListingImportServiceImplTest {
         assertEquals(3, result.rejected());
         assertEquals(result.read(), result.created() + result.updated() + result.unchanged() + result.older()
                 + result.rejected());
-        assertEquals(13, result.rejectionCounts().size());
+        assertEquals(14, result.rejectionCounts().size());
         assertEquals(List.of(2, 3, 4), result.rejections().stream().map(r -> r.index()).toList());
         assertEquals(List.of("MISSING_PROPERTY_ID", "DUPLICATE_IN_FILE", "INVALID_PRICE"),
                 result.rejections().stream().map(r -> r.reason()).toList());
@@ -143,9 +143,9 @@ class ListingImportServiceImplTest {
         when(listings.insertImport(any(), anyString())).thenReturn(7L);
         Instant stored = Instant.parse("2026-11-18T09:30:00Z");
         when(listings.findStored(eq("REALTOR_COM"), any())).thenReturn(Map.of(
-                new Key("1", "11"), new Stored(101L, stored, hashes.get("1")),
-                new Key("2", "21"), new Stored(102L, stored, hashes.get("2")),
-                new Key("3", "31"), new Stored(103L, Instant.parse("2026-12-01T00:00:00Z"), "other")));
+                new Key("1", "11"), new Stored(101L, stored, COLLECTED, hashes.get("1")),
+                new Key("2", "21"), new Stored(102L, stored, COLLECTED, hashes.get("2")),
+                new Key("3", "31"), new Stored(103L, Instant.parse("2026-12-01T00:00:00Z"), COLLECTED, "other")));
 
         ListingImportResultDTO result = run(List.of(
                 home("1", "11"),                                   // same values: unchanged
@@ -160,6 +160,110 @@ class ListingImportServiceImplTest {
         List<Write> updates = written(false);
         assertEquals(102L, updates.get(0).id());
         assertEquals("12", written(true).get(0).listing().sourceListingId());
+        // the unchanged row is confirmed by this file, the older one only seen
+        verify(listings).confirm(List.of(101L), COLLECTED);
+        verify(listings).markSeen(List.of(103L), COLLECTED);
+    }
+
+    /** A service whose stored rows are the given ones, keyed by property id with listing id "11". */
+    private void storedRows(Map<String, Stored> rows) {
+        listings = mock(ListingJdbcRepository.class);
+        service = new ListingImportServiceImpl(sources, listings, new ListingNormalizationServiceImpl(), scopes,
+                JSON, mock(PlatformTransactionManager.class));
+        when(listings.findCountyFips()).thenReturn(Set.of("12086"));
+        when(listings.insertImport(any(), anyString())).thenReturn(7L);
+        Map<Key, Stored> byKey = new java.util.HashMap<>();
+        rows.forEach((propertyId, row) -> byKey.put(new Key(propertyId, "11"), row));
+        when(listings.findStored(eq("REALTOR_COM"), any())).thenReturn(byKey);
+    }
+
+    @Test
+    @DisplayName("When last_update_date cannot decide, then a record from a file collected earlier is older")
+    void whenDatesCannotDecide_thenCollectionTimeDecides() {
+        Instant date = Instant.parse("2026-11-18T09:30:00Z");
+        Instant earlier = COLLECTED.minusSeconds(3600);
+        Instant later = COLLECTED.plusSeconds(3600);
+        storedRows(Map.of(
+                "1", new Stored(101L, date, later, "other"),     // same date, stored file newer: older
+                "2", new Stored(102L, date, earlier, "other"),   // same date, stored file older: updated
+                "3", new Stored(103L, null, later, "other"),     // stored date unknown, stored file newer: older
+                "4", new Stored(104L, date, later, "other"),     // incoming date unknown, stored file newer: older
+                "5", new Stored(105L, Instant.parse("2026-11-01T00:00:00Z"), later, "other"))); // newer by date
+
+        ObjectNode noDate = home("4", "11");
+        noDate.remove("last_update_date");
+        ListingImportResultDTO result = run(List.of(home("1", "11"), home("2", "11"), home("3", "11"), noDate,
+                home("5", "11")));
+
+        assertEquals(3, result.older());
+        assertEquals(2, result.updated());
+        assertEquals(List.of(102L, 105L), written(false).stream().map(Write::id).toList());
+        verify(listings).markSeen(List.of(101L, 103L, 104L), COLLECTED);
+    }
+
+    @Test
+    @DisplayName("The older rule: the source's date when both are known and differ, otherwise the collection times")
+    void isOlderRule() {
+        Instant d1 = Instant.parse("2026-11-01T00:00:00Z");
+        Instant d2 = Instant.parse("2026-11-02T00:00:00Z");
+        Instant c1 = Instant.parse("2026-11-10T00:00:00Z");
+        Instant c2 = Instant.parse("2026-11-11T00:00:00Z");
+
+        assertTrue(ListingImportServiceImpl.isOlder(d1, c2, new Stored(1L, d2, c1, "h")));     // older by date
+        assertTrue(!ListingImportServiceImpl.isOlder(d2, c1, new Stored(1L, d1, c2, "h")));    // newer by date
+        assertTrue(ListingImportServiceImpl.isOlder(d1, c1, new Stored(1L, d1, c2, "h")));     // same date
+        assertTrue(!ListingImportServiceImpl.isOlder(d1, c2, new Stored(1L, d1, c1, "h")));
+        assertTrue(ListingImportServiceImpl.isOlder(null, c1, new Stored(1L, d1, c2, "h")));   // a date missing
+        assertTrue(ListingImportServiceImpl.isOlder(d2, c1, new Stored(1L, null, c2, "h")));
+        assertTrue(!ListingImportServiceImpl.isOlder(null, c2, new Stored(1L, null, c2, "h"))); // same file time
+    }
+
+    @Test
+    @DisplayName("When a file has the same listing twice, then the one updated last at the source is kept")
+    void whenDuplicateInFile_thenNewestKept() {
+        ObjectNode first = home("1", "11");
+        ObjectNode newer = home("1", "11").put("list_price", 430000).put("last_update_date", "2026-11-19T00:00:00Z");
+        ObjectNode undated = home("2", "21");
+        undated.remove("last_update_date");
+        ObjectNode datedRepeat = home("2", "21").put("list_price", 1);
+        List<JsonNode> records = new ArrayList<>();
+        records.add(first);                                   // 0: replaced by 2
+        records.add(home(null, "31"));                        // 1: MISSING_PROPERTY_ID
+        records.add(newer);                                   // 2: kept
+        records.add(undated);                                 // 3: kept (dates unknown: first wins)
+        records.add(datedRepeat);                             // 4: rejected
+        records.add(home("1", "11"));                         // 5: older than 2, rejected
+
+        ListingImportResultDTO result = run(records);
+
+        assertEquals(2, result.created());
+        assertEquals(4, result.rejected());
+        assertEquals(List.of(0, 1, 4, 5), result.rejections().stream().map(r -> r.index()).toList());
+        assertEquals(List.of("DUPLICATE_IN_FILE", "MISSING_PROPERTY_ID", "DUPLICATE_IN_FILE", "DUPLICATE_IN_FILE"),
+                result.rejections().stream().map(r -> r.reason()).toList());
+        List<Write> inserts = written(true);
+        assertEquals(new java.math.BigDecimal("430000.00"), inserts.get(0).listing().askingPrice());
+        assertEquals(new java.math.BigDecimal("450000.00"), inserts.get(1).listing().askingPrice());
+    }
+
+    @Test
+    @DisplayName("When a file has impossible numbers, dates or text, then only those records are rejected")
+    void whenBadValues_thenOnlyTheirRecordsRejected() throws Exception {
+        List<JsonNode> records = new ArrayList<>();
+        records.add(home("1", "11"));
+        records.add(JSON.readTree("{\"property_id\":\"2\",\"status\":\"for_sale\",\"list_price\":1e999,"
+                + "\"location\":{\"county\":{\"fips_code\":\"12086\"}}}"));
+        records.add(home("3", "31").put("list_price", "1e999999999"));
+        records.add(home("4", "41").put("list_price", "1e300000000"));
+        records.add(home("5", "51").put("list_date", "+999999999-12-31T23:59:59Z"));
+        records.add(home("6", "61").put("mls_status", "Act\u0000ive"));
+
+        ListingImportResultDTO result = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(5), () -> run(records));
+
+        assertEquals(1, result.created());
+        assertEquals(List.of("INVALID_PRICE", "INVALID_PRICE", "INVALID_PRICE", "INVALID_DATE", "INVALID_TEXT"),
+                result.rejections().stream().map(r -> r.reason()).toList());
     }
 
     @Test
@@ -186,7 +290,7 @@ class ListingImportServiceImplTest {
     }
 
     @Test
-    @DisplayName("When migration V63 is not applied, then 409")
+    @DisplayName("When migration V66 is not applied, then 409")
     void whenNoTable_thenConflict() {
         when(scopes.hasTable("listings")).thenReturn(false);
 
@@ -210,6 +314,8 @@ class ListingImportServiceImplTest {
                 new ListingImportRequest(" ", null, COLLECTED, List.of()), "admin"));
         assertThrows(IllegalArgumentException.class, () -> service.importListings(
                 new ListingImportRequest("REALTOR_COM", "x".repeat(201), COLLECTED, List.of()), "admin"));
+        assertThrows(IllegalArgumentException.class, () -> service.importListings(
+                new ListingImportRequest("REALTOR_COM", "a\u0000.json", COLLECTED, List.of()), "admin"));
         List<JsonNode> tooMany = java.util.Collections.nCopies(10_001, JSON.createObjectNode());
         assertThrows(IllegalArgumentException.class, () -> service.importListings(
                 new ListingImportRequest("REALTOR_COM", null, COLLECTED, tooMany), "admin"));
