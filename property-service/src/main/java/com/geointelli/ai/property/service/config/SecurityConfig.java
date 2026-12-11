@@ -129,7 +129,7 @@ public class SecurityConfig {
             requests.requestMatchers(HttpMethod.GET, "/api/properties/**", "/api/addresses/**", "/api/parcels/**",
                     "/api/locations/**", "/api/map/**", "/api/images/property/*", "/api/predictions/bypropertyid",
                     "/api/market-evidence", "/api/economic-indicators", "/api/economic-indicators/**",
-                    "/api/market-statistics/**", "/api/search/**")
+                    "/api/market-statistics/**", "/api/markets/*/summary", "/api/search/**")
                     .authenticated();
             requests.requestMatchers(HttpMethod.POST, "/api/properties/*/favorite", "/api/properties/compare",
                     "/api/calculations/mortgage", "/api/calculations/affordability",
