@@ -18,6 +18,7 @@ import com.geointelli.ai.property.service.enums.IngestionDataset;
 import com.geointelli.ai.property.service.service.IngestionJobContext;
 import com.geointelli.ai.property.service.service.IngestionJobService.Counters;
 import com.geointelli.ai.property.service.service.IngestionJobWorker;
+import com.geointelli.ai.property.service.service.PlaceSearchIndexService;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.InvalidReferenceRowException;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.LoadRequest;
@@ -29,7 +30,9 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Runs environmental reference jobs (SCRUM-201): one file per job, loaded by {@link ReferenceDataImportService} in
  * ONE transaction together with the job's counters and checkpoint. A failure leaves the previous rows of the county
- * or state untouched, and a retry simply loads the same stored file again (a load replaces its scope).
+ * or state untouched, and a retry simply loads the same stored file again (a load replaces its scope). After a
+ * places, ZCTA or neighborhoods file, the place-name index of the map search is rebuilt (SCRUM-219); a failed rebuild
+ * is logged and never fails the job.
  */
 @Service
 @Slf4j
@@ -45,12 +48,14 @@ public class ReferenceDataIngestionJobWorker implements IngestionJobWorker {
     private final ReferenceDataImportService importer;
     private final ReferenceDataScopeService scopes;
     private final ObjectMapper objectMapper;
+    private final PlaceSearchIndexService placeSearchIndex;
 
     public ReferenceDataIngestionJobWorker(ReferenceDataImportService importer, ReferenceDataScopeService scopes,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, PlaceSearchIndexService placeSearchIndex) {
         this.importer = importer;
         this.scopes = scopes;
         this.objectMapper = objectMapper;
+        this.placeSearchIndex = placeSearchIndex;
     }
 
     @Override
@@ -119,6 +124,9 @@ public class ReferenceDataIngestionJobWorker implements IngestionJobWorker {
         }
         log.info("Reference data job {} loaded {} ({} rows, {} table rows, {} without geometry)", job.getId(), name,
             result[0].rowsLoaded(), result[0].rowsWritten(), result[0].rowsWithoutGeometry());
+        if (PlaceSearchIndexService.SOURCE_DATASETS.contains(dataset)) {
+            placeSearchIndex.refreshQuietly("after reference data job " + job.getId() + " (" + dataset + ")");
+        }
         return Result.completed();
     }
 

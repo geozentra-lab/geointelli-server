@@ -23,6 +23,11 @@ public enum ImportJobType {
      * ({@code /api/property-school-analysis/assign}, {@code calculate-all?version=2}, SCRUM-203); no input file.
      */
     SCHOOL_SCORING(true, "Background school assignment and school score v2 (SCRUM-203) persisted in ingestion_jobs"),
+    /**
+     * Monthly sale prices by ZIP and county computed from our recorded sales
+     * ({@code /api/admin/market-evidence/recorded-sales/refresh} and its daily schedule, SCRUM-220); no input file.
+     */
+    RECORDED_SALE_STATISTICS(true, "Background monthly sale prices from recorded sales (SCRUM-220) persisted in ingestion_jobs"),
     /** Legacy address-matched image loader ({@code /api/images/import/*}); runs without a job record. */
     PROPERTY_IMAGE_CSV_IMPORT(false, "Legacy image CSV loader started without a job ID; no job record is persisted");
 

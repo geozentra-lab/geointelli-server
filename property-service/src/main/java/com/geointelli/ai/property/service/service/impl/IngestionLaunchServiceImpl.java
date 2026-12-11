@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -290,6 +291,33 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
             job.setSourceState(county.state());
         }
         job.setInputStorage("NONE");
+        job.setCreatedBy(createdBy);
+        return queue(job);
+    }
+
+    @Override
+    public ImportJobDTO startRecordedSalePrices(YearMonth from, YearMonth to, String createdBy) {
+        if (from == null || to == null) throw new IllegalArgumentException("from and to are required (yyyy-MM)");
+        if (from.isBefore(YearMonth.from(RecordedSaleRules.EARLIEST_SALE))) {
+            throw new IllegalArgumentException("from must be 1900-01 or later");
+        }
+        if (to.isBefore(from)) throw new IllegalArgumentException("to must not be before from");
+        YearMonth current = YearMonth.now(RecordedSaleRules.ZONE);
+        if (to.isAfter(current)) throw new IllegalArgumentException("to must not be after the current month " + current);
+        if (!referenceScopes.hasTable(MARKET_EVIDENCE_TABLE)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "The table " + MARKET_EVIDENCE_TABLE + " is missing: apply migration V48 first");
+        }
+        requireNoActiveJob(IngestionDataset.RECORDED_SALE_PRICES);
+
+        IngestionJob job = new IngestionJob();
+        job.setId(UUID.randomUUID());
+        job.setJobType(ImportJobType.RECORDED_SALE_STATISTICS);
+        job.setDataset(IngestionDataset.RECORDED_SALE_PRICES);
+        job.setStatus(IngestionJobStatus.QUEUED);
+        job.setInputStorage("NONE");
+        job.setParametersJson(objectMapper.createObjectNode().put("from", from.toString()).put("to", to.toString())
+            .toString());
         job.setCreatedBy(createdBy);
         return queue(job);
     }

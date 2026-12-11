@@ -35,6 +35,7 @@ import com.geointelli.ai.property.service.entity.MarketEvidenceType;
 import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
 import com.geointelli.ai.property.service.entity.MarketObservationKind;
 import com.geointelli.ai.property.service.repository.EconomicIndicatorJdbcRepository;
+import com.geointelli.ai.property.service.repository.JdbcRecordedSaleRepository;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
 import com.geointelli.ai.property.service.service.ReferenceDataScopeService;
 
@@ -51,6 +52,7 @@ class MarketInventoryDemandServiceImplTest {
     private static final String A = "PROV_A";
     private static final String B = "PROV_B";
     private static final String WEEKLY = "PROV_WEEKLY";
+    private static final String RECORDED = JdbcRecordedSaleRepository.SOURCE;
 
     private final MarketEvidenceObservationRepository observations = mock(MarketEvidenceObservationRepository.class);
     private final EconomicIndicatorJdbcRepository economicIndicators = mock(EconomicIndicatorJdbcRepository.class);
@@ -294,6 +296,44 @@ class MarketInventoryDemandServiceImplTest {
         assertThat(fromB.getPeriodFrom()).isEqualTo(LocalDate.of(2025, 5, 1));
         assertThat(fromB.getPeriodTo()).isEqualTo(LocalDate.of(2026, 4, 30));
         verify(observations, never()).findLatestPeriodEnd(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Our recorded sales (SCRUM-220) neither set the default period nor are chosen unless asked for, even "
+            + "with more and newer months")
+    void recordedSalesOnlyWhenAsked() {
+        // newest first: recorded sales of December back to July 2026, then provider A's June
+        List<MarketEvidenceObservation> newestFirst = new ArrayList<>();
+        for (int m = 12; m >= 7; m--) newestFirst.add(sales(RECORDED, YearMonth.of(2026, m), 900));
+        newestFirst.add(sales(A, YearMonth.of(2026, 6), 100));
+        PageRequest first = PageRequest.of(0, 100);
+        when(observations.findMarket(COUNTY, MIAMI_DADE, null, null, null, null, first))
+                .thenReturn(new PageImpl<>(newestFirst, first, newestFirst.size()));
+        // the twelve months to June 2026: A has six, the recorded sales all twelve
+        List<MarketEvidenceObservation> rows = new ArrayList<>(sixMonthsOfA());
+        for (YearMonth month = YearMonth.of(2025, 7); !month.isAfter(YearMonth.of(2026, 6)); month = month.plusMonths(1)) {
+            rows.add(sales(RECORDED, month, 900));
+        }
+        givenPeriod(COUNTY, MIAMI_DADE, LocalDate.of(2025, 7, 1), JUN_30, rows);
+        givenPeriod(COUNTY, MIAMI_DADE, JAN_1, JUN_30, rows.stream()
+                .filter(o -> !o.getPeriodStart().isBefore(JAN_1)).toList());
+
+        MarketInventoryDemandDTO chosen = service.getInventoryDemand(COUNTY, MIAMI_DADE, null, null, null);
+
+        assertThat(chosen.getPeriodFrom()).isEqualTo(LocalDate.of(2025, 7, 1));
+        assertThat(chosen.getPeriodTo()).isEqualTo(JUN_30);
+        assertThat(chosen.getSource()).isEqualTo(A);
+        assertThat(chosen.getOtherSources()).containsExactly(RECORDED);
+        assertThat(indicator(chosen, "RECORDED_SALES").getValue()).isEqualByComparingTo("100");
+        assertThat(indicator(chosen, "ACTIVE_LISTINGS").getValue()).isEqualByComparingTo("600");
+
+        MarketInventoryDemandDTO asked = service.getInventoryDemand(COUNTY, MIAMI_DADE, JAN_1, JUN_30,
+                "county_appraiser_sales");
+
+        assertThat(asked.getSource()).isEqualTo(RECORDED);
+        assertThat(asked.getOtherSources()).containsExactly(A);
+        assertThat(indicator(asked, "RECORDED_SALES").getValue()).isEqualByComparingTo("900");
+        assertThat(indicator(asked, "ACTIVE_LISTINGS").getStatus()).isEqualTo(MarketInventoryDemandDTO.STATUS_NO_DATA);
     }
 
     @Test

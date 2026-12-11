@@ -155,13 +155,17 @@ class CountyCrimeScoreControllerTest {
     }
 
     @Test
-    @DisplayName("When there is no token or an invalid one, then 401 without calling the service")
+    @DisplayName("When the token is invalid, then 401 without calling the service; without a token (a guest), then 200")
     void whenNoValidToken_thenUnauthorized() throws Exception {
         for (String url : List.of(STATE_URL + "?stateId=1", "/api/locations/counties/10/crime-score",
                 "/api/properties/id/100/location-intelligence/crime")) {
-            mockMvc.perform(get(url)).andExpect(status().isUnauthorized());
             mockMvc.perform(get(url).header("Authorization", "Bearer bad-token")).andExpect(status().isUnauthorized());
         }
         verifyNoInteractions(service);
+
+        // SCRUM-212: the crime scores are guest reads
+        when(service.getCountyScore(10L)).thenReturn(MIAMI_DADE);
+        mockMvc.perform(get("/api/locations/counties/10/crime-score")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").value(89.55));
     }
 }

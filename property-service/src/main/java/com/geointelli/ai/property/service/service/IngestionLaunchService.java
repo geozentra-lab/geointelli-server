@@ -81,6 +81,17 @@ public interface IngestionLaunchService {
     ImportJobDTO startSchoolScoring(IngestionDataset dataset, String fips5, String createdBy);
 
     /**
+     * Queues a recorded sale prices job (SCRUM-220): recomputes the monthly sale prices by ZIP and county of the
+     * months {@code from} to {@code to} from the recorded sales, replacing the rows of those months.
+     *
+     * @throws IllegalArgumentException if a month is missing, {@code from} is before 1900-01 or after {@code to}, or
+     *         {@code to} is after the current month
+     * @throws org.springframework.web.server.ResponseStatusException 409 if migration V48 is missing or a job of
+     *         this kind is already queued or running
+     */
+    ImportJobDTO startRecordedSalePrices(java.time.YearMonth from, java.time.YearMonth to, String createdBy);
+
+    /**
      * Queues a new job that resumes a finished one from its checkpoint, on the same stored inputs.
      * @throws org.springframework.web.server.ResponseStatusException 404 if unknown; 409 with a reason code when refused
      */

@@ -1,0 +1,426 @@
+{
+  "info": {
+    "name": "SCRUM-221 ZIP heatmap sale prices",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Sale values of the ZIP heatmap from our recorded sales over 3-month windows (docs/map-heatmap.md, docs/recorded-sale-prices.md). Requests 02 to 08 need no token (guest reads). Run 02 first. Requests 09 and 10 recompute months as an admin: set adminPassword and run 01 first; they write the same rows the daily refresh writes. Set baseUrl to your property-service."
+  },
+  "item": [
+    {
+      "name": "01 Token for an admin (only for folder 4)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": "{{keycloakUrl}}/protocol/openid-connect/token",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{adminUser}}"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Heatmap with the default sale source (guest)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/map/heatmap?county={{county}}",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const codes = ['salePrice', 'salePricePerSqft', 'homesSold', 'salePriceChange12m'];",
+              "const s = r.sources;",
+              "pm.test('the 4 sale metrics are defined, after the 6 others', () => pm.expect(r.metrics.map(m => m.code).slice(6)).to.eql(codes));",
+              "pm.test('one sale source, never in its own other list', () => pm.expect(s.otherSaleSources).to.not.include(s.sale));",
+              "if (s.saleWindowEnd) {",
+              "  const start = new Date(s.saleWindowStart + 'T00:00:00Z'), end = new Date(s.saleWindowEnd + 'T00:00:00Z');",
+              "  pm.test('the window starts on day 1 and covers 3 calendar months', () => {",
+              "    pm.expect(start.getUTCDate()).to.eql(1);",
+              "    const next = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() + 1));",
+              "    pm.expect(next.getUTCDate()).to.eql(1);",
+              "    pm.expect((next.getUTCFullYear() - start.getUTCFullYear()) * 12 + next.getUTCMonth() - start.getUTCMonth()).to.eql(3);",
+              "  });",
+              "  const now = new Date();",
+              "  pm.test('the window ends before the current month', () => pm.expect(end < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))).to.be.true);",
+              "}",
+              "pm.test('every ZIP has the 4 sale values from the one source and window', () => r.features.forEach(f => codes.forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  pm.expect(['AVAILABLE', 'INSUFFICIENT_DATA', 'NO_DATA']).to.include(v.status);",
+              "  if (v.source !== undefined) pm.expect(v.source).to.eql(s.sale);",
+              "  if (v.periodStart !== undefined) { pm.expect(v.periodStart).to.eql(s.saleWindowStart); pm.expect(v.periodEnd).to.eql(s.saleWindowEnd); }",
+              "})));",
+              "pm.test('a value only when AVAILABLE, otherwise a reason (never 0)', () => r.features.forEach(f => codes.forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  if (v.status === 'AVAILABLE') pm.expect(v.value).to.not.be.undefined;",
+              "  else { pm.expect(v.value).to.be.undefined; pm.expect(v.statusReason).to.be.a('string').and.not.empty; }",
+              "})));",
+              "pm.test('sale prices from at least 10 sales', () => r.features.forEach(f => ['salePrice', 'salePricePerSqft', 'salePriceChange12m'].forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  if (v.status === 'AVAILABLE' && v.sampleSize !== undefined) pm.expect(v.sampleSize).to.be.at.least(10);",
+              "  if (v.status === 'INSUFFICIENT_DATA' && c !== 'salePriceChange12m') pm.expect(v.sampleSize).to.be.below(10);",
+              "})));",
+              "pm.test('the change compares with the same 3 months one year earlier', () => r.features.forEach(f => {",
+              "  const v = f.metrics.salePriceChange12m;",
+              "  if (v.status === 'AVAILABLE') pm.expect(v.previousPeriodEnd.slice(5)).to.eql(v.periodEnd.slice(5) === '02-29' ? '02-28' : v.periodEnd.slice(5));",
+              "}));",
+              "pm.test('legend counts the AVAILABLE values', () => codes.forEach(c => pm.expect(r.legend[c].available).to.eql(r.features.filter(f => f.metrics[c].status === 'AVAILABLE').length)));",
+              "if (s.sale) pm.collectionVariables.set('saleSource', s.sale);",
+              "if (s.sale) pm.test('the default is the source covering the most ZIPs', () => pm.expect(s.saleZips).to.be.above(0));",
+              "console.log('sale source', s.sale, 'window', s.saleWindowStart, s.saleWindowEnd);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Same source asked in lower case: same window and values",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/map/heatmap?county={{county}}&saleSource={{saleSourceLower}}",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const codes = ['salePrice', 'salePricePerSqft', 'homesSold', 'salePriceChange12m'];",
+              "const s = r.sources;",
+              "pm.test('the 4 sale metrics are defined, after the 6 others', () => pm.expect(r.metrics.map(m => m.code).slice(6)).to.eql(codes));",
+              "pm.test('one sale source, never in its own other list', () => pm.expect(s.otherSaleSources).to.not.include(s.sale));",
+              "if (s.saleWindowEnd) {",
+              "  const start = new Date(s.saleWindowStart + 'T00:00:00Z'), end = new Date(s.saleWindowEnd + 'T00:00:00Z');",
+              "  pm.test('the window starts on day 1 and covers 3 calendar months', () => {",
+              "    pm.expect(start.getUTCDate()).to.eql(1);",
+              "    const next = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() + 1));",
+              "    pm.expect(next.getUTCDate()).to.eql(1);",
+              "    pm.expect((next.getUTCFullYear() - start.getUTCFullYear()) * 12 + next.getUTCMonth() - start.getUTCMonth()).to.eql(3);",
+              "  });",
+              "  const now = new Date();",
+              "  pm.test('the window ends before the current month', () => pm.expect(end < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))).to.be.true);",
+              "}",
+              "pm.test('every ZIP has the 4 sale values from the one source and window', () => r.features.forEach(f => codes.forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  pm.expect(['AVAILABLE', 'INSUFFICIENT_DATA', 'NO_DATA']).to.include(v.status);",
+              "  if (v.source !== undefined) pm.expect(v.source).to.eql(s.sale);",
+              "  if (v.periodStart !== undefined) { pm.expect(v.periodStart).to.eql(s.saleWindowStart); pm.expect(v.periodEnd).to.eql(s.saleWindowEnd); }",
+              "})));",
+              "pm.test('a value only when AVAILABLE, otherwise a reason (never 0)', () => r.features.forEach(f => codes.forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  if (v.status === 'AVAILABLE') pm.expect(v.value).to.not.be.undefined;",
+              "  else { pm.expect(v.value).to.be.undefined; pm.expect(v.statusReason).to.be.a('string').and.not.empty; }",
+              "})));",
+              "pm.test('sale prices from at least 10 sales', () => r.features.forEach(f => ['salePrice', 'salePricePerSqft', 'salePriceChange12m'].forEach(c => {",
+              "  const v = f.metrics[c];",
+              "  if (v.status === 'AVAILABLE' && v.sampleSize !== undefined) pm.expect(v.sampleSize).to.be.at.least(10);",
+              "  if (v.status === 'INSUFFICIENT_DATA' && c !== 'salePriceChange12m') pm.expect(v.sampleSize).to.be.below(10);",
+              "})));",
+              "pm.test('the change compares with the same 3 months one year earlier', () => r.features.forEach(f => {",
+              "  const v = f.metrics.salePriceChange12m;",
+              "  if (v.status === 'AVAILABLE') pm.expect(v.previousPeriodEnd.slice(5)).to.eql(v.periodEnd.slice(5) === '02-29' ? '02-28' : v.periodEnd.slice(5));",
+              "}));",
+              "pm.test('legend counts the AVAILABLE values', () => codes.forEach(c => pm.expect(r.legend[c].available).to.eql(r.features.filter(f => f.metrics[c].status === 'AVAILABLE').length)));",
+              "pm.test('the source is upper-cased', () => pm.expect(s.sale).to.eql(pm.collectionVariables.get('saleSourceLower').toUpperCase()));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Unknown sale source: 200, every sale value NO_DATA, never another source",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/map/heatmap?county={{county}}&saleSource=nothing_3m",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('the asked source is kept', () => pm.expect(r.sources.sale).to.eql('NOTHING_3M'));",
+              "pm.test('no window', () => { pm.expect(r.sources.saleWindowStart).to.be.null; pm.expect(r.sources.saleWindowEnd).to.be.null; });",
+              "pm.test('every sale value NO_DATA', () => r.features.forEach(f => ['salePrice', 'salePricePerSqft', 'homesSold', 'salePriceChange12m'].forEach(c => {",
+              "  pm.expect(f.metrics[c].status).to.eql('NO_DATA');",
+              "  pm.expect(f.metrics[c].value).to.be.undefined;",
+              "})));",
+              "pm.test('the listing values do not depend on saleSource', () => pm.expect(r.metrics.length).to.eql(10));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Listing source and sale source together",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/map/heatmap?county={{county}}&saleSource={{saleSourceLower}}&source=no_such_provider",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('each parameter picks its own source', () => { pm.expect(r.sources.market).to.eql('NO_SUCH_PROVIDER'); pm.expect(r.sources.sale).to.eql(pm.collectionVariables.get('saleSourceLower').toUpperCase()); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Bad county: 400 as before",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/map/heatmap?county=1208&saleSource=county_appraiser_sales_3m",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 3-month rows of one ZIP (market evidence)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/market-evidence?level=ZIP&code={{zip}}&type=SALE&source=COUNTY_APPRAISER_SALES_3M&size=24",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const rows = pm.response.json().content;",
+              "pm.test('each row covers 3 calendar months', () => rows.forEach(o => {",
+              "  const start = new Date(o.periodStart + 'T00:00:00Z'), end = new Date(o.periodEnd + 'T00:00:00Z');",
+              "  const next = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() + 1));",
+              "  pm.expect(start.getUTCDate()).to.eql(1);",
+              "  pm.expect((next.getUTCFullYear() - start.getUTCFullYear()) * 12 + next.getUTCMonth() - start.getUTCMonth()).to.eql(3);",
+              "  pm.expect(o.source).to.eql('COUNTY_APPRAISER_SALES_3M');",
+              "  pm.expect(o.saleCount).to.be.above(0);",
+              "}));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 1-month rows of the same ZIP are unchanged",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/market-evidence?level=ZIP&code={{zip}}&type=SALE&source=COUNTY_APPRAISER_SALES&size=24",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('each row covers one month', () => pm.response.json().content.forEach(o => pm.expect(o.periodStart.slice(0, 7)).to.eql(o.periodEnd.slice(0, 7))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Admin: recompute the last months (1-month and 3-month rows)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/api/admin/market-evidence/recorded-sales/refresh?from={{refreshFrom}}&to={{refreshTo}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('202 queued, or 409 when a job of this kind already runs', () => pm.expect(pm.response.code).to.be.oneOf([202, 409]));",
+              "if (pm.response.code === 202) pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Admin: follow the job (repeat until COMPLETED)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/admin/import-jobs/{{jobId}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const job = pm.response.json();",
+              "console.log(job.status, job.currentStep);",
+              "if (job.status === 'COMPLETED') pm.test('the report names the 3-month rows', () => pm.expect(job.currentStep).to.include('3-month rows'));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "county",
+      "value": "12086"
+    },
+    {
+      "key": "zip",
+      "value": "33157"
+    },
+    {
+      "key": "saleSource",
+      "value": ""
+    },
+    {
+      "key": "saleSourceLower",
+      "value": "county_appraiser_sales_3m"
+    },
+    {
+      "key": "refreshFrom",
+      "value": "2026-06"
+    },
+    {
+      "key": "refreshTo",
+      "value": "2026-11"
+    },
+    {
+      "key": "jobId",
+      "value": ""
+    }
+  ]
+}

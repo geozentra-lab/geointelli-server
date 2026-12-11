@@ -39,6 +39,7 @@ import com.geointelli.ai.property.service.repository.BoundaryLayerReader.Boundar
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSummary;
 import com.geointelli.ai.property.service.repository.JdbcBoundaryLayerReader;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
+import com.geointelli.ai.property.service.repository.ReferenceLayerReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.LoadRequest;
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.LoadResult;
@@ -97,7 +98,7 @@ class BoundaryLayerDatabaseTest {
 
     private static MapLayerServiceImpl service(JdbcBoundaryLayerReader boundaries) {
         return new MapLayerServiceImpl(mock(ParcelRepository.class), mock(GeometryMapper.class),
-                mock(LocationService.class), boundaries);
+                mock(LocationService.class), boundaries, mock(ReferenceLayerReader.class));
     }
 
     @BeforeAll

@@ -22,6 +22,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,6 +56,8 @@ class SecurityPolicyTest {
         when(decoder.decode("malformed"))
                 .thenReturn(token("malformed", Map.of("realm_access", Map.of("roles", "admin"))));
         when(decoder.decode("invalid")).thenThrow(new BadJwtException("Invalid token"));
+        when(decoder.decode("expired")).thenThrow(new JwtValidationException("Jwt expired",
+                List.of(new OAuth2Error("invalid_token", "Jwt expired", null))));
         when(decoder.decode("no-subject")).thenReturn(Jwt.withTokenValue("no-subject")
                 .header("alg", "RS256").claim("realm_access", Map.of("roles", List.of("admin"))).build());
     }
@@ -161,7 +165,8 @@ class SecurityPolicyTest {
         // reads stored predictions only, like GET /api/predictions/bypropertyid
         mvc.perform(post("/api/predictions/bulk").header("Authorization", "Bearer user"))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/predictions/bulk")).andExpect(status().isUnauthorized());
+        // SCRUM-212: a read-only lookup, so a guest may call it too
+        mvc.perform(post("/api/predictions/bulk")).andExpect(status().isOk());
         mvc.perform(delete("/api/properties/id/7").header("Authorization", "Bearer admin"))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/new-unclassified-feature").header("Authorization", "Bearer admin"))
@@ -169,25 +174,90 @@ class SecurityPolicyTest {
     }
 
     @Test
-    void baselineRejectsMissingAndInvalidBearerTokens() throws Exception {
-        mvc.perform(get("/api/properties/search")).andExpect(status().isUnauthorized());
+    void baselineRejectsInvalidBearerTokens() throws Exception {
         mvc.perform(get("/api/properties/search").header("Authorization", "Bearer invalid"))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/properties/id/1/location-intelligence/risk")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/market-evidence")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/admin/import-jobs").header("Authorization", "Bearer no-subject"))
                 .andExpect(status().isUnauthorized());
     }
 
-    /** SCRUM-207: crime scores of a state's counties, of one county and of a property's county. */
+    /**
+     * SCRUM-212: every guest route answers without a token, still answers a signed-in account, and rejects an
+     * invalid, expired or subject-less token: a supplied token is never skipped.
+     */
+    @ParameterizedTest
+    @CsvSource({ "GET,/api/properties/search", "GET,/api/properties/30-1234-000-0010?countyId=1",
+            "GET,/api/properties/id/7", "GET,/api/properties/id/7/children", "GET,/api/properties/id/7/extra-features",
+            "GET,/api/properties/id/7/valuation", "GET,/api/properties/id/7/valuations",
+            "GET,/api/properties/id/7/forecast", "GET,/api/properties/id/7/price-divergence",
+            "GET,/api/properties/id/7/comparables", "GET,/api/properties/id/7/comparables/candidates",
+            "GET,/api/properties/id/7/location-intelligence", "GET,/api/properties/id/7/location-intelligence/schools",
+            "GET,/api/properties/id/7/location-intelligence/transport",
+            "GET,/api/properties/id/7/location-intelligence/risk", "GET,/api/properties/id/7/location-intelligence/crime",
+            "GET,/api/properties/7/favorite", "GET,/api/images/property/7", "GET,/api/predictions/bypropertyid",
+            "GET,/api/addresses/search", "GET,/api/addresses/suggest", "GET,/api/parcels", "GET,/api/parcels/byfolio",
+            "GET,/api/locations/states", "GET,/api/locations/states/boundaries", "GET,/api/locations/counties",
+            "GET,/api/locations/counties/boundaries", "GET,/api/locations/counties/crime-scores?stateId=1",
+            "GET,/api/locations/counties/1/crime-score", "GET,/api/map/layers", "GET,/api/map/layers/parcels/features",
+            "GET,/api/map/heatmap?county=12086", "GET,/api/search/suggest?q=mia", "GET,/api/market-evidence",
+            "GET,/api/market-statistics/area-summary", "GET,/api/market-statistics/inventory-demand",
+            "GET,/api/economic-indicators", "GET,/api/economic-indicators/POPULATION/observations",
+            "GET,/api/rent-evidence",
+            "POST,/api/properties/compare", "POST,/api/calculations/mortgage", "POST,/api/calculations/affordability",
+            "POST,/api/property-school-analysis/bulk", "POST,/api/property-transportation-analysis/bulk",
+            "POST,/api/predictions/bulk" })
+    void guestRoutesNeedNoTokenButRejectABadOne(String method, String path) throws Exception {
+        HttpMethod verb = HttpMethod.valueOf(method);
+        mvc.perform(request(verb, path)).andExpect(status().isOk());
+        mvc.perform(request(verb, path).header("Authorization", "Bearer user")).andExpect(status().isOk());
+        for (String bad : List.of("invalid", "expired", "no-subject")) {
+            mvc.perform(request(verb, path).header("Authorization", "Bearer " + bad))
+                    .andExpect(status().isUnauthorized());
+        }
+    }
+
+    /**
+     * SCRUM-212: personal routes, including the ones sharing a path shape with guest reads, still need a signed-in
+     * account; any account may use them.
+     */
+    @ParameterizedTest
+    @CsvSource({ "GET,/api/properties/favorites", "GET,/api/properties/external/30-1234-000-0010",
+            "POST,/api/properties/7/favorite", "DELETE,/api/properties/7/favorite", "GET,/api/users/me",
+            "PATCH,/api/users/me", "GET,/api/users/me/preferences", "PUT,/api/users/me/preferences",
+            "GET,/api/users/me/entitlements", "POST,/api/users/me/onboarding/complete",
+            "POST,/api/users/me/realtor-license", "GET,/api/users/me/role-requests",
+            "GET,/api/saved-searches", "POST,/api/saved-searches", "GET,/api/saved-searches/7/results",
+            "PATCH,/api/saved-searches/7", "DELETE,/api/saved-searches/7", "GET,/api/alerts", "POST,/api/alerts",
+            "GET,/api/alerts/7/monitoring", "POST,/api/alerts/7/evaluate", "GET,/api/contact-requests/professionals",
+            "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
+            "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
+            "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
+            "GET,/api/dashboards/user/saved-searches" })
+    void personalRoutesStillNeedLogin(String method, String path) throws Exception {
+        HttpMethod verb = HttpMethod.valueOf(method);
+        mvc.perform(request(verb, path)).andExpect(status().isUnauthorized());
+        mvc.perform(request(verb, path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
+        mvc.perform(request(verb, path).header("Authorization", "Bearer user")).andExpect(status().isOk());
+    }
+
+    /** SCRUM-212: a guest gets no write on a guest path and no unclassified route. */
+    @ParameterizedTest
+    @CsvSource({ "POST,/api/properties/search", "PATCH,/api/properties/id/7", "DELETE,/api/properties/id/7",
+            "POST,/api/locations/states", "PUT,/api/market-evidence", "DELETE,/api/map/layers",
+            "GET,/api/new-unclassified-feature" })
+    void guestsGetNoWritesAndNoUnclassifiedRoutes(String method, String path) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
+    }
+
+    /** SCRUM-207: crime scores of a state's counties, of one county and of a property's county; guests too (SCRUM-212). */
     @ParameterizedTest
     @ValueSource(strings = { "/api/locations/counties/crime-scores?stateId=1", "/api/locations/counties/1/crime-score",
             "/api/properties/id/1/location-intelligence/crime" })
-    void crimeScoresNeedASignedInAccountOfAnyRole(String path) throws Exception {
+    void crimeScoresAreOpenToEveryAccountAndGuests(String path) throws Exception {
         for (String token : List.of("user", "investor", "realtor", "lender", "admin", "persona-only")) {
             mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
         }
-        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path)).andExpect(status().isOk());
         mvc.perform(get(path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
     }
 
