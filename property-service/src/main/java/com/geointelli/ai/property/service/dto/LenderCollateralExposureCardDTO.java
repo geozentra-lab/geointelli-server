@@ -30,15 +30,15 @@ public record LenderCollateralExposureCardDTO(
                 + "left out")
         List<LenderApplicationStage> includedStages,
         @Schema(description = "Applications of the organization in the included stages", example = "6")
-        long totalApplications,
+        Long totalApplications,
         @Schema(description = "Applications analysed: the most recent ones, at most " + MAX_APPLICATIONS
                 + ", without the failed ones", example = "6")
-        int analyzedApplications,
+        Integer analyzedApplications,
         @Schema(description = "Applications whose analysis could not be read (removed while the card was built, or "
                 + "an error); they are in no other figure", example = "0")
-        int failedApplications,
+        Integer failedApplications,
         @Schema(description = "True when only the most recent " + MAX_APPLICATIONS + " applications were analysed")
-        boolean truncated,
+        Boolean truncated,
         @Schema(description = "Currency of every amount", example = "USD")
         String currency,
         @Schema(description = "Collateral value and loan-to-value of the analysed applications")
