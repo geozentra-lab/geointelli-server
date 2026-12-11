@@ -93,6 +93,21 @@ contact-requests:
   confirm-timeout-seconds: ${CONTACT_REQUEST_CONFIRM_TIMEOUT_SECONDS:10}
   retry-base-seconds: ${CONTACT_REQUEST_RETRY_BASE_SECONDS:30}
 
+# SCRUM-222 (docs/realtor-license-notifications.md): the applicant's notification when an admin verifies their realtor
+# license. The event is always written to the V67 outbox on approval; this decides whether this instance sends it to
+# RabbitMQ. On wherever contact requests are published, unless set otherwise. The notification service must bind
+# accounts.v1 (its ACCOUNT_NOTICE_ROUTING_KEY) before this is turned on.
+realtor-license-notifications:
+  publisher-enabled: ${REALTOR_LICENSE_PUBLISHER_ENABLED:${CONTACT_REQUEST_PUBLISHER_ENABLED:false}}
+  exchange: ${ALERTS_EXCHANGE:geozentra.alerts}
+  queue: ${ALERTS_QUEUE:geozentra.notifications.alerts}
+  routing-key: ${ACCOUNT_NOTICE_ROUTING_KEY:accounts.v1}
+  poll-delay-millis: ${REALTOR_LICENSE_PUBLISH_POLL_DELAY_MILLIS:5000}
+  batch-size: ${REALTOR_LICENSE_PUBLISH_BATCH_SIZE:20}
+  max-attempts: ${REALTOR_LICENSE_PUBLISH_MAX_ATTEMPTS:10}
+  confirm-timeout-seconds: ${REALTOR_LICENSE_PUBLISH_CONFIRM_TIMEOUT_SECONDS:10}
+  retry-base-seconds: ${REALTOR_LICENSE_PUBLISH_RETRY_BASE_SECONDS:30}
+
 # Admin data-quality report (SCRUM-206): the rule counts (full-table scans) are counted on a background thread and
 # reused for summary-cache-seconds after a count ends (0 starts a recount on each request); requests never wait for
 # them. Each rule's count is stopped after count-timeout-seconds and that rule is then shown without a count.

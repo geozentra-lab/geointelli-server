@@ -17,6 +17,7 @@ import com.geointelli.ai.notification.service.dto.AlertEventEnvelopeDTO;
 import com.geointelli.ai.notification.service.dto.DecodedAlertEventDTO;
 import com.geointelli.ai.notification.service.dto.NewMatchPayloadDTO;
 import com.geointelli.ai.notification.service.dto.ContactRequestPayloadDTO;
+import com.geointelli.ai.notification.service.dto.RealtorLicenseVerifiedPayloadDTO;
 import com.geointelli.ai.notification.service.dto.ValuationChangePayloadDTO;
 import com.geointelli.ai.notification.service.exception.InvalidAlertEventException;
 import com.geointelli.ai.notification.service.service.AlertEventDecoderService;
@@ -26,12 +27,15 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Supports NEW_MATCH, CONTACT_REQUEST and VALUATION_CHANGED v1 events; future
+ * Supports NEW_MATCH, CONTACT_REQUEST, VALUATION_CHANGED and REALTOR_LICENSE_VERIFIED v1 events; future
  * types/versions are
  * retained in the DLQ for recovery.
  */
 @Service
 public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
+    /** Account notice sent when an admin verifies a realtor license (SCRUM-222). */
+    public static final String REALTOR_LICENSE_VERIFIED = "REALTOR_LICENSE_VERIFIED";
+
     private final JsonMapper json;
     private final Validator validator;
     private final NotificationProperties settings;
@@ -61,6 +65,8 @@ public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
             return decodeContact(event);
         if ("VALUATION_CHANGED".equals(event.eventType()))
             return decodeValuation(event);
+        if (REALTOR_LICENSE_VERIFIED.equals(event.eventType()))
+            return decodeLicense(event);
         // Alert rules remain mandatory for NEW_MATCH; contact requests are not alert
         // rules.
         if ("NEW_MATCH".equals(event.eventType()) && event.alertRuleId() == null)
@@ -153,6 +159,36 @@ public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
             String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(json.writeValueAsString(sorted(json.valueToTree(event))).getBytes(StandardCharsets.UTF_8)));
             return new DecodedAlertEventDTO(event, null, fingerprint, null, payload);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    /**
+     * REALTOR_LICENSE_VERIFIED (SCRUM-222): an account notice for the applicant, about no alert rule, saved search or
+     * property. The event and source-change IDs must be the ones property-service derives from the submission ID, so
+     * a retried event keeps its identity.
+     */
+    private DecodedAlertEventDTO decodeLicense(AlertEventEnvelopeDTO event) {
+        if (event.alertRuleId() != null || event.savedSearchId() != null || event.propertyId() != null
+                || !event.payload().isObject())
+            throw invalid("INVALID_LICENSE_TARGET");
+        RealtorLicenseVerifiedPayloadDTO payload;
+        try {
+            payload = json.treeToValue(event.payload(), RealtorLicenseVerifiedPayloadDTO.class);
+        } catch (RuntimeException invalidPayload) {
+            throw invalid("INVALID_LICENSE_PAYLOAD");
+        }
+        if (payload == null || !validator.validate(payload).isEmpty())
+            throw invalid("INVALID_LICENSE_PAYLOAD");
+        if (!event.eventId().equals("realtor-license-verified:" + payload.verificationId())
+                || !event.sourceChangeId().equals("realtor-license:" + payload.verificationId())
+                || payload.decidedAt().isAfter(event.occurredAt()))
+            throw invalid("INCONSISTENT_LICENSE_PAYLOAD");
+        try {
+            String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(json.writeValueAsString(sorted(json.valueToTree(event))).getBytes(StandardCharsets.UTF_8)));
+            return new DecodedAlertEventDTO(event, null, fingerprint, null, null, payload);
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 unavailable", impossible);
         }

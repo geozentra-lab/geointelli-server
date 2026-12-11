@@ -32,6 +32,7 @@ public class NotificationRabbitConfig {
         Queue dlq = new Queue(settings.getDeadLetterQueue(), true);
         return new Declarables(main, queue, BindingBuilder.bind(queue).to(main).with(settings.getRoutingKey()),
                 BindingBuilder.bind(queue).to(main).with(settings.getContactRoutingKey()),
+                BindingBuilder.bind(queue).to(main).with(settings.getAccountRoutingKey()),
                 dead, dlq, BindingBuilder.bind(dlq).to(dead).with(settings.getDeadLetterRoutingKey()));
     }
 

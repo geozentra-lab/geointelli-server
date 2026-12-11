@@ -28,6 +28,7 @@ import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.RealtorLicenseNotificationService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
 
 /** Manual decisions on realtor license submissions, including a license that expired while pending. */
@@ -58,7 +59,8 @@ class RealtorLicenseReviewServiceImplTest {
         applicant.setKeycloakUserId("kc-applicant");
         when(users.findById(any())).thenReturn(Optional.empty());
         when(users.findById(5L)).thenReturn(Optional.of(applicant));
-        service = new RealtorLicenseReviewServiceImpl(repository, users, currentUser, roleGrants);
+        service = new RealtorLicenseReviewServiceImpl(repository, users, currentUser, roleGrants,
+            mock(RealtorLicenseNotificationService.class));
 
         row = new RealtorLicenseVerification();
         row.setId(ID);

@@ -79,6 +79,9 @@ Body:
 | 409 | the submission is no longer `PENDING_REVIEW` (already approved or rejected) |
 | 409 | the submitted `licenseExpirationDate` is before today (UTC): the license expired while the submission was pending. Reject it instead; the applicant can then submit the renewed license. A license expiring today, or a submission without an expiration date, can be approved. |
 
+A successful approval also notifies the applicant in the app and by email, once the approval is saved (SCRUM-222,
+`realtor-license-notifications.md`). A failed approval notifies nobody.
+
 ### `POST /api/admin/realtor-license-verifications/{id}/reject`
 
 Body:

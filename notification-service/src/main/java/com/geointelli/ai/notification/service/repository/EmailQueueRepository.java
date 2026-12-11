@@ -24,6 +24,21 @@ public class EmailQueueRepository {
                 notificationId, recipient, Timestamp.from(now));
     }
 
+    /**
+     * Links a notification to the email that already carries it (an account notice, SCRUM-222), so it is never
+     * queued for an alert email or digest as well.
+     *
+     * @param notificationId the notification
+     * @param recipient      Keycloak ID of the recipient
+     * @param deliveryId     the email delivery sending it
+     * @param now            when it was queued
+     */
+    public void recordAssigned(long notificationId, String recipient, long deliveryId, Instant now) {
+        jdbc.update(
+                "INSERT INTO notification_email_queue(notification_id,recipient_keycloak_id,status,delivery_id,created_at) VALUES(?,?,'ASSIGNED',?,?) ON CONFLICT DO NOTHING",
+                notificationId, recipient, deliveryId, Timestamp.from(now));
+    }
+
     public List<Item> pending(String recipient, int limit) {
         return jdbc.query(
                 "SELECT n.id,n.message,CASE WHEN n.event_type='CONTACT_REQUEST' THEN n.title ELSE n.payload->>'ruleName' END AS rule_name FROM notification_email_queue q JOIN notifications n ON n.id=q.notification_id "
