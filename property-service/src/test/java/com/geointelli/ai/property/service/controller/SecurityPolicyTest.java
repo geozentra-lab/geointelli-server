@@ -231,12 +231,22 @@ class SecurityPolicyTest {
             "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
             "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
             "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
-            "GET,/api/dashboards/user/saved-searches" })
+            "GET,/api/dashboards/user/saved-searches", "GET,/api/markets/COUNTY-12086/summary" })
     void personalRoutesStillNeedLogin(String method, String path) throws Exception {
         HttpMethod verb = HttpMethod.valueOf(method);
         mvc.perform(request(verb, path)).andExpect(status().isUnauthorized());
         mvc.perform(request(verb, path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
         mvc.perform(request(verb, path).header("Authorization", "Bearer user")).andExpect(status().isOk());
+    }
+
+    /** SCRUM-136: only the summary is opened under /api/markets; any other path there stays denied. */
+    @Test
+    void onlyTheMarketSummaryIsOpenUnderMarkets() throws Exception {
+        mvc.perform(request(HttpMethod.GET, "/api/markets/COUNTY-12086/trends")).andExpect(status().isUnauthorized());
+        mvc.perform(request(HttpMethod.GET, "/api/markets/COUNTY-12086/trends").header("Authorization", "Bearer user"))
+                .andExpect(status().isForbidden());
+        mvc.perform(request(HttpMethod.POST, "/api/markets/COUNTY-12086/summary")
+                .header("Authorization", "Bearer user")).andExpect(status().isForbidden());
     }
 
     /** SCRUM-212: a guest gets no write on a guest path and no unclassified route. */
