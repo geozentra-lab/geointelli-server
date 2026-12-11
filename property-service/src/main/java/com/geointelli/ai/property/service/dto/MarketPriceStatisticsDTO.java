@@ -74,7 +74,8 @@ public class MarketPriceStatisticsDTO {
         @Schema(description = "Release date of the newest observation used", example = "2026-11-05")
         private LocalDate sourceReleaseDate;
 
-        @Schema(description = "Other providers that have observations for the same market and period; not used")
+        @Schema(description = "Other providers with actual monthly observations for the same market and period; "
+                + "not used, but can be asked for with source", example = "[\"COUNTY_APPRAISER_SALES\"]")
         private List<String> otherSources = new ArrayList<>();
 
         @Schema(description = "Number of monthly observations used", example = "12")
@@ -82,6 +83,14 @@ public class MarketPriceStatisticsDTO {
 
         @Schema(description = "Observations marked ESTIMATE by the provider, left out", example = "0")
         private int estimatesExcluded;
+
+        @Schema(description = "Actual observations of the provider covering other periods than one calendar month "
+                + "(weekly, quarterly, 3-month windows), left out", example = "0")
+        private int nonMonthlyExcluded;
+
+        @Schema(description = "Months whose own sample (recorded sales, or active listings) is under 10: they count "
+                + "in the sample but not in the price figures", example = "1")
+        private int monthsUnderMinimumSample;
 
         @Schema(description = "Start of the oldest observation used", example = "2025-12-01")
         private LocalDate firstPeriodStart;
@@ -99,20 +108,29 @@ public class MarketPriceStatisticsDTO {
         @Schema(description = "Sample size: number of recorded sales over the months used", example = "418")
         private Integer saleCount;
 
-        @Schema(description = "Median sale price of the newest month", example = "610000.00")
+        @Schema(description = "First day of the month the latest figures come from: the newest month with at least "
+                + "10 recorded sales of its own", example = "2026-10-01")
+        private LocalDate latestMonthStart;
+
+        @Schema(description = "Recorded sales of that month", example = "36")
+        private Integer latestMonthSaleCount;
+
+        @Schema(description = "Median sale price of the latest month (see latestMonthStart)", example = "610000.00")
         private BigDecimal latestMedianSalePrice;
 
-        @Schema(description = "Median sale price per square foot of the newest month", example = "712.50")
+        @Schema(description = "Median sale price per square foot of the latest month", example = "712.50")
         private BigDecimal latestMedianSalePricePerSqft;
 
-        @Schema(description = "Lowest monthly median sale price in the period", example = "575000.00")
+        @Schema(description = "Lowest monthly median sale price among the months with at least 10 sales",
+                example = "575000.00")
         private BigDecimal lowestMonthlyMedianSalePrice;
 
-        @Schema(description = "Highest monthly median sale price in the period", example = "640000.00")
+        @Schema(description = "Highest monthly median sale price among the months with at least 10 sales",
+                example = "640000.00")
         private BigDecimal highestMonthlyMedianSalePrice;
 
-        @Schema(description = "Change of the median sale price from the oldest to the newest month, in percent",
-                example = "4.3")
+        @Schema(description = "Change of the median sale price from the oldest to the newest month with at least 10 "
+                + "sales, in percent", example = "4.3")
         private BigDecimal medianSalePriceChangePercent;
     }
 
@@ -134,14 +152,16 @@ public class MarketPriceStatisticsDTO {
         @Schema(description = "Median asking price per square foot of the newest month", example = "790.00")
         private BigDecimal latestMedianAskingPricePerSqft;
 
-        @Schema(description = "Lowest monthly median asking price in the period", example = "650000.00")
+        @Schema(description = "Lowest monthly median asking price among the months with at least 10 active listings",
+                example = "650000.00")
         private BigDecimal lowestMonthlyMedianAskingPrice;
 
-        @Schema(description = "Highest monthly median asking price in the period", example = "715000.00")
+        @Schema(description = "Highest monthly median asking price among the months with at least 10 active "
+                + "listings", example = "715000.00")
         private BigDecimal highestMonthlyMedianAskingPrice;
 
-        @Schema(description = "Change of the median asking price from the oldest to the newest month, in percent",
-                example = "-2.1")
+        @Schema(description = "Change of the median asking price from the oldest to the newest month with at least "
+                + "10 active listings, in percent", example = "-2.1")
         private BigDecimal medianAskingPriceChangePercent;
 
         @Schema(description = "Median days on market of the newest month", example = "58.0")

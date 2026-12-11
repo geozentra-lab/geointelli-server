@@ -12,14 +12,23 @@ import com.geointelli.ai.property.service.entity.MarketGeographyLevel;
  * <p>Rules applied by every implementation:
  * <ul>
  *   <li>Only observations the provider marks as ACTUAL are used; ESTIMATE observations are counted and left out.</li>
+ *   <li>Only observations of exactly one calendar month are months. Weekly, quarterly or 3-month figures are
+ *       counted in {@code nonMonthlyExcluded} and left out: read as months they would count the same sales several
+ *       times.</li>
  *   <li>Each block is computed from one provider only, so the same homes are never counted twice. The provider
- *       is the {@code source} argument when given, otherwise the one with the most months in the period; the
- *       others are listed in {@code otherSources}.</li>
- *   <li>Without {@code from} and {@code to}, the period is the last 12 months ending with the newest month that
- *       has an actual observation for the geography.</li>
+ *       is the {@code source} argument when given, otherwise the one with the most months in the period among the
+ *       providers that may be chosen by default; the others are listed in {@code otherSources}. Our own statistics
+ *       of recorded deeds (COUNTY_APPRAISER_SALES, SCRUM-220) are used only when asked for with {@code source}, as
+ *       in the area summary and the inventory and demand indicators.</li>
+ *   <li>Without {@code from} and {@code to}, the period is the last 12 calendar months ending with the newest
+ *       month that has an actual monthly observation of the requested provider, or of a provider that may be
+ *       chosen by default.</li>
  *   <li>A block is INSUFFICIENT_DATA when it has fewer than {@value #MIN_MONTHS} months or a sample smaller than
  *       {@value #MIN_SAMPLE} (recorded sales over the period, or active listings in the newest month), and
  *       NO_DATA when it has no actual observation at all. Its figures are then null; its sample is reported.</li>
+ *   <li>Price figures (latest, lowest, highest, change) use only months whose own sample reaches
+ *       {@value #MIN_SAMPLE}: the latest sale figures come from the newest such month, named in
+ *       {@code latestMonthStart}, so a month still being recorded never sets the latest price.</li>
  * </ul>
  *
  * <p>Rents (block {@code rents}) come from the rent evidence imported by SCRUM-132, with their own rules because
@@ -60,7 +69,7 @@ public interface MarketPriceStatisticsService {
      * @param from first day of the period, or null for the default period
      * @param to last day of the period, or null for the default period
      * @param source market evidence provider to use for the sales and listings blocks, or null to choose the
-     *               provider with the most months
+     *               provider with the most months among those that may be chosen by default
      * @param rentSource rent evidence provider to use for both rent blocks, or null to choose the best observation
      * @return the statistics; blocks are NO_DATA when nothing has been imported for the market and period
      * @throws IllegalArgumentException if the level or code is missing, the code does not fit the level, only

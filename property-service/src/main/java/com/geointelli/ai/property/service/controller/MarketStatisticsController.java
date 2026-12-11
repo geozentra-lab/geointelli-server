@@ -40,17 +40,20 @@ public class MarketStatisticsController {
      * @param from first day of the period; with {@code to}, or neither for the last 12 months with data
      * @param to last day of the period
      * @param source market evidence provider for sales and listings; by default the provider with the most months
+     *               (our own recorded-sales statistics only when named here)
      * @param rentSource rent evidence provider for both rent blocks; by default the best observation
      * @return 200 with the statistics; blocks are NO_DATA or INSUFFICIENT_DATA when the evidence is missing or thin
      */
     @GetMapping("/prices")
     @Operation(summary = "Market price statistics", description = "Recorded sales (SALE evidence) and listing "
             + "prices (ASKING evidence) are two separate blocks and are never combined. Each block uses one "
-            + "provider and only its ACTUAL monthly observations, and reports its months, sample size and source. "
-            + "A block with fewer than 3 months or a sample under 10 is INSUFFICIENT_DATA; a block without "
-            + "observations is NO_DATA. Without from and to, the period is the last 12 months ending with the "
-            + "newest month that has data. Rents (block rents) come from the rent evidence: asking and achieved "
-            + "rents are separate blocks; each reports the newest observation for all home sizes (ACTUAL before "
+            + "provider and only its ACTUAL calendar-month observations, and reports its months, sample size and "
+            + "source. By default our own statistics of recorded deeds (COUNTY_APPRAISER_SALES) are not chosen; "
+            + "name them with source. A block with fewer than 3 months or a sample under 10 is "
+            + "INSUFFICIENT_DATA; a block without observations is NO_DATA. Price figures use only months with a "
+            + "sample of at least 10 of their own. Without from and to, the period is the last 12 months ending "
+            + "with the newest month that has data. Rents (block rents) come from the rent evidence: asking and "
+            + "achieved rents are separate blocks; each reports the newest observation for all home sizes (ACTUAL before "
             + "ESTIMATE, labelled), its exact dates, monthly amounts (annual ones divided by 12 and marked) and its "
             + "sample or margin of error. Rents per census tract are not combined into a county or ZIP figure.")
     @ApiResponse(responseCode = "200", description = "The statistics, possibly with NO_DATA or INSUFFICIENT_DATA blocks")

@@ -35,12 +35,13 @@ ownership check. Access comes from `SecurityConfig` (`GET /api/market-statistics
 | Rule | Detail |
 |---|---|
 | Geography | Exactly the `level` and `code` of the observations; a ZIP is never rolled up from or into a county |
-| Period | With `from` and `to`: those days. Without: the 12 calendar months ending with the newest month that has an `ACTUAL` observation for the geography (`defaultPeriod: true`). Anchoring on the newest data, not on today, keeps a market whose provider publishes late from looking empty |
+| Period | With `from` and `to`: those days. Without: the 12 calendar months ending with the newest calendar month that has an `ACTUAL` observation of the requested `source`, or of a provider that may be chosen by default (`defaultPeriod: true`). Anchoring on the newest data, not on today, keeps a market whose provider publishes late from looking empty |
 | Observations used | Those whose whole period lies inside the period (`period_start >= from` and `period_end <= to`) |
 | Sales and listings never mixed | `sales` uses only `SALE` observations (recorded transactions), `listings` only `ASKING` observations (homes offered for sale). No figure combines both |
 | Actual only | `ESTIMATE` observations are left out and counted in `estimatesExcluded` |
-| One provider per block | Providers count the same homes, so they are never added together. The block uses `source` when given, otherwise the provider with the most months (ties: alphabetical). The other providers with actual observations are listed in `otherSources` |
-| One observation per month | When a provider has several periods starting the same day, the shortest one is used |
+| Calendar months only | Only observations of exactly one calendar month (1st to last day) are months. Weekly, quarterly and 3-month figures (such as `COUNTY_APPRAISER_SALES_3M`, SCRUM-221) are left out and counted in `nonMonthlyExcluded`: read as months they would count the same sales several times |
+| One provider per block | Providers count the same homes, so they are never added together. The block uses `source` when given, otherwise the provider with the most months (ties: alphabetical) among those that may be chosen by default. The other providers with actual monthly observations are listed in `otherSources` |
+| Our recorded sales only when asked for | Our own monthly statistics of recorded deeds (`COUNTY_APPRAISER_SALES`, SCRUM-220) cover more months than a provider and reach the current, still incomplete month: chosen by the most-months rule they would push a provider's sales and listings aside. They are used only with `source=COUNTY_APPRAISER_SALES`, as in the area summary and the inventory and demand indicators (SCRUM-135). When they are the only data of a market, both blocks are `NO_DATA` by default and name them in `otherSources` and `statusReason` |
 
 ## Status of a block
 
@@ -54,6 +55,12 @@ Sample size: `sales.saleCount` = recorded sales over the months used; `listings.
 listings in the newest month (summing monthly inventory would count the same homes several times). The minimums
 are `MIN_MONTHS` and `MIN_SAMPLE` in `MarketPriceStatisticsService`.
 
+Price figures use only the months whose own sample reaches 10 (recorded sales of the month, or active listings of
+the month); the others still count in `saleCount` and are reported in `monthsUnderMinimumSample`. The latest sale
+figures come from the newest such month, named in `latestMonthStart`: a month that is still being recorded (8 sales
+in November for ZIP 33050 on RDS, against 23 to 25 before) never sets the latest price or the change. When no month
+reaches 10 sales the block is `INSUFFICIENT_DATA`.
+
 ## Response
 
 | Field | Meaning |
@@ -65,22 +72,24 @@ are `MIN_MONTHS` and `MIN_SAMPLE` in `MarketPriceStatisticsService`.
 | `rents` | `asking` and `achieved` rent blocks, see [Rents](#rents) |
 
 Both blocks: `status`, `statusReason`, `source`, `sourceReleaseDate` (newest release among the months used),
-`otherSources`, `months`, `estimatesExcluded`, `firstPeriodStart`, `latestPeriodEnd`.
+`otherSources`, `months`, `estimatesExcluded`, `nonMonthlyExcluded`, `monthsUnderMinimumSample`, `firstPeriodStart`,
+`latestPeriodEnd`.
 
 | `sales` field | Meaning |
 |---|---|
 | `saleCount` | Sample size: recorded sales over the months used |
-| `latestMedianSalePrice`, `latestMedianSalePricePerSqft` | Values of the newest month |
-| `lowestMonthlyMedianSalePrice`, `highestMonthlyMedianSalePrice` | Lowest and highest monthly median in the period |
-| `medianSalePriceChangePercent` | (newest − oldest monthly median) ÷ oldest × 100, one decimal; months without a median are skipped |
+| `latestMonthStart`, `latestMonthSaleCount` | The newest month with at least 10 recorded sales, and its sales |
+| `latestMedianSalePrice`, `latestMedianSalePricePerSqft` | Values of that month |
+| `lowestMonthlyMedianSalePrice`, `highestMonthlyMedianSalePrice` | Lowest and highest monthly median among the months with at least 10 sales |
+| `medianSalePriceChangePercent` | (newest − oldest monthly median) ÷ oldest × 100, one decimal, over the months with at least 10 sales; months without a median are skipped |
 
 | `listings` field | Meaning |
 |---|---|
 | `activeListingCount` | Sample size: active listings in the newest month |
 | `newListingCount` | New listings over the months used |
 | `latestMedianAskingPrice`, `latestMedianAskingPricePerSqft`, `latestMedianDaysOnMarket` | Values of the newest month |
-| `lowestMonthlyMedianAskingPrice`, `highestMonthlyMedianAskingPrice` | Lowest and highest monthly median asking price |
-| `medianAskingPriceChangePercent` | Same formula as for sales, on asking prices |
+| `lowestMonthlyMedianAskingPrice`, `highestMonthlyMedianAskingPrice` | Lowest and highest monthly median asking price among the months with at least 10 active listings |
+| `medianAskingPriceChangePercent` | Same formula as for sales, on asking prices, over the months with at least 10 active listings |
 
 ## Rents
 
@@ -164,15 +173,18 @@ months of `SAMPLE_PROVIDER` and one quarterly estimate that are not used).
   "sales": {
     "status": "AVAILABLE", "statusReason": null,
     "source": "TEST_134_PROVIDER_A", "sourceReleaseDate": "2026-11-10", "otherSources": ["SAMPLE_PROVIDER"],
-    "months": 12, "estimatesExcluded": 1, "firstPeriodStart": "2025-11-01", "latestPeriodEnd": "2026-10-31",
-    "saleCount": 426, "latestMedianSalePrice": 623000.00, "latestMedianSalePricePerSqft": 712.00,
+    "months": 12, "estimatesExcluded": 1, "nonMonthlyExcluded": 0, "monthsUnderMinimumSample": 0,
+    "firstPeriodStart": "2025-11-01", "latestPeriodEnd": "2026-10-31",
+    "saleCount": 426, "latestMonthStart": "2026-10-01", "latestMonthSaleCount": 41,
+    "latestMedianSalePrice": 623000.00, "latestMedianSalePricePerSqft": 712.00,
     "lowestMonthlyMedianSalePrice": 590000.00, "highestMonthlyMedianSalePrice": 623000.00,
     "medianSalePriceChangePercent": 5.6
   },
   "listings": {
     "status": "AVAILABLE", "statusReason": null,
     "source": "TEST_134_PROVIDER_A", "sourceReleaseDate": "2026-11-10", "otherSources": ["SAMPLE_PROVIDER"],
-    "months": 12, "estimatesExcluded": 0, "firstPeriodStart": "2025-11-01", "latestPeriodEnd": "2026-10-31",
+    "months": 12, "estimatesExcluded": 0, "nonMonthlyExcluded": 0, "monthsUnderMinimumSample": 0,
+    "firstPeriodStart": "2025-11-01", "latestPeriodEnd": "2026-10-31",
     "activeListingCount": 256, "newListingCount": 1146, "latestMedianAskingPrice": 688500.00,
     "latestMedianAskingPricePerSqft": 769.00, "lowestMonthlyMedianAskingPrice": 688500.00,
     "highestMonthlyMedianAskingPrice": 705000.00, "medianAskingPriceChangePercent": -2.3,
@@ -199,9 +211,11 @@ ZIP 33140: two months of sales, and three months of listings with only 6 active 
 }
 ```
 
-A market with no actual observation (ZIP 33499, or FL where the only row is an estimate) answers both blocks
-`NO_DATA` with `statusReason` `No actual market evidence has been imported for this market (estimates are not
-used)`, and `periodFrom` / `periodTo` `null`.
+A market with no actual monthly observation (ZIP 33499, or FL where the only row is an estimate) answers both
+blocks `NO_DATA` with `statusReason` `No actual calendar-month market evidence has been imported for this market
+(estimates and weekly, quarterly or 3-month figures are not used)`, and `periodFrom` / `periodTo` `null`. A market
+whose only monthly data are our recorded sales answers `NO_DATA` by default too, with `otherSources`
+`["COUNTY_APPRAISER_SALES"]` and a `statusReason` saying they are used only when asked for with `source`.
 
 ## Verification (local Docker, 2026-11-30)
 
@@ -242,3 +256,20 @@ Values below were also recomputed by hand.
 | ZIP 33141, `from=2025-01-01&to=2025-12-31` | `asking` 2025-10 (2,600); `achieved` `NO_DATA` (the 2019-2023 survey does not overlap 2025) |
 | ZIP 33499 (nothing), state `fl` | Every block `NO_DATA`; for a ZIP or county the reason adds that census-tract rents are not combined |
 | ZIP 33139 | Sales and listings unchanged; `asking` from the SCRUM-132 sample row (`SAMPLE_LISTINGS`, 3,200) |
+
+## Review fixes (2026-12-11)
+
+After SCRUM-220 and SCRUM-221 put our own recorded sales in `market_evidence_observations` (monthly rows
+`COUNTY_APPRAISER_SALES` and 3-month rows `COUNTY_APPRAISER_SALES_3M`), the sales and listings blocks follow the
+rules of the area summary and the inventory and demand indicators:
+
+| Before | Now |
+|---|---|
+| The default period ended on the newest row of any source, so our recorded sales (newest, current month) moved it and could push a provider's listings out of the period (`NO_DATA`) | It ends on the newest calendar month of the requested `source`, or of a provider that may be chosen by default |
+| Our recorded sales were chosen by default whenever they had the most months | Used only with `source=COUNTY_APPRAISER_SALES`; listed in `otherSources` otherwise |
+| A 3-month window counted as a month: with `source=COUNTY_APPRAISER_SALES_3M`, 1,000 sales were reported as 2,400 | Only calendar months count; other periods are left out and counted in `nonMonthlyExcluded` |
+| The latest price came from the newest month whatever its sample: ZIP 33050 on RDS would show 1,295,000 from 8 sales and +77.4 % | Price figures use months with at least 10 sales (or active listings) of their own: 1,100,000 from 23 sales (October), +50.7 % |
+
+Unit tests: `MarketPriceStatisticsServiceImplTest` (14 tests, repositories mocked to answer like the real queries),
+covering input checks, the default provider and period, recorded sales by request only, 3-month windows, estimates
+and weekly rows, the month samples, listings and the rent rules.
