@@ -152,6 +152,29 @@ opportunity-scores:
     poll-delay-millis: ${OPPORTUNITY_SCORES_REFRESH_DELAY_MILLIS:900000}
     batch-size: ${OPPORTUNITY_SCORES_BATCH_SIZE:1000}
 
+# SCRUM-219: place-name index of the unified map search (GET /api/search/suggest). Needs the V64 table. Rebuilt one
+# minute after startup, then daily (so "has data" follows property imports), and after each places, ZCTA or
+# neighborhoods import (that one always runs).
+search:
+  places:
+    refresh:
+      enabled: ${PLACE_SEARCH_REFRESH_ENABLED:true}
+      initial-delay-millis: ${PLACE_SEARCH_REFRESH_INITIAL_DELAY_MILLIS:60000}
+      delay-millis: ${PLACE_SEARCH_REFRESH_DELAY_MILLIS:86400000}
+
+# SCRUM-220: monthly sale prices by ZIP and county computed from our recorded sales (market_evidence_observations,
+# source COUNTY_APPRAISER_SALES). The daily refresh queues a job for the current month and the 5 before it; the
+# backfill (POST /api/admin/market-evidence/recorded-sales/refresh) starts at backfill-from unless "from" is given.
+market-evidence:
+  recorded-sales:
+    backfill-from: ${RECORDED_SALES_BACKFILL_FROM:2015-01}
+    price-floor: ${RECORDED_SALES_PRICE_FLOOR:10000}
+    refresh:
+      enabled: ${RECORDED_SALES_REFRESH_ENABLED:true}
+      months: ${RECORDED_SALES_REFRESH_MONTHS:6}
+      initial-delay-millis: ${RECORDED_SALES_REFRESH_INITIAL_DELAY_MILLIS:900000}
+      delay-millis: ${RECORDED_SALES_REFRESH_DELAY_MILLIS:86400000}
+
 # SCRUM-204: Keycloak realm roles granted after approval. Uses a dedicated confidential client with a service account
 # (realm-management roles view-users, manage-users, view-realm), never a person's login. While disabled, approvals
 # answer 503 and nothing changes. server-url and realm default to the JWT issuer URI.

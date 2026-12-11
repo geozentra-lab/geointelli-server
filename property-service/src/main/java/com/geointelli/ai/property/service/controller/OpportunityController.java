@@ -64,18 +64,21 @@ public class OpportunityController {
     @GetMapping("/api/opportunities")
     @Operation(summary = "Browse investment opportunities", description = "Pages through the stored scores of the "
             + "current scoring version (status SCORED only), each with its factors and coverage. Filters: countyId, "
-            + "stateId, minScore (0-100), minValue/maxValue (estimated value, USD). sort: SCORE_DESC (default), "
+            + "stateId or state (two-letter code such as FL; unknown state 400), minScore (0-100), minValue/maxValue "
+            + "(estimated value, USD). sort: SCORE_DESC (default), "
             + "FORECAST_GROWTH_1Y_DESC, VALUE_ASC, VALUE_DESC; ties by property ID. page >= 0, size 1-100.")
     public OpportunityPageDTO opportunities(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + OpportunityBrowseService.DEFAULT_SIZE) int size,
             @RequestParam(required = false) Long countyId,
             @RequestParam(required = false) Long stateId,
+            @RequestParam(required = false) String state,
             @RequestParam(required = false) BigDecimal minScore,
             @RequestParam(required = false) BigDecimal minValue,
             @RequestParam(required = false) BigDecimal maxValue,
             @RequestParam(required = false) String sort) {
         return opportunityBrowseService.browse(
-                new OpportunityBrowseRequest(page, size, countyId, stateId, minScore, minValue, maxValue, sort));
+                new OpportunityBrowseRequest(page, size, countyId, stateId, state, minScore, minValue, maxValue,
+                        sort));
     }
 }
