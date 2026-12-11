@@ -1,0 +1,1406 @@
+{
+  "info": {
+    "name": "SCRUM-119 Listing import",
+    "description": "Manual checks for POST /api/admin/listings/import and GET /api/admin/listings (SCRUM-119). Variables: baseUrl, keycloakUrl (realm), clientId, adminUser/adminPassword (realm role admin), user/password (no admin role); passwords stay empty in the file. Folders 0 to 3 write nothing and run on any database. Folder 3 expects 409 while REALTOR_COM is PENDING. Folder 4 WRITES listings: run it only on a LOCAL database with V66 applied, county 12086 in counties, and REALTOR_COM set to AUTHORIZED in that local database; never on the shared database before the product owner's decision. Each run of 41 uses a new property_id (PM + time), so folder 4 can be run again.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0 Tokens",
+      "item": [
+        {
+          "name": "01 Token for the admin (Keycloak password grant)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{adminUser}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{adminPassword}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "02 Token for a user without the admin role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{user}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 Ownership: admin only",
+      "item": [
+        {
+          "name": "11 Import without a token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"fileName\":\"postman.json\",\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "12 Read without a token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?zipCode=33136",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "zipCode",
+                  "value": "33136"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "13 Import as a non-admin user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"fileName\":\"postman.json\",\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "14 Read as a non-admin user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?zipCode=33136",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "zipCode",
+                  "value": "33136"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Invalid input (nothing is written)",
+      "item": [
+        {
+          "name": "21 collectedAt missing (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('collectedAt'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "22 collectedAt in the future (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('future'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"collectedAt\":\"2099-01-01T00:00:00Z\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "23 records missing (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('records'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"collectedAt\":\"2026-11-20T08:00:00Z\"}"
+            }
+          }
+        },
+        {
+          "name": "24 sourceCode missing (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('sourceCode'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "25 Unknown source (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('ZILLOW'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"zillow\",\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        },
+        {
+          "name": "26 Body that is not JSON (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\": "
+            }
+          }
+        },
+        {
+          "name": "27 Read without a filter (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('sourcePropertyId'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "28 Read with a 4-digit ZIP code (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('zipCode'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?zipCode=3313",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "zipCode",
+                  "value": "3313"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "29 Read with limit 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('message names the problem', () => pm.expect(pm.response.text()).to.include('limit'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?zipCode=33136&limit=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "zipCode",
+                  "value": "33136"
+                },
+                {
+                  "key": "limit",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2A Read an unknown source (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?sourceCode=ZILLOW&zipCode=33136",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "sourceCode",
+                  "value": "ZILLOW"
+                },
+                {
+                  "key": "zipCode",
+                  "value": "33136"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Source not authorized (any database while REALTOR_COM is PENDING)",
+      "item": [
+        {
+          "name": "31 Import while REALTOR_COM is PENDING (409, nothing written)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));",
+                  "pm.test('says the source is not AUTHORIZED', () => pm.expect(pm.response.text()).to.include('AUTHORIZED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"fileName\":\"postman.json\",\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Import flow (LOCAL database only: V66 applied, REALTOR_COM AUTHORIZED)",
+      "item": [
+        {
+          "name": "41 Import a file: 2 homes kept, 4 rejected with their reason",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('runPropertyId', 'PM' + Date.now());",
+                  "const pid = pm.collectionVariables.get('runPropertyId');",
+                  "const home = (over) => Object.assign({",
+                  "  property_id: pid, listing_id: '2971234567', status: 'for_sale', mls_status: 'Active',",
+                  "  list_price: 450000, price_per_sqft: 250, list_date: '2026-10-05T14:00:00Z',",
+                  "  last_update_date: '2026-11-18T09:30:00Z', last_sold_price: 310000, last_sold_date: '2019-06-12',",
+                  "  tags: ['swimming_pool', 'assumable_loan'], source: { listing_id: 'A11223344', id: 'MFRMLS' },",
+                  "  location: { address: { line: '1234 NW 5th Ave', city: 'Miami', state_code: 'FL', postal_code: '33136',",
+                  "    coordinate: { lat: 25.79, lon: -80.2 } }, county: { name: 'Miami-Dade', fips_code: '12086' } },",
+                  "  description: { type: 'single_family', beds: 3, baths_full: 2, sqft: 1800, text: 'Broker text, not stored' },",
+                  "  photos: ['https://example.invalid/1.jpg'], advertisers: [{ name: 'Agent, not stored' }]",
+                  "}, over);",
+                  "const records = [home({}), home({ property_id: pid + 'N', listing_id: null, status: 'off_market', list_price: null }), home({ property_id: null }), home({ property_id: pid + 'X', list_price: -5 }), home({ property_id: pid + 'R', status: 'for_rent' }), home({})];",
+                  "pm.collectionVariables.set('importBody', JSON.stringify({ sourceCode: 'REALTOR_COM', fileName: 'postman.json', collectedAt: '2026-11-20T08:00:00Z', records: records }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('read = created + updated + unchanged + older + rejected', () => pm.expect(d.read).to.eql(d.created + d.updated + d.unchanged + d.older + d.rejected));",
+                  "pm.test('read = 6', () => pm.expect(d.read).to.eql(6));",
+                  "pm.test('created = 2', () => pm.expect(d.created).to.eql(2));",
+                  "pm.test('updated = 0', () => pm.expect(d.updated).to.eql(0));",
+                  "pm.test('unchanged = 0', () => pm.expect(d.unchanged).to.eql(0));",
+                  "pm.test('older = 0', () => pm.expect(d.older).to.eql(0));",
+                  "pm.test('rejected = 4', () => pm.expect(d.rejected).to.eql(4));",
+                  "const n = (r) => d.rejectionCounts.find(c => c.reason === r).count;",
+                  "pm.test('each reason counted', () => { pm.expect(n('MISSING_PROPERTY_ID')).to.eql(1); pm.expect(n('INVALID_PRICE')).to.eql(1); pm.expect(n('RENTAL_OUT_OF_SCOPE')).to.eql(1); pm.expect(n('DUPLICATE_IN_FILE')).to.eql(1); });",
+                  "pm.test('every reason listed, 0 included', () => pm.expect(d.rejectionCounts.length).to.eql(14));",
+                  "pm.test('rejections give the position in the file', () => pm.expect(d.rejections.map(r => r.index)).to.eql([2, 3, 4, 5]));",
+                  "pm.test('import recorded', () => pm.expect(d.importId).to.be.a('number'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "42 Same file again: nothing duplicated, nothing written",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('read = created + updated + unchanged + older + rejected', () => pm.expect(d.read).to.eql(d.created + d.updated + d.unchanged + d.older + d.rejected));",
+                  "pm.test('created = 0', () => pm.expect(d.created).to.eql(0));",
+                  "pm.test('updated = 0', () => pm.expect(d.updated).to.eql(0));",
+                  "pm.test('unchanged = 2', () => pm.expect(d.unchanged).to.eql(2));",
+                  "pm.test('rejected = 4', () => pm.expect(d.rejected).to.eql(4));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "43 Read the home: asking price and sale price kept apart",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "const l = d[0].listing;",
+                  "pm.test('one listing', () => pm.expect(d.length).to.eql(1));",
+                  "pm.test('asking price = list_price', () => pm.expect(l.askingPrice).to.eql(450000));",
+                  "pm.test('last sold price in its own field', () => pm.expect(l.lastSoldPrice).to.eql(310000));",
+                  "pm.test('source identifiers kept', () => { pm.expect(l.sourceListingId).to.eql('2971234567'); pm.expect(l.mlsNumber).to.eql('A11223344'); });",
+                  "pm.test('source timestamps kept', () => { pm.expect(l.listedAt).to.eql('2026-10-05T14:00:00Z'); pm.expect(l.sourceUpdatedAt).to.eql('2026-11-18T09:30:00Z'); pm.expect(d[0].collectedAt).to.eql('2026-11-20T08:00:00Z'); });",
+                  "pm.test('status normalized', () => pm.expect(l.listingStatus).to.eql('FOR_SALE'));",
+                  "pm.test('financing tag dropped', () => pm.expect(l.tags).to.eql(['swimming_pool']));",
+                  "pm.test('missing value stays null, not 0', () => pm.expect(l.bathroomsHalf).to.eql(null));",
+                  "pm.test('no broker text, photos or agents', () => { const t = pm.response.text(); pm.expect(t).to.not.include('Broker text'); pm.expect(t).to.not.include('example.invalid'); pm.expect(t).to.not.include('Agent, not stored'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?sourcePropertyId={{runPropertyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "sourcePropertyId",
+                  "value": "{{runPropertyId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "44 Price drop, newer at the source: the same row is updated",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pid = pm.collectionVariables.get('runPropertyId');",
+                  "const home = (over) => Object.assign({",
+                  "  property_id: pid, listing_id: '2971234567', status: 'for_sale', mls_status: 'Active',",
+                  "  list_price: 450000, price_per_sqft: 250, list_date: '2026-10-05T14:00:00Z',",
+                  "  last_update_date: '2026-11-18T09:30:00Z', last_sold_price: 310000, last_sold_date: '2019-06-12',",
+                  "  tags: ['swimming_pool', 'assumable_loan'], source: { listing_id: 'A11223344', id: 'MFRMLS' },",
+                  "  location: { address: { line: '1234 NW 5th Ave', city: 'Miami', state_code: 'FL', postal_code: '33136',",
+                  "    coordinate: { lat: 25.79, lon: -80.2 } }, county: { name: 'Miami-Dade', fips_code: '12086' } },",
+                  "  description: { type: 'single_family', beds: 3, baths_full: 2, sqft: 1800, text: 'Broker text, not stored' },",
+                  "  photos: ['https://example.invalid/1.jpg'], advertisers: [{ name: 'Agent, not stored' }]",
+                  "}, over);",
+                  "const records = [home({ list_price: 435000, last_update_date: '2026-11-25T10:00:00Z' })];",
+                  "pm.collectionVariables.set('importBody', JSON.stringify({ sourceCode: 'REALTOR_COM', fileName: 'postman.json', collectedAt: '2026-11-20T08:00:00Z', records: records }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('read = created + updated + unchanged + older + rejected', () => pm.expect(d.read).to.eql(d.created + d.updated + d.unchanged + d.older + d.rejected));",
+                  "pm.test('created = 0', () => pm.expect(d.created).to.eql(0));",
+                  "pm.test('updated = 1', () => pm.expect(d.updated).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "45 Sold, no list price: sale price stored apart, asking price kept",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pid = pm.collectionVariables.get('runPropertyId');",
+                  "const home = (over) => Object.assign({",
+                  "  property_id: pid, listing_id: '2971234567', status: 'for_sale', mls_status: 'Active',",
+                  "  list_price: 450000, price_per_sqft: 250, list_date: '2026-10-05T14:00:00Z',",
+                  "  last_update_date: '2026-11-18T09:30:00Z', last_sold_price: 310000, last_sold_date: '2019-06-12',",
+                  "  tags: ['swimming_pool', 'assumable_loan'], source: { listing_id: 'A11223344', id: 'MFRMLS' },",
+                  "  location: { address: { line: '1234 NW 5th Ave', city: 'Miami', state_code: 'FL', postal_code: '33136',",
+                  "    coordinate: { lat: 25.79, lon: -80.2 } }, county: { name: 'Miami-Dade', fips_code: '12086' } },",
+                  "  description: { type: 'single_family', beds: 3, baths_full: 2, sqft: 1800, text: 'Broker text, not stored' },",
+                  "  photos: ['https://example.invalid/1.jpg'], advertisers: [{ name: 'Agent, not stored' }]",
+                  "}, over);",
+                  "const records = [home({ status: 'sold', list_price: null, last_sold_price: 440000, last_sold_date: '2026-12-01', price_per_sqft: 244, last_update_date: '2026-12-01T10:00:00Z' })];",
+                  "pm.collectionVariables.set('importBody', JSON.stringify({ sourceCode: 'REALTOR_COM', fileName: 'postman.json', collectedAt: '2026-11-20T08:00:00Z', records: records }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('updated = 1', () => pm.expect(d.updated).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "46 Read the sold home",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "const l = d[0].listing;",
+                  "pm.test('status SOLD', () => pm.expect(l.listingStatus).to.eql('SOLD'));",
+                  "pm.test('asking price kept at 435000', () => pm.expect(l.askingPrice).to.eql(435000));",
+                  "pm.test('sale price 440000 in lastSoldPrice only', () => pm.expect(l.lastSoldPrice).to.eql(440000));",
+                  "pm.test('price per sqft not taken from the sale', () => pm.expect(l.askingPricePerSqft).to.eql(250));",
+                  "pm.test('changed by a later import', () => pm.expect(d[0].lastImportId).to.be.above(d[0].firstImportId));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?sourcePropertyId={{runPropertyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "sourcePropertyId",
+                  "value": "{{runPropertyId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "47 Older record at the source: not written",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pid = pm.collectionVariables.get('runPropertyId');",
+                  "const home = (over) => Object.assign({",
+                  "  property_id: pid, listing_id: '2971234567', status: 'for_sale', mls_status: 'Active',",
+                  "  list_price: 450000, price_per_sqft: 250, list_date: '2026-10-05T14:00:00Z',",
+                  "  last_update_date: '2026-11-18T09:30:00Z', last_sold_price: 310000, last_sold_date: '2019-06-12',",
+                  "  tags: ['swimming_pool', 'assumable_loan'], source: { listing_id: 'A11223344', id: 'MFRMLS' },",
+                  "  location: { address: { line: '1234 NW 5th Ave', city: 'Miami', state_code: 'FL', postal_code: '33136',",
+                  "    coordinate: { lat: 25.79, lon: -80.2 } }, county: { name: 'Miami-Dade', fips_code: '12086' } },",
+                  "  description: { type: 'single_family', beds: 3, baths_full: 2, sqft: 1800, text: 'Broker text, not stored' },",
+                  "  photos: ['https://example.invalid/1.jpg'], advertisers: [{ name: 'Agent, not stored' }]",
+                  "}, over);",
+                  "const records = [home({ list_price: 999999, last_update_date: '2026-11-01T00:00:00Z' })];",
+                  "pm.collectionVariables.set('importBody', JSON.stringify({ sourceCode: 'REALTOR_COM', fileName: 'postman.json', collectedAt: '2026-11-20T08:00:00Z', records: records }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('older = 1', () => pm.expect(d.older).to.eql(1));",
+                  "pm.test('updated = 0', () => pm.expect(d.updated).to.eql(0));",
+                  "pm.test('created = 0', () => pm.expect(d.created).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "48 Relisting (new listing_id): a new row",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const pid = pm.collectionVariables.get('runPropertyId');",
+                  "const home = (over) => Object.assign({",
+                  "  property_id: pid, listing_id: '2971234567', status: 'for_sale', mls_status: 'Active',",
+                  "  list_price: 450000, price_per_sqft: 250, list_date: '2026-10-05T14:00:00Z',",
+                  "  last_update_date: '2026-11-18T09:30:00Z', last_sold_price: 310000, last_sold_date: '2019-06-12',",
+                  "  tags: ['swimming_pool', 'assumable_loan'], source: { listing_id: 'A11223344', id: 'MFRMLS' },",
+                  "  location: { address: { line: '1234 NW 5th Ave', city: 'Miami', state_code: 'FL', postal_code: '33136',",
+                  "    coordinate: { lat: 25.79, lon: -80.2 } }, county: { name: 'Miami-Dade', fips_code: '12086' } },",
+                  "  description: { type: 'single_family', beds: 3, baths_full: 2, sqft: 1800, text: 'Broker text, not stored' },",
+                  "  photos: ['https://example.invalid/1.jpg'], advertisers: [{ name: 'Agent, not stored' }]",
+                  "}, over);",
+                  "const records = [home({ listing_id: '3000000001', list_date: '2027-01-01T00:00:00Z', last_update_date: '2027-01-01T00:00:00Z' })];",
+                  "pm.collectionVariables.set('importBody', JSON.stringify({ sourceCode: 'REALTOR_COM', fileName: 'postman.json', collectedAt: '2026-11-20T08:00:00Z', records: records }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('created = 1', () => pm.expect(d.created).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{{importBody}}"
+            }
+          }
+        },
+        {
+          "name": "49 Read the home: both listings, the new one first",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('two listings of the same home', () => pm.expect(d.length).to.eql(2));",
+                  "pm.test('most recent first', () => pm.expect(d[0].listing.sourceListingId).to.eql('3000000001'));",
+                  "pm.test('old listing kept as SOLD', () => pm.expect(d[1].listing.listingStatus).to.eql('SOLD'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings?sourcePropertyId={{runPropertyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings"
+              ],
+              "query": [
+                {
+                  "key": "sourcePropertyId",
+                  "value": "{{runPropertyId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4A Empty file: 200, every count 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('read = 0', () => pm.expect(d.read).to.eql(0));",
+                  "pm.test('created = 0', () => pm.expect(d.created).to.eql(0));",
+                  "pm.test('rejected = 0', () => pm.expect(d.rejected).to.eql(0));",
+                  "pm.test('import recorded', () => pm.expect(d.importId).to.be.a('number'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/listings/import",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "listings",
+                "import"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceCode\":\"REALTOR_COM\",\"fileName\":\"postman.json\",\"collectedAt\":\"2026-11-20T08:00:00Z\",\"records\":[]}"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "runPropertyId",
+      "value": ""
+    },
+    {
+      "key": "importBody",
+      "value": ""
+    }
+  ]
+}
