@@ -27,7 +27,7 @@ gap SCRUM-196 closed.
 | Favorites | `POST/DELETE /api/properties/{id}/favorite`, `GET /api/properties/favorites` | keyed by caller and property; the property is shared data |
 | Contact requests | `GET /api/contact-requests/{id}` | only the requester and the chosen professional; anyone else 404 |
 | Role requests | `GET /api/users/me/role-requests/{id}`, `POST /api/users/me/role-requests/{id}/cancel`, list | `findByIdAndUserId(id, caller)`; cancelling another user's request is 404 and changes nothing |
-| Profile, preferences, entitlements, user dashboard, recommendations | `/api/users/me/**`, `/api/dashboards/user/**`, `/api/recommendations` | always the caller; no ID |
+| Profile, preferences, entitlements, user dashboard, recommendations | `/api/users/me/**`, `/api/dashboards/user/**`, `/api/recommendations` | always the caller; no ID, except `countyId` of `/api/dashboards/user/target-market`: 404 unless it is in the caller's own preferences |
 | Notifications (notification-service) | `GET /api/notifications`, `PATCH /api/notifications/{id}`, preferences | `findByIdAndRecipientKeycloakId(id, token subject)`; preferences keyed by the token subject |
 
 ## Investor records (role `investor` or `admin`)
