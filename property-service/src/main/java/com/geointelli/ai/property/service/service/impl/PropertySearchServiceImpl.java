@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.hibernate.query.criteria.JpaCriteriaQuery;
+import org.hibernate.query.criteria.JpaSubQuery;
 import org.locationtech.jts.geom.Geometry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,7 @@ import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.ParameterExpression;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -55,6 +58,12 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * Below it, matches may sit far into the key, so the planner must collect and top-N sort them instead.
      */
     private static final long INDEX_ORDER_MIN_MATCHES = 10_000;
+    /**
+     * Matches counted at most, unless the requested page lies further (SCRUM-223). Counting every match of a broad
+     * search (all of Florida: 11 million properties) reads the whole properties table; stopping after this many
+     * takes about a second. Not below {@link #INDEX_ORDER_MIN_MATCHES}, so the page's order choice is unchanged.
+     */
+    private static final long COUNT_LIMIT = 10_000;
     /** Query parameter holding the outline of the picked city, ZIP code area or neighborhood (SCRUM-219). */
     private static final String PLACE_OUTLINE = "placeOutline";
     private final EntityManager entityManager;
@@ -73,18 +82,39 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         Long stateId = stateId(request);
         PlaceFilter place = placeFilter(request);
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-        var countQuery = cb.createQuery(Long.class);
-        Root<Property> countProperty = countQuery.from(Property.class);
-        countQuery.select(cb.count(countProperty));
-        countQuery.where(predicates(request, stateId, place, countQuery, countProperty, new SearchJoins(countProperty),
-            cb));
-        long total = bind(entityManager.createQuery(countQuery), place).getSingleResult();
-
         long offset = (long) request.getPage() * request.getSize();
+        // One match past the limit tells "more than the limit"; the limit covers the requested page, so a total
+        // that is not exact is always beyond this page and the next page is never hidden.
+        long countLimit = Math.max(COUNT_LIMIT, offset + request.getSize());
+        long total = countMatches(request, stateId, place, countLimit + 1, cb);
+        boolean exact = total <= countLimit;
+
         List<PropertySearchItem> content = offset < total ? page(request, stateId, place, total, cb) : List.of();
         long totalPages = (total + request.getSize() - 1) / request.getSize();
-        return new PropertySearchResponse(content, request.getPage(), request.getSize(), total,
+        return new PropertySearchResponse(content, request.getPage(), request.getSize(), total, exact,
             totalPages, request.getPage() == 0, (long) request.getPage() + 1 >= totalPages);
+    }
+
+    /**
+     * Number of matches, counted no further than {@code limit}: the database stops reading once it has found that
+     * many, instead of reading every match as {@code count(*)} does.
+     */
+    private long countMatches(PropertySearchRequest request, Long stateId, PlaceFilter place, long limit,
+            CriteriaBuilder cb) {
+        JpaCriteriaQuery<Long> query = ((HibernateCriteriaBuilder) cb).createQuery(Long.class);
+        JpaSubQuery<Long> matches = query.subquery(Long.class);
+        Root<Property> property = matches.from(Property.class);
+        Path<Long> id = property.get("id");
+        id.alias("id"); // a subquery in FROM needs named columns
+        matches.select(id);
+        matches.where(predicates(request, stateId, place, matches, property, new SearchJoins(property), cb));
+        // In ID order, as the page reads them: the database then starts from the first match in the primary key (or
+        // the county's index), instead of joining a scan of the whole table that is already running elsewhere,
+        // which can start past every match and read the rest of the table first.
+        matches.orderBy(cb.asc(property.get("id")));
+        matches.fetch(limit);
+        query.select(cb.count(query.from(matches).get("id")));
+        return bind(entityManager.createQuery(query), place).getSingleResult();
     }
 
     private List<PropertySearchItem> page(PropertySearchRequest request, Long stateId, PlaceFilter place, long total,
