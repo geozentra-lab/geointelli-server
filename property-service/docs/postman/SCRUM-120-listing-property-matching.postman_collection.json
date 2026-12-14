@@ -1,0 +1,1491 @@
+{
+  "info": {
+    "name": "SCRUM-120 Listing to property matching",
+    "description": "Manual verification of docs/listing-property-matching.md on a LOCAL database only. Needs V66, V68, V69 and V70, the REALTOR_COM source AUTHORIZED locally, and the test properties 12001-12014 (Florida: Miami-Dade and Broward; Connecticut: Capitol region with towns Avon and Berlin sharing folio T120-100, a borough Kensington in Berlin, Waterbury in Naugatuck Valley, Northeastern Connecticut without towns), with no listing t120-*. Fill the *_password variables (kept empty here) and run folders 0 to 4 in order. The expected counts assume that starting state.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Setup",
+      "description": "Log in the admin and a plain account. Before the first run, load the local test data (see the collection description).",
+      "item": [
+        {
+          "name": "Log in admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_admin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{admin_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{admin_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Log in user_a",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_user_a', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{user_a_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{user_a_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Empty or missing data",
+      "description": "Before any listing is imported for these counties: zeros and empty lists.",
+      "item": [
+        {
+          "name": "Coverage of a county without listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 0\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(0); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });",
+                  "pm.test(\"notChecked = 0\", function () { const b = pm.response.json(); pm.expect(b.notChecked).to.eql(0); });",
+                  "pm.test(\"matchedPercent = None\", function () { const b = pm.response.json(); pm.expect(b.matchedPercent).to.eql(null); });",
+                  "pm.test(\"byCounty = []\", function () { const b = pm.response.json(); pm.expect(b.byCounty).to.eql([]); });",
+                  "pm.test(\"byReason = []\", function () { const b = pm.response.json(); pm.expect(b.byReason).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage?countyFips=12099",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run for a county without listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 0\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(0); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });",
+                  "pm.test(\"more = False\", function () { const b = pm.response.json(); pm.expect(b.more).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?countyFips=12099",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Review list of a county without listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"totalElements = 0\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(0); });",
+                  "pm.test(\"content = []\", function () { const b = pm.response.json(); pm.expect(b.content).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?countyFips=12099",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Import, match, review, report",
+      "description": "Imports 18 test listings (Florida and Connecticut cases), runs the matching and checks every outcome, then the review filters and the coverage report.",
+      "item": [
+        {
+          "name": "Import 18 test listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"read = 18\", function () { const b = pm.response.json(); pm.expect(b.read).to.eql(18); });",
+                  "pm.test(\"rejected = 0\", function () { const b = pm.response.json(); pm.expect(b.rejected).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum120-1.json\",\n  \"collectedAt\": \"2026-12-14T08:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-01\",\n      \"listing_id\": \"t120-01-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"120\",\n          \"street_name\": \"Ocean\",\n          \"street_suffix\": \"Dr\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"120 Ocean Dr\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-02\",\n      \"listing_id\": \"t120-02-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"800\",\n          \"street_name\": \"Brickell\",\n          \"street_suffix\": \"Ave\",\n          \"city\": \"Miami\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33131\",\n          \"line\": \"800 Brickell Ave\",\n          \"coordinate\": {\n            \"lat\": 25.765,\n            \"lon\": -80.19\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-03\",\n      \"listing_id\": \"t120-03-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"800\",\n          \"street_name\": \"Brickell\",\n          \"street_suffix\": \"Avenue\",\n          \"unit\": \"Apt 2\",\n          \"city\": \"Miami\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33131\",\n          \"line\": \"800 Brickell Avenue Apt 2\",\n          \"coordinate\": {\n            \"lat\": 25.765,\n            \"lon\": -80.19\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-04\",\n      \"listing_id\": \"t120-04-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"50\",\n          \"street_name\": \"Palm\",\n          \"street_suffix\": \"Street\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"50 Palm Street\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-05\",\n      \"listing_id\": \"t120-05-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"999\",\n          \"street_name\": \"Nowhere\",\n          \"street_suffix\": \"Rd\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"999 Nowhere Rd\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-06\",\n      \"listing_id\": \"t120-06-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"1\",\n          \"street_name\": \"Nothing\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Miami\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"1 Nothing St\",\n          \"coordinate\": {\n            \"lat\": 25.7,\n            \"lon\": -80.3\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-07\",\n      \"listing_id\": \"t120-07-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"city\": \"Miami\",\n          \"state_code\": \"FL\"\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-08\",\n      \"listing_id\": \"t120-08-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"50\",\n          \"street_name\": \"Palm\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"50 Palm St\"\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-09\",\n      \"listing_id\": \"t120-09-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"120\",\n          \"street_name\": \"Ocean\",\n          \"street_suffix\": \"Drive\",\n          \"city\": \"Fort Lauderdale\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33301\",\n          \"line\": \"120 Ocean Drive\",\n          \"coordinate\": {\n            \"lat\": 26.12,\n            \"lon\": -80.14\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12011\",\n          \"name\": \"Broward\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-10\",\n      \"listing_id\": \"t120-10-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06001\",\n          \"line\": \"10 Main St\",\n          \"coordinate\": {\n            \"lat\": 41.8,\n            \"lon\": -72.83\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-11\",\n      \"listing_id\": \"t120-11-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"state_code\": \"CT\",\n          \"line\": \"10 Main St\"\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-12\",\n      \"listing_id\": \"t120-12-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06037\",\n          \"line\": \"10 Main St\",\n          \"coordinate\": {\n            \"lat\": 41.62,\n            \"lon\": -72.75\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-13\",\n      \"listing_id\": \"t120-13-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Kensington\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06037\",\n          \"line\": \"10 Main St\"\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-14\",\n      \"listing_id\": \"t120-14-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"77\",\n          \"street_name\": \"Elm\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06001\",\n          \"line\": \"77 Elm St\"\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-15\",\n      \"listing_id\": \"t120-15-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"5\",\n          \"street_name\": \"Oak\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06001\",\n          \"line\": \"5 Oak St\"\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-16\",\n      \"listing_id\": \"t120-16-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"3\",\n          \"street_name\": \"Pine\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Putnam\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06260\",\n          \"line\": \"3 Pine St\"\n        },\n        \"county\": {\n          \"fips_code\": \"09150\",\n          \"name\": \"Northeastern Connecticut\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-17\",\n      \"listing_id\": \"t120-17-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\"\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    },\n    {\n      \"property_id\": \"t120-18\",\n      \"listing_id\": \"t120-18-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-01T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06001\",\n          \"line\": \"10 Main St\",\n          \"coordinate\": {\n            \"lat\": 41.62,\n            \"lon\": -72.75\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Coverage before matching: all not checked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 18\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(18); });",
+                  "pm.test(\"notChecked = 18\", function () { const b = pm.response.json(); pm.expect(b.notChecked).to.eql(18); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage?sourceCode=realtor_com",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run the matching",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 18\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(18); });",
+                  "pm.test(\"matched = 7\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(7); });",
+                  "pm.test(\"newlyMatched = 7\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(7); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });",
+                  "pm.test(\"ambiguous = 6\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(6); });",
+                  "pm.test(\"unmatched = 1\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(1); });",
+                  "pm.test(\"unresolved = 4\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(4); });",
+                  "pm.test(\"more = False\", function () { const b = pm.response.json(); pm.expect(b.more).to.eql(false); });",
+                  "pm.test(\"reason counts\", function () { const b = pm.response.json(); const r = Object.fromEntries(b.reasonCounts.map(x => [x.reason, x.count])); pm.expect(r.TOWN_CONFLICT).to.eql(2); pm.expect(r.SEVERAL_PROPERTIES).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?sourceCode=REALTOR_COM",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Every outcome",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"totalElements = 18\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(18); });",
+                  "pm.test(\"t120-01: MATCHED ADDRESS_AND_PARCEL (address + parcel; same folio in Broward ignored)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-01'); pm.expect(m, 't120-01').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12001); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(\"ADDRESS_AND_PARCEL\"); });",
+                  "pm.test(\"t120-02: AMBIGUOUS SEVERAL_PROPERTIES (condo building without unit)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-02'); pm.expect(m, 't120-02').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"SEVERAL_PROPERTIES\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12004, 12005]); });",
+                  "pm.test(\"t120-03: MATCHED ADDRESS_AND_PARCEL (condo unit 'Apt 2', building parcel confirms)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-03'); pm.expect(m, 't120-03').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12005); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(\"ADDRESS_AND_PARCEL\"); });",
+                  "pm.test(\"t120-04: AMBIGUOUS EVIDENCE_CONFLICT (address and parcel disagree)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-04'); pm.expect(m, 't120-04').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"EVIDENCE_CONFLICT\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12001, 12006]); });",
+                  "pm.test(\"t120-05: AMBIGUOUS PARCEL_ONLY (parcel alone is not enough)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-05'); pm.expect(m, 't120-05').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"PARCEL_ONLY\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12001]); });",
+                  "pm.test(\"t120-06: UNMATCHED NO_PROPERTY (no property there)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-06'); pm.expect(m, 't120-06').to.exist; pm.expect(m.status).to.eql('UNMATCHED'); pm.expect(m.reason).to.eql(\"NO_PROPERTY\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([]); });",
+                  "pm.test(\"t120-07: UNRESOLVED LISTING_LOCATION_MISSING (no address, no coordinates)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-07'); pm.expect(m, 't120-07').to.exist; pm.expect(m.status).to.eql('UNRESOLVED'); pm.expect(m.reason).to.eql(\"LISTING_LOCATION_MISSING\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([]); });",
+                  "pm.test(\"t120-08: MATCHED ADDRESS (address only ('Street' = 'ST'))\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-08'); pm.expect(m, 't120-08').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12006); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(\"ADDRESS\"); });",
+                  "pm.test(\"t120-09: MATCHED ADDRESS_AND_PARCEL (Broward listing gets the Broward folio)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-09'); pm.expect(m, 't120-09').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12002); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(\"ADDRESS_AND_PARCEL\"); });",
+                  "pm.test(\"t120-10: MATCHED ADDRESS_AND_PARCEL (CT: same folio in Avon and Berlin, Avon evidence)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-10'); pm.expect(m, 't120-10').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12010); pm.expect(m.townName).to.eql(\"Avon\"); pm.expect(m.method).to.eql(\"ADDRESS_AND_PARCEL\"); });",
+                  "pm.test(\"t120-11: AMBIGUOUS TOWN_CONFLICT (CT: same address in two towns, no town evidence)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-11'); pm.expect(m, 't120-11').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"TOWN_CONFLICT\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12010, 12011]); });",
+                  "pm.test(\"t120-12: MATCHED ADDRESS_AND_PARCEL (CT: postal city 'Avon' does not select Avon)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-12'); pm.expect(m, 't120-12').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12011); pm.expect(m.townName).to.eql(\"Berlin\"); pm.expect(m.method).to.eql(\"ADDRESS_AND_PARCEL\"); });",
+                  "pm.test(\"t120-13: MATCHED ADDRESS (CT: borough name Kensington, town Berlin)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-13'); pm.expect(m, 't120-13').to.exist; pm.expect(m.status).to.eql('MATCHED'); pm.expect(m.reason).to.eql(null); pm.expect(m.propertyId).to.eql(12011); pm.expect(m.townName).to.eql(\"Berlin\"); pm.expect(m.method).to.eql(\"ADDRESS\"); });",
+                  "pm.test(\"t120-14: UNRESOLVED PROPERTY_TOWN_MISSING (CT: property without town)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-14'); pm.expect(m, 't120-14').to.exist; pm.expect(m.status).to.eql('UNRESOLVED'); pm.expect(m.reason).to.eql(\"PROPERTY_TOWN_MISSING\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12012]); });",
+                  "pm.test(\"t120-15: AMBIGUOUS TOWN_OUTSIDE_REGION (CT: property's town in another region)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-15'); pm.expect(m, 't120-15').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"TOWN_OUTSIDE_REGION\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12013]); });",
+                  "pm.test(\"t120-16: UNRESOLVED TOWN_REFERENCE_MISSING (CT: region without towns)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-16'); pm.expect(m, 't120-16').to.exist; pm.expect(m.status).to.eql('UNRESOLVED'); pm.expect(m.reason).to.eql(\"TOWN_REFERENCE_MISSING\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([]); });",
+                  "pm.test(\"t120-17: UNRESOLVED TOWN_EVIDENCE_MISSING (CT: no address, no coordinates)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-17'); pm.expect(m, 't120-17').to.exist; pm.expect(m.status).to.eql('UNRESOLVED'); pm.expect(m.reason).to.eql(\"TOWN_EVIDENCE_MISSING\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([]); });",
+                  "pm.test(\"t120-18: AMBIGUOUS TOWN_CONFLICT (CT: address in Avon, parcel in Berlin)\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-18'); pm.expect(m, 't120-18').to.exist; pm.expect(m.status).to.eql('AMBIGUOUS'); pm.expect(m.reason).to.eql(\"TOWN_CONFLICT\"); pm.expect(m.propertyId).to.eql(null); pm.expect(m.townName).to.eql(null); pm.expect(m.method).to.eql(null); pm.expect(m.candidatePropertyIds).to.eql([12010, 12011]); });",
+                  "pm.test(\"t120-12 city 'Avon' kept only as a hint\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-12'); pm.expect(m.evidence.cityHint).to.include('Avon').and.include('recorded only'); });",
+                  "pm.test(\"t120-13 borough Kensington hinted with its parent town Berlin\", function () { const b = pm.response.json(); const m = b.content.find(x => x.sourcePropertyId === 't120-13'); pm.expect(m.evidence.cityHint).to.include('Kensington').and.include('Berlin'); });",
+                  "pm.test(\"reason categories set on every outcome not matched\", function () { const b = pm.response.json(); b.content.filter(x => x.status !== 'MATCHED').forEach(x => pm.expect(x.reasonCategory).to.be.a('string')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?sourceCode=REALTOR_COM&size=200",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Review queue: ambiguous",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"totalElements = 6\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(6); });",
+                  "pm.test(\"only AMBIGUOUS\", function () { const b = pm.response.json(); b.content.forEach(x => pm.expect(x.status).to.eql('AMBIGUOUS')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?status=ambiguous",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Review queue: town conflicts in Capitol",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"totalElements = 2\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(2); });",
+                  "pm.test(\"evidence names both towns\", function () { const b = pm.response.json(); b.content.forEach(x => pm.expect(x.evidence.towns.join(' ')).to.include('Avon').and.include('Berlin')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?reason=TOWN_CONFLICT&countyFips=09110",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Listings of property 12011 (linked or candidate)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"linked or candidate\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(4); b.content.forEach(x => pm.expect(x.propertyId === 12011 || x.candidatePropertyIds.includes(12011)).to.be.true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?propertyId=12011",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Paging: size 5, page 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"page = 1\", function () { const b = pm.response.json(); pm.expect(b.page).to.eql(1); });",
+                  "pm.test(\"size = 5\", function () { const b = pm.response.json(); pm.expect(b.size).to.eql(5); });",
+                  "pm.test(\"totalElements = 18\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(18); });",
+                  "pm.test(\"totalPages = 4\", function () { const b = pm.response.json(); pm.expect(b.totalPages).to.eql(4); });",
+                  "pm.test(\"5 rows\", function () { const b = pm.response.json(); pm.expect(b.content.length).to.eql(5); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?size=5&page=1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 18\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(18); });",
+                  "pm.test(\"matched = 7\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(7); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });",
+                  "pm.test(\"ambiguous = 6\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(6); });",
+                  "pm.test(\"unmatched = 1\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(1); });",
+                  "pm.test(\"unresolved = 4\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(4); });",
+                  "pm.test(\"notChecked = 0\", function () { const b = pm.response.json(); pm.expect(b.notChecked).to.eql(0); });",
+                  "pm.test(\"matchedPercent = 38.9\", function () { const b = pm.response.json(); pm.expect(b.matchedPercent).to.eql(38.9); });",
+                  "pm.test(\"missing reference data told apart from no property\", function () { const b = pm.response.json(); const c = Object.fromEntries(b.byReasonCategory.map(x => [x.category, x.count])); pm.expect(c.REFERENCE_DATA_MISSING).to.eql(2); pm.expect(c.LISTING_DATA_MISSING).to.eql(2); pm.expect(c.NO_PROPERTY_MATCH).to.eql(1); pm.expect(c.AMBIGUOUS_EVIDENCE).to.eql(6); });",
+                  "pm.test(\"links by method\", function () { const b = pm.response.json(); const m = Object.fromEntries(b.byMethod.map(x => [x.method, x.count])); pm.expect(m.ADDRESS_AND_PARCEL).to.eql(5); pm.expect(m.ADDRESS).to.eql(2); });",
+                  "pm.test(\"per county\", function () { const b = pm.response.json(); const c = Object.fromEntries(b.byCounty.map(x => [x.countyFips, x])); pm.expect(c['12086'].listings).to.eql(8); pm.expect(c['12011'].matched).to.eql(1); pm.expect(c['09110'].countyType).to.eql('REGION'); pm.expect(c['09110'].listings).to.eql(8); pm.expect(c['09150'].unresolved).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage of one region",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 8\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(8); });",
+                  "pm.test(\"matched = 3\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(3); });",
+                  "pm.test(\"ambiguous = 3\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(3); });",
+                  "pm.test(\"unresolved = 2\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(2); });",
+                  "pm.test(\"unmatched = 0\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage?countyFips=09110",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Repeated matching",
+      "description": "Running again is safe: one row per listing, links kept; a link contradicted by new evidence becomes CONFLICT and is not replaced.",
+      "item": [
+        {
+          "name": "Run again: only listings not matched are checked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 11\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(11); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });",
+                  "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });",
+                  "pm.test(\"ambiguous = 6\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(6); });",
+                  "pm.test(\"unmatched = 1\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(1); });",
+                  "pm.test(\"unresolved = 4\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(4); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run again with recheckMatched: same outcomes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 18\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(18); });",
+                  "pm.test(\"matched = 7\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(7); });",
+                  "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?recheckMatched=true",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "No duplicate rows",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 18\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(18); });",
+                  "pm.test(\"matched = 7\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(7); });",
+                  "pm.test(\"notChecked = 0\", function () { const b = pm.response.json(); pm.expect(b.notChecked).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Re-import t120-10 with an address and point in Berlin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"updated = 1\", function () { const b = pm.response.json(); pm.expect(b.updated).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum120-2.json\",\n  \"collectedAt\": \"2026-12-14T09:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-10\",\n      \"listing_id\": \"t120-10-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-05T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Berlin\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06037\",\n          \"line\": \"10 Main St\",\n          \"coordinate\": {\n            \"lat\": 41.62,\n            \"lon\": -72.75\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Run: the link is kept, status CONFLICT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 12\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(12); });",
+                  "pm.test(\"conflict = 1\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(1); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Conflict in the review queue",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"totalElements = 1\", function () { const b = pm.response.json(); pm.expect(b.totalElements).to.eql(1); });",
+                  "pm.test(\"link to Avon kept, Berlin property as the new candidate\", function () { const b = pm.response.json(); const m = b.content[0]; pm.expect(m.sourcePropertyId).to.eql('t120-10'); pm.expect(m.propertyId).to.eql(12010); pm.expect(m.townName).to.eql('Avon'); pm.expect(m.reason).to.eql('EXISTING_LINK_CONFLICT'); pm.expect(m.candidatePropertyIds).to.eql([12011]); pm.expect(m.evidence.latestOutcome.propertyId).to.eql(12011); pm.expect(m.matchedAt).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?status=CONFLICT",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Re-import t120-10 back in Avon",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"updated = 1\", function () { const b = pm.response.json(); pm.expect(b.updated).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum120-3.json\",\n  \"collectedAt\": \"2026-12-14T10:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-10\",\n      \"listing_id\": \"t120-10-L\",\n      \"status\": \"for_sale\",\n      \"list_price\": 500000,\n      \"last_update_date\": \"2026-12-06T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"10\",\n          \"street_name\": \"Main\",\n          \"street_suffix\": \"St\",\n          \"city\": \"Avon\",\n          \"state_code\": \"CT\",\n          \"postal_code\": \"06001\",\n          \"line\": \"10 Main St\",\n          \"coordinate\": {\n            \"lat\": 41.8,\n            \"lon\": -72.83\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"09110\",\n          \"name\": \"Capitol\"\n        }\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Run: back to MATCHED with the same link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 12\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(12); });",
+                  "pm.test(\"matched = 1\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(1); });",
+                  "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage after the round trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"listings = 18\", function () { const b = pm.response.json(); pm.expect(b.listings).to.eql(18); });",
+                  "pm.test(\"matched = 7\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(7); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Invalid input and access",
+      "description": "400 for invalid values, 404 for an unknown source, 401 without a token, 403 for a non-admin account.",
+      "item": [
+        {
+          "name": "Run: countyFips not 5 digits",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?countyFips=12",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run: maxListings 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?maxListings=0",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run: maxListings too large",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?maxListings=50001",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run: maxListings not a number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?maxListings=abc",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run: unknown source",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?sourceCode=NOPE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: unknown status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"allowed values listed\", function () { const b = pm.response.json(); pm.expect(b.message).to.include('MATCHED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?status=DONE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: unknown reason",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?reason=GUESSED",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: size 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?size=500",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: page -1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?page=-1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: propertyId 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?propertyId=0",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches: unknown source",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches?sourceCode=NOPE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage: countyFips letters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage?countyFips=abcde",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage: unknown source",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage?sourceCode=NOPE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Matches without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Coverage without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Run as a plain account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Matches as a plain account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matches",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Coverage as a plain account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/match-coverage",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloak_url",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "keycloak_realm",
+      "value": "geozentra"
+    },
+    {
+      "key": "keycloak_client_id",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "admin_username",
+      "value": "lic_admin"
+    },
+    {
+      "key": "admin_password",
+      "value": ""
+    },
+    {
+      "key": "user_a_username",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "user_a_password",
+      "value": ""
+    },
+    {
+      "key": "token_admin",
+      "value": ""
+    },
+    {
+      "key": "token_user_a",
+      "value": ""
+    }
+  ]
+}
