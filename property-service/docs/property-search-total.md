@@ -47,6 +47,28 @@ lies past the Florida rows, the count reads the rest of the table first: on RDS 
 on one run and more than 60 s on another. In ID order it starts from the first match: through the primary key for a
 state, through the `(county_id, id)` index for a county.
 
+## A state filters by its counties (SCRUM-227)
+
+After SCRUM-223 was deployed, Florida still took 21 s on the live site. The count filtered by state through the
+joins `properties -> counties -> states`, and PostgreSQL estimated the share of a state from its number of counties:
+Florida, 67 of 3,144 counties, was taken for 2% of the properties instead of 95%. With that estimate the count read the
+whole table in parallel and sorted it, instead of walking the primary key and stopping at 10,001.
+
+A state (the `state` parameter, or a picked place of type STATE) is now looked up as the ids of its counties, and the
+filter is `properties.county_id IN (...)` on the column itself, so the estimate comes from that column's statistics.
+Not through the joined `counties` row: PostgreSQL carries a single value across a join, not a list. A state without
+counties matches nothing.
+
+Measured on RDS (db.t4g.small), Dec 15, 2026:
+
+| Query | Through the states join | On `county_id` |
+|---|---|---|
+| Count for `state=FL` | 21 to 22 s (reads and sorts the whole table) | 47 ms in the database, 0.25 s in all |
+| Plan of the page of 20, and of the cached (generic) count | | Primary key in ID order (as for the count) |
+
+Arizona is not helped: its count now walks the Florida rows in the primary key (37 s), where it scanned the whole
+table before (the live Arizona search took 50 s). See below.
+
 ## Not covered
 
 The limit helps when the first 10,000 matches come early in ID order. When they don't, the count still reads most of
@@ -58,12 +80,14 @@ the table, as before:
 - **A rare combination of filters** (for example 20+ bedrooms in a whole state) still reads every candidate.
 - **Sorting a whole state by bedrooms, area, lot size or year built** sorts every match.
 
-These need their own change (for example, indexes or narrower defaults).
+These need their own change (for example, indexes or narrower defaults): SCRUM-225.
 
 ## Code
 
 - `PropertySearchServiceImpl.countMatches`: `select count(id) from (select p.id ... where <filters> order by p.id
   fetch first n rows only)`. The same predicates as the page query, so the total and the page always agree.
 - `PropertySearchResponse.totalElementsExact`.
-- Tests: `PropertySearchCountDatabaseTest` (opt-in, local PostgreSQL + PostGIS).
+- `PropertySearchServiceImpl.inCounties` and `PlaceSearchReader.countyIdsOfState` (SCRUM-227).
+- Tests: `PropertySearchCountDatabaseTest` (opt-in, local PostgreSQL + PostGIS); `AlertPropertyScanTest` (H2, runs in
+  CI) checks that a state filters on `properties.county_id`.
 - Postman: `docs/postman/SCRUM-223-property-search-total.postman_collection.json`.

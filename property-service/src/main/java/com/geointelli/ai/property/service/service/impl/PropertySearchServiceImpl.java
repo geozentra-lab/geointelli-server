@@ -79,17 +79,18 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     public PropertySearchResponse search(PropertySearchRequest request) {
         searchValidation.validate(request);
         // unknown state (SCRUM-208) or place (SCRUM-219) -> 400, before any query runs
-        Long stateId = stateId(request);
+        List<Long> stateCounties = stateCounties(request);
         PlaceFilter place = placeFilter(request);
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         long offset = (long) request.getPage() * request.getSize();
         // One match past the limit tells "more than the limit"; the limit covers the requested page, so a total
         // that is not exact is always beyond this page and the next page is never hidden.
         long countLimit = Math.max(COUNT_LIMIT, offset + request.getSize());
-        long total = countMatches(request, stateId, place, countLimit + 1, cb);
+        long total = countMatches(request, stateCounties, place, countLimit + 1, cb);
         boolean exact = total <= countLimit;
 
-        List<PropertySearchItem> content = offset < total ? page(request, stateId, place, total, cb) : List.of();
+        List<PropertySearchItem> content =
+            offset < total ? page(request, stateCounties, place, total, cb) : List.of();
         long totalPages = (total + request.getSize() - 1) / request.getSize();
         return new PropertySearchResponse(content, request.getPage(), request.getSize(), total, exact,
             totalPages, request.getPage() == 0, (long) request.getPage() + 1 >= totalPages);
@@ -99,7 +100,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * Number of matches, counted no further than {@code limit}: the database stops reading once it has found that
      * many, instead of reading every match as {@code count(*)} does.
      */
-    private long countMatches(PropertySearchRequest request, Long stateId, PlaceFilter place, long limit,
+    private long countMatches(PropertySearchRequest request, List<Long> stateCounties, PlaceFilter place, long limit,
             CriteriaBuilder cb) {
         JpaCriteriaQuery<Long> query = ((HibernateCriteriaBuilder) cb).createQuery(Long.class);
         JpaSubQuery<Long> matches = query.subquery(Long.class);
@@ -107,7 +108,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         Path<Long> id = property.get("id");
         id.alias("id"); // a subquery in FROM needs named columns
         matches.select(id);
-        matches.where(predicates(request, stateId, place, matches, property, new SearchJoins(property), cb));
+        matches.where(predicates(request, stateCounties, place, matches, property, new SearchJoins(property), cb));
         // In ID order, as the page reads them: the database then starts from the first match in the primary key (or
         // the county's index), instead of joining a scan of the whole table that is already running elsewhere,
         // which can start past every match and read the rest of the table first.
@@ -117,13 +118,13 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         return bind(entityManager.createQuery(query), place).getSingleResult();
     }
 
-    private List<PropertySearchItem> page(PropertySearchRequest request, Long stateId, PlaceFilter place, long total,
-            CriteriaBuilder cb) {
+    private List<PropertySearchItem> page(PropertySearchRequest request, List<Long> stateCounties, PlaceFilter place,
+            long total, CriteriaBuilder cb) {
         var query = cb.createQuery(PropertySearchItem.class);
         Root<Property> property = query.from(Property.class);
         var joins = new SearchJoins(property);
         selectCard(query, property, joins, cb);
-        query.where(predicates(request, stateId, place, query, property, joins, cb));
+        query.where(predicates(request, stateCounties, place, query, property, joins, cb));
 
         boolean ascending = "asc".equalsIgnoreCase(request.getDirection());
         List<Order> order = new ArrayList<>();
@@ -201,10 +202,10 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (afterPropertyId < 0 || limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
-        Long stateId;
+        List<Long> stateCounties;
         PlaceFilter place;
         try {
-            stateId = stateId(request);
+            stateCounties = stateCounties(request);
             place = placeFilter(request);
         } catch (IllegalArgumentException unknownStateOrPlace) {
             // a saved search or alert stored before the state check existed, or whose place is no longer loaded,
@@ -215,19 +216,21 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         var query = cb.createQuery(Long.class);
         Root<Property> property = query.from(Property.class);
         query.select(property.get("id")).distinct(true);
-        query.where(cb.and(predicates(request, stateId, place, query, property, new SearchJoins(property), cb)),
+        query.where(cb.and(predicates(request, stateCounties, place, query, property, new SearchJoins(property), cb)),
             cb.greaterThan(property.get("id"), afterPropertyId));
         query.orderBy(cb.asc(property.get("id")));
         return bind(entityManager.createQuery(query), place).setMaxResults(limit).getResultList();
     }
 
     /**
-     * ID of the state named by the {@code state} filter (code or name, any case), or null when no state is given.
+     * IDs of the counties of the state named by the {@code state} filter (code or name, any case), or null when no
+     * state is given. A state filters by its counties: see {@link #inCounties}.
      *
      * @throws IllegalArgumentException (answered 400) when no state has this code or name
      */
-    private Long stateId(PropertySearchRequest r) {
-        return hasText(r.getState()) ? locationService.requireState(r.getState()).getId() : null;
+    private List<Long> stateCounties(PropertySearchRequest r) {
+        return hasText(r.getState()) ? places.countyIdsOfState(locationService.requireState(r.getState()).getId())
+            : null;
     }
 
     /**
@@ -245,7 +248,8 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         PlaceType type = PlaceType.parse(r.getPlaceType());
         String id = type.normalizeId(r.getPlaceId());
         return switch (type) {
-            case STATE -> new PlaceFilter(locationService.requireState(id).getId(), null, null);
+            case STATE ->
+                new PlaceFilter(places.countyIdsOfState(locationService.requireState(id).getId()), null, null);
             case COUNTY -> new PlaceFilter(null, places.countyId(id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown county: " + id)), null);
             case CITY, ZIP, NEIGHBORHOOD -> {
@@ -263,12 +267,12 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         return place.outline() == null ? query : query.setParameter(PLACE_OUTLINE, place.outline());
     }
 
-    private Predicate[] predicates(PropertySearchRequest r, Long stateId, PlaceFilter place, CommonAbstractCriteria q,
-            Root<Property> p, SearchJoins j, CriteriaBuilder cb) {
+    private Predicate[] predicates(PropertySearchRequest r, List<Long> stateCounties, PlaceFilter place,
+            CommonAbstractCriteria q, Root<Property> p, SearchJoins j, CriteriaBuilder cb) {
         List<Predicate> filters = new ArrayList<>();
         if (r.getCountyId() != null) filters.add(cb.equal(j.county.get("id"), r.getCountyId()));
-        if (stateId != null) filters.add(cb.equal(j.state.get("id"), stateId));
-        if (place.stateId() != null) filters.add(cb.equal(j.state.get("id"), place.stateId()));
+        if (stateCounties != null) filters.add(inCounties(p, stateCounties, cb));
+        if (place.stateCounties() != null) filters.add(inCounties(p, place.stateCounties(), cb));
         if (place.countyId() != null) filters.add(cb.equal(j.county.get("id"), place.countyId()));
         if (place.outline() != null) filters.add(inOutline(q, p, cb));
         equalText(filters, cb, j.address.get("city"), r.getCity());
@@ -298,6 +302,18 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (r.getMaxLotSize() != null) filters.add(cb.le(p.<Double>get("lotSize"), r.getMaxLotSize().doubleValue()));
         if (r.getMinLon() != null) filters.add(inBoundingBox(r, q, p, cb));
         return filters.toArray(Predicate[]::new);
+    }
+
+    /**
+     * Properties in one of these counties: a state filters by its counties (SCRUM-227). The list is compared with
+     * {@code properties.county_id} itself, so PostgreSQL estimates the share of the state from that column's
+     * statistics. Through the joined {@code states} row it estimated by number of counties: Florida, 67 of 3,144
+     * counties but 95% of the properties, was taken for 2%, and the limited count read and sorted the whole table
+     * (21 s on RDS instead of 0.2 s). Not through the joined {@code counties} row either: PostgreSQL carries a single
+     * value across a join, not a list. A state without counties matches nothing.
+     */
+    private Predicate inCounties(Root<Property> p, List<Long> counties, CriteriaBuilder cb) {
+        return counties.isEmpty() ? cb.disjunction() : p.get("county").get("id").in(counties);
     }
 
     /**
@@ -356,8 +372,11 @@ public class PropertySearchServiceImpl implements PropertySearchService {
 
     private String year(int value) { return String.format(Locale.ROOT, "%04d", value); }
 
-    /** Filter of a picked place: at most one of the three is set; none when no place is picked. */
-    private record PlaceFilter(Long stateId, Long countyId, Geometry outline) {
+    /**
+     * Filter of a picked place: at most one of the three is set; none when no place is picked. A state is given by
+     * the IDs of its counties ({@link #inCounties}).
+     */
+    private record PlaceFilter(List<Long> stateCounties, Long countyId, Geometry outline) {
         static final PlaceFilter NONE = new PlaceFilter(null, null, null);
     }
 
