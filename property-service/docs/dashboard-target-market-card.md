@@ -34,7 +34,7 @@ The market period and the providers are the defaults of the market summary. For 
 | `error` | the same reason as a readable sentence; `null` when `status` is `OK` |
 | `targetMarket` | the county shown: `countyId`, `countyName`, `stateCode`, `stateName`; `null` when none is saved |
 | `targetMarkets` | every saved target county, in the user's order; `[]` when none is saved |
-| `periodFrom`, `periodTo` | market period: the one of the sales and listings, or of the inventory and demand when there is none |
+| `periodFrom`, `periodTo` | market period: the one of the sales and listings, or of the inventory and demand when there is none; `null` when neither has one, even on an `OK` card (for example when the only evidence is rents, as on production today) |
 | `latestDataDate` | freshness: newest day covered by the data of any section |
 | `summary` | the market summary, unchanged; each section has its own status, source, dates and coverage |
 
@@ -60,10 +60,10 @@ A user with two target counties:
 {
   "scope": "CURRENT_USER", "generatedAt": "2026-12-14T10:15:30", "status": "OK",
   "unavailableReason": null, "error": null,
-  "targetMarket": { "countyId": 50, "countyName": "Palm Beach", "stateCode": "FL", "stateName": "Florida" },
+  "targetMarket": { "countyId": 49, "countyName": "Palm Beach", "stateCode": "FL", "stateName": "Florida" },
   "targetMarkets": [
-    { "countyId": 50, "countyName": "Palm Beach", "stateCode": "FL", "stateName": "Florida" },
-    { "countyId": 39, "countyName": "Liberty", "stateCode": "FL", "stateName": "Florida" }
+    { "countyId": 49, "countyName": "Palm Beach", "stateCode": "FL", "stateName": "Florida" },
+    { "countyId": 22, "countyName": "Liberty", "stateCode": "FL", "stateName": "Florida" }
   ],
   "periodFrom": "2025-11-01", "periodTo": "2026-10-31", "latestDataDate": "2026-10-31",
   "summary": { "marketId": "COUNTY-12099", "status": "PARTIAL", "sections": [], "...": "docs/market-summary.md" }
@@ -108,5 +108,5 @@ then `MarketSummaryService.getSummary`. Not transactional: each of these service
 users: no target county, first and chosen county, same sections as the market summary endpoint, county without
 evidence, ownership (user B gets 404 for a county only user A saved), invalid input, no token. It needs a county with
 evidence (`dataCounty` / `dataFips`; the SCRUM-135 test rows give Palm Beach, 12099, local test databases only) and one
-without any, population and employment included (`emptyCounty`). The preferences of both users are restored at the end.
-Not yet run against a server.
+without any, rents, population and employment included (`emptyCounty`). The preferences of both users are restored at
+the end. Not yet run against a server.

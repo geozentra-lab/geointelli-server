@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SCRUM-100 User dashboard: target-market card",
-    "description": "Manual checks for GET /api/dashboards/user/target-market. See docs/dashboard-target-market-card.md. dataCounty (dataFips) must have market evidence, for example the SCRUM-135 test rows of Palm Beach 12099 (local test databases only); emptyCounty must have none. Run in order with the Collection Runner: the preferences of both users are changed, then restored by the last two requests. Passwords are empty: set them in your local environment and never commit them.",
+    "description": "Manual checks for GET /api/dashboards/user/target-market. See docs/dashboard-target-market-card.md. dataCounty (dataFips) must have market evidence, for example the SCRUM-135 test rows of Palm Beach 12099 (local test databases only); emptyCounty must have none, rents included. periodFrom and periodTo are null when the county has rents only. Run in order with the Collection Runner: the preferences of both users are changed, then restored by the last two requests. Passwords are empty: set them in your local environment and never commit them.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -524,7 +524,7 @@
               "pm.test('status OK', () => { pm.expect(j.status).to.eql('OK'); pm.expect(j.unavailableReason).to.eql(null); });",
               "pm.test('the county and its market', () => { pm.expect(String(j.targetMarket.countyId)).to.eql(String(v('dataCountyId'))); pm.expect(j.summary.marketId).to.eql('COUNTY-' + v('dataFips')); });",
               "pm.test('both saved counties listed in order', () => pm.expect(j.targetMarkets.map(t => String(t.countyId))).to.eql([String(v('dataCountyId')), String(v('emptyCountyId'))]));",
-              "pm.test('period and freshness', () => { pm.expect(j.periodFrom).to.be.a('string'); pm.expect(j.periodTo).to.be.a('string'); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });",
+              "pm.test('period and freshness', () => { const s = j.summary; const src = s.prices && s.prices.periodFrom ? s.prices : s.inventoryDemand; pm.expect(j.periodFrom).to.eql(src ? src.periodFrom : null); pm.expect(j.periodTo).to.eql(src ? src.periodTo : null); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });",
               "pm.collectionVariables.set('cardSections', JSON.stringify(j.summary.sections));"
             ]
           }
@@ -603,7 +603,7 @@
               "pm.test('status OK', () => { pm.expect(j.status).to.eql('OK'); pm.expect(j.unavailableReason).to.eql(null); });",
               "pm.test('the county and its market', () => { pm.expect(String(j.targetMarket.countyId)).to.eql(String(v('dataCountyId'))); pm.expect(j.summary.marketId).to.eql('COUNTY-' + v('dataFips')); });",
               "pm.test('both saved counties listed in order', () => pm.expect(j.targetMarkets.map(t => String(t.countyId))).to.eql([String(v('dataCountyId')), String(v('emptyCountyId'))]));",
-              "pm.test('period and freshness', () => { pm.expect(j.periodFrom).to.be.a('string'); pm.expect(j.periodTo).to.be.a('string'); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });"
+              "pm.test('period and freshness', () => { const s = j.summary; const src = s.prices && s.prices.periodFrom ? s.prices : s.inventoryDemand; pm.expect(j.periodFrom).to.eql(src ? src.periodFrom : null); pm.expect(j.periodTo).to.eql(src ? src.periodTo : null); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });"
             ]
           }
         }

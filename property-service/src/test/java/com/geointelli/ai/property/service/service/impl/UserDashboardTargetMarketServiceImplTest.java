@@ -159,6 +159,24 @@ class UserDashboardTargetMarketServiceImplTest {
     }
 
     @Test
+    @DisplayName("With rents only, as on production today, the card is OK without a period")
+    void rentsOnlyHaveNoPeriod() {
+        givenTargets(MIAMI_DADE);
+        MarketSummaryDTO summary = summary(MarketSummaryDTO.STATUS_PARTIAL);
+        summary.setPrices(new MarketPriceStatisticsDTO());
+        summary.setInventoryDemand(new MarketInventoryDemandDTO());
+        givenMarket(MIAMI_DADE, "12086", summary);
+
+        TargetMarketCardDTO card = service.getTargetMarketCard(null);
+
+        assertThat(card.getStatus()).isEqualTo(TargetMarketCardDTO.STATUS_OK);
+        assertThat(card.getSummary()).isSameAs(summary);
+        assertThat(card.getPeriodFrom()).isNull();
+        assertThat(card.getPeriodTo()).isNull();
+        assertThat(card.getLatestDataDate()).isEqualTo(TO);
+    }
+
+    @Test
     @DisplayName("No saved county: UNAVAILABLE, NO_TARGET_MARKET, and no market is guessed")
     void noTarget() {
         givenTargets();

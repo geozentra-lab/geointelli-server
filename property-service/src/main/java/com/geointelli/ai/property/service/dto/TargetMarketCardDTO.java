@@ -52,11 +52,12 @@ public class TargetMarketCardDTO {
     @Schema(description = "Every target county saved in my preferences, in my order; empty when none is saved")
     private List<CountyLocationDTO> targetMarkets;
 
-    @Schema(description = "First day of the market period; null without evidence. The rent sections of the summary "
-            + "have their own dates", nullable = true, example = "2025-11-01")
+    @Schema(description = "First day of the market period; null when neither the sales and listings nor the inventory "
+            + "and demand have one, even on an OK card (for example when the only evidence is rents). The rent "
+            + "sections of the summary have their own dates", nullable = true, example = "2025-11-01")
     private LocalDate periodFrom;
 
-    @Schema(description = "Last day of the market period; null without evidence", nullable = true,
+    @Schema(description = "Last day of the market period; null exactly when periodFrom is null", nullable = true,
             example = "2026-10-31")
     private LocalDate periodTo;
 
