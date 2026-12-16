@@ -100,6 +100,13 @@ data-quality:
   summary-cache-seconds: ${DATA_QUALITY_SUMMARY_CACHE_SECONDS:600}
   count-timeout-seconds: ${DATA_QUALITY_COUNT_TIMEOUT_SECONDS:120}
 
+# Realtor dashboard market-context card (SCRUM-111): the market and comparables reads of one card share this budget.
+# A read is stopped when the budget runs out and the reads after it are skipped; each one is then shown UNAVAILABLE
+# with its reason. Keep it below the read timeout of the clients.
+realtor-dashboard:
+  market-context:
+    time-budget-seconds: ${REALTOR_DASHBOARD_MARKET_CONTEXT_TIME_BUDGET_SECONDS:10}
+
 # Admin coverage and provider-health dashboard: quality and coverage are recalculated in the background once they
 # are older than this; a request never waits for the full-table counts (provider health is always read live).
 admin:
