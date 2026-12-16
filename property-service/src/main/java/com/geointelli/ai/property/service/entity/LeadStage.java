@@ -1,5 +1,7 @@
 package com.geointelli.ai.property.service.entity;
 
+import java.util.Arrays;
+
 /** Supported lead progression. CONVERTED and LOST are terminal stages. */
 public enum LeadStage {
     NEW, CONTACTED, QUALIFIED, CONVERTED, LOST;
@@ -14,5 +16,10 @@ public enum LeadStage {
             case QUALIFIED -> next == CONVERTED || next == LOST;
             case CONVERTED, LOST -> false;
         };
+    }
+
+    /** True while the lead can still move to another stage: every stage but CONVERTED and LOST. */
+    public boolean isOpen() {
+        return Arrays.stream(values()).anyMatch(next -> next != this && canChangeTo(next));
     }
 }

@@ -18,7 +18,9 @@ public interface RealtorDashboardMarketContextService {
      * <p>
      * Without {@code propertyId} the card shows the first {@code limit} properties: open deals first, then open
      * leads, newest first. It is UNAVAILABLE, with its reason, when the user has no such property. A property stays
-     * in the card when evidence is missing: the market reason and the comparables status say what is missing.
+     * in the card when evidence is missing: the market reason and the comparables status say what is missing. The
+     * reads share a time budget; a market or comparables that times out or meets a temporary database error is
+     * UNAVAILABLE with its reason, and any other error is thrown.
      *
      * @param propertyId one property of the user's open deals or leads, or null for the first ones
      * @param limit maximum number of properties; must be between 1 and {@link #MAX_LIMIT}

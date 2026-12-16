@@ -1,5 +1,7 @@
 package com.geointelli.ai.property.service.repository;
 
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -10,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.geointelli.ai.property.service.entity.CrmTransaction;
 import com.geointelli.ai.property.service.entity.CrmTransactionStage;
+import com.geointelli.ai.property.service.entity.LeadStage;
 import jakarta.persistence.LockModeType;
 
 /** Owned deal reads and stage counts; transitions lock only the affected deal. */
@@ -30,16 +33,25 @@ public interface CrmTransactionRepository extends JpaRepository<CrmTransaction, 
      * The different properties of this user's open deals and open leads (SCRUM-111): deals first, then leads, newest
      * first. A property with several open records appears once, with its newest deal, or its newest lead when it has
      * no open deal. Closed, cancelled, converted and lost records are left out, and so are leads without a property.
+     * The open stages are taken from {@link CrmTransactionStage#isOpen()} and {@link LeadStage#isOpen()}, so a stage
+     * added to either enum is followed here.
      */
+    default List<ActivePropertyRow> findActiveProperties(Long owner) {
+        return findActiveProperties(owner,
+            Arrays.stream(CrmTransactionStage.values()).filter(CrmTransactionStage::isOpen).map(Enum::name).toList(),
+            Arrays.stream(LeadStage.values()).filter(LeadStage::isOpen).map(Enum::name).toList());
+    }
+
+    /** {@link #findActiveProperties(Long)} with the open stages given: those of the deals, then those of the leads. */
     @Query(value = """
         WITH active AS (
             SELECT t.property_id, 'DEAL' AS source, t.id AS record_id, t.stage, 1 AS priority
             FROM crm_transactions t
-            WHERE t.user_id = :owner AND t.stage IN ('PROSPECT', 'VIEWING', 'OFFER', 'UNDER_CONTRACT')
+            WHERE t.user_id = :owner AND t.stage IN (:dealStages)
             UNION ALL
             SELECT l.property_id, 'LEAD' AS source, l.id AS record_id, l.stage, 2 AS priority
             FROM crm_leads l
-            WHERE l.user_id = :owner AND l.stage IN ('NEW', 'CONTACTED', 'QUALIFIED') AND l.property_id IS NOT NULL
+            WHERE l.user_id = :owner AND l.stage IN (:leadStages) AND l.property_id IS NOT NULL
         ), picked AS (
             SELECT DISTINCT ON (property_id) property_id, source, record_id, stage, priority
             FROM active
@@ -59,7 +71,8 @@ public interface CrmTransactionRepository extends JpaRepository<CrmTransaction, 
         ) a ON true
         ORDER BY picked.priority, picked.record_id DESC
         """, nativeQuery = true)
-    List<ActivePropertyRow> findActiveProperties(@Param("owner") Long owner);
+    List<ActivePropertyRow> findActiveProperties(@Param("owner") Long owner,
+        @Param("dealStages") Collection<String> dealStages, @Param("leadStages") Collection<String> leadStages);
 
     /** Projection for {@link #findActiveProperties(Long)}: the property, the record it comes from and its county. */
     interface ActivePropertyRow {

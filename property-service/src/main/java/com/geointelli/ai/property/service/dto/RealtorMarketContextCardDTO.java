@@ -32,6 +32,12 @@ public class RealtorMarketContextCardDTO {
     public static final String REASON_MARKET_NOT_SUPPORTED = "MARKET_NOT_SUPPORTED";
     /** The market summary has no evidence for the county. */
     public static final String REASON_NO_MARKET_DATA = "NO_MARKET_DATA";
+    /** A market or comparables read was not started: the card's time budget was used up by the reads before it. */
+    public static final String REASON_TIME_BUDGET_EXCEEDED = "TIME_BUDGET_EXCEEDED";
+    /** A market or comparables read was stopped when the time left in the card's budget ran out. */
+    public static final String REASON_TIMED_OUT = "TIMED_OUT";
+    /** A temporary database error (for example a lock or a busy resource) stopped a market or comparables read. */
+    public static final String REASON_TEMPORARY_ERROR = "TEMPORARY_ERROR";
 
     /** The property comes from an open deal (GET /api/transactions/{id}). */
     public static final String SOURCE_DEAL = "DEAL";
@@ -90,8 +96,9 @@ public class RealtorMarketContextCardDTO {
             @Schema(description = "Detail of that deal or lead", example = "/api/transactions/12") String recordLink,
             @Schema(description = "County of the property; null when it has none", nullable = true,
                     example = "1") Long countyId,
-            @Schema(description = "Why there is no market figure for this property: NO_COUNTY, MARKET_NOT_SUPPORTED or "
-                    + "NO_MARKET_DATA; null when its market is in markets with a summary", nullable = true,
+            @Schema(description = "Why there is no market figure for this property: NO_COUNTY, MARKET_NOT_SUPPORTED, "
+                    + "NO_MARKET_DATA, or TIME_BUDGET_EXCEEDED, TIMED_OUT or TEMPORARY_ERROR when its market could not "
+                    + "be read; null when its market is in markets with a summary", nullable = true,
                     example = REASON_NO_MARKET_DATA) String marketUnavailableReason,
             @Schema(description = "State of the comparable sales") ComparablesContext comparables) {
     }
@@ -104,10 +111,12 @@ public class RealtorMarketContextCardDTO {
             @Schema(example = "FL") String stateCode,
             @Schema(description = "Market of the summary; null when the county is not supported", nullable = true,
                     example = "COUNTY-12086") String marketId,
-            @Schema(description = "OK when the market has evidence, even partial (see summary.status); otherwise "
-                    + "UNAVAILABLE", example = STATUS_OK) String status,
-            @Schema(description = "MARKET_NOT_SUPPORTED or NO_MARKET_DATA when UNAVAILABLE, otherwise null",
-                    nullable = true, example = REASON_NO_MARKET_DATA) String unavailableReason,
+            @Schema(description = "OK when the market has evidence, even partial or too thin for a figure (see "
+                    + "summary.status: PARTIAL or INSUFFICIENT_DATA); otherwise UNAVAILABLE", example = STATUS_OK)
+            String status,
+            @Schema(description = "MARKET_NOT_SUPPORTED, NO_MARKET_DATA, or TIME_BUDGET_EXCEEDED, TIMED_OUT or "
+                    + "TEMPORARY_ERROR when the summary could not be read; null when OK", nullable = true,
+                    example = REASON_NO_MARKET_DATA) String unavailableReason,
             @Schema(description = "First day of this county's market period; null without evidence. The rent sections "
                     + "of the summary have their own dates", nullable = true,
                     example = "2025-11-01") LocalDate periodFrom,
@@ -126,6 +135,9 @@ public class RealtorMarketContextCardDTO {
     public record ComparablesContext(
             @Schema(description = "COMPARABLES_FOUND, INSUFFICIENT_DATA (fewer eligible sales than minimumCount) or "
                     + "UNAVAILABLE (they could not be read)", example = "COMPARABLES_FOUND") String status,
+            @Schema(description = "Why they are UNAVAILABLE: TIME_BUDGET_EXCEEDED (not searched), TIMED_OUT or "
+                    + "TEMPORARY_ERROR; null otherwise", nullable = true, example = REASON_TIMED_OUT)
+            String unavailableReason,
             @Schema(description = "Eligible sales found; null when UNAVAILABLE", nullable = true,
                     example = "14") Integer foundCount,
             @Schema(description = "Sales needed for COMPARABLES_FOUND; null when UNAVAILABLE", nullable = true,

@@ -40,9 +40,11 @@ public class RealtorDashboardMarketContextController {
             + "default 3), or only propertyId. Each one gives the state of its comparable sales with a link to them, "
             + "and the county whose market summary is in markets. Missing evidence is named (NO_COUNTY, "
             + "MARKET_NOT_SUPPORTED, NO_MARKET_DATA, INSUFFICIENT_DATA), never replaced by zero. Market periods and the "
-            + "comparable sale window keep their own dates and are never combined. UNAVAILABLE (NO_ACTIVE_PROPERTY) "
-            + "when no open deal or lead has a property. A propertyId that is in none of my open deals and leads is a "
-            + "404.")
+            + "comparable sale window keep their own dates and are never combined. The reads share a time budget (10 s "
+            + "by default): a market or comparables not read in it, or stopped by a temporary database error, is "
+            + "UNAVAILABLE (TIME_BUDGET_EXCEEDED, TIMED_OUT or TEMPORARY_ERROR) and the rest is kept. UNAVAILABLE "
+            + "(NO_ACTIVE_PROPERTY) when no open deal or lead has a property. A propertyId that is in none of my open "
+            + "deals and leads is a 404.")
     public RealtorMarketContextCardDTO marketContext(
             @RequestParam(required = false) Long propertyId,
             @RequestParam(defaultValue = "" + RealtorDashboardMarketContextService.DEFAULT_LIMIT) int limit) {

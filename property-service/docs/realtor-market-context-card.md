@@ -53,15 +53,16 @@ Each of `properties`:
 | `source`, `recordId`, `stage`, `recordLink` | the `DEAL` or `LEAD` that makes the property relevant, its stage and its detail |
 | `countyId` | its county; `null` when it has none |
 | `marketUnavailableReason` | why there is no market figure (below); `null` when `markets` has its summary |
-| `comparables.status` | `COMPARABLES_FOUND`, `INSUFFICIENT_DATA` or `UNAVAILABLE` (the search failed or timed out) |
+| `comparables.status` | `COMPARABLES_FOUND`, `INSUFFICIENT_DATA` or `UNAVAILABLE` (the search could not be read) |
+| `comparables.unavailableReason` | why it is `UNAVAILABLE`: `TIME_BUDGET_EXCEEDED`, `TIMED_OUT` or `TEMPORARY_ERROR` (below); `null` otherwise |
 | `comparables.foundCount`, `minimumCount` | eligible sales found (`consideredCandidates` of the endpoint), and sales needed for `COMPARABLES_FOUND` |
 | `comparables.moreMayExist` | `true` when the search stopped at its maximum of 100 |
 | `comparables.saleDateFrom`, `saleDateTo` | sale dates searched |
 | `comparables.warnings`, `link` | limits of the evidence, and the ranked sales |
 
 Each of `markets`: `countyId`, `countyName`, `stateCode`, `marketId`, `status` (`OK` or `UNAVAILABLE`),
-`unavailableReason`, `periodFrom` and `periodTo` (the period of the sales and listings, or of the inventory and demand
-when there is none), `latestDataDate` (newest day covered by the data of any section), `link` and `summary`.
+`unavailableReason` (below), `periodFrom` and `periodTo` (the period of the sales and listings, or of the inventory and
+demand when there is none), `latestDataDate` (newest day covered by the data of any section), `link` and `summary`.
 
 ### Missing evidence
 
@@ -73,9 +74,38 @@ Nothing is replaced by zero or guessed. A property with missing evidence stays i
 | `MARKET_NOT_SUPPORTED` | property and market | the county has no FIPS code; `marketId` and `link` are `null` |
 | `NO_MARKET_DATA` | property and market | no evidence was imported for the county |
 | `INSUFFICIENT_DATA` | comparables | fewer eligible sales than `minimumCount` |
-| `UNAVAILABLE` | comparables | the sales could not be read; every figure is `null`, the rest of the card is kept |
+| `UNAVAILABLE` | comparables | the sales could not be read (`unavailableReason` below); every figure is `null`, the rest of the card is kept |
 
-Partial market evidence gives an `OK` market: `summary.status` and `summary.sections` say what is missing.
+Any market evidence gives an `OK` market, even when it is too thin for a figure: `summary.status` (`COMPLETE`,
+`PARTIAL` or `INSUFFICIENT_DATA`) and `summary.sections` say what is missing. Read `summary.status` before showing
+figures.
+
+### Time budget
+
+A card must answer before its client gives up, and each comparable search can be slow. The market and comparables
+reads of one card therefore share a time budget, **10 seconds** by default, counted from the start of the request
+(setting `realtor-dashboard.market-context.time-budget-seconds`, environment variable
+`REALTOR_DASHBOARD_MARKET_CONTEXT_TIME_BUDGET_SECONDS`). Markets are read first, as they are cheap, then the
+comparables property by property. A read that cannot be completed in the budget, or that meets a temporary database
+error, makes only its market or its comparables `UNAVAILABLE`, with one of these reasons; the rest of the card is kept
+and the response is still `200 OK`:
+
+| `unavailableReason` | Where | Meaning |
+|---|---|---|
+| `TIME_BUDGET_EXCEEDED` | property, market and comparables | not read: less than a second of the budget was left |
+| `TIMED_OUT` | property, market and comparables | the read was stopped when the budget ran out |
+| `TEMPORARY_ERROR` | property, market and comparables | a temporary database error (a lock, a busy resource) stopped the read |
+
+Reading the card again later, or following the `link`, may then work. For a property, the reason is in
+`marketUnavailableReason` (its market) or `comparables.unavailableReason`.
+
+Each read runs in a read-only transaction of its own whose timeout is the time left in the budget, rounded up to whole
+seconds; the transactions of the market and comparables services join it, so the JDBC query timeout stops a slow query.
+As these timeouts are whole seconds, a card can take about a second more than its budget. Reads run one after the
+other, never in parallel, so one card uses one database connection at a time.
+
+Any other error (for example a query that no longer matches the schema) is not hidden as `UNAVAILABLE`: the request
+fails with a `500` (below) and the server log has the stack trace.
 
 ### Periods
 
@@ -102,7 +132,8 @@ Figures are invented; `summary` and `warnings` are shortened.
       "source": "DEAL", "recordId": 12, "stage": "OFFER", "recordLink": "/api/transactions/12",
       "countyId": 1, "marketUnavailableReason": null,
       "comparables": {
-        "status": "COMPARABLES_FOUND", "foundCount": 14, "minimumCount": 3, "moreMayExist": false,
+        "status": "COMPARABLES_FOUND", "unavailableReason": null, "foundCount": 14, "minimumCount": 3,
+        "moreMayExist": false,
         "saleDateFrom": "2024-12-14", "saleDateTo": "2026-12-14",
         "warnings": ["Similarity scores are rule-based points, not a valuation, probability or appraisal confidence."],
         "link": "/api/properties/id/1201/comparables"
@@ -113,7 +144,8 @@ Figures are invented; `summary` and `warnings` are shortened.
       "source": "LEAD", "recordId": 7, "stage": "CONTACTED", "recordLink": "/api/leads/7",
       "countyId": 2, "marketUnavailableReason": "NO_MARKET_DATA",
       "comparables": {
-        "status": "INSUFFICIENT_DATA", "foundCount": 1, "minimumCount": 3, "moreMayExist": false,
+        "status": "INSUFFICIENT_DATA", "unavailableReason": null, "foundCount": 1, "minimumCount": 3,
+        "moreMayExist": false,
         "saleDateFrom": "2024-12-14", "saleDateTo": "2026-12-14",
         "warnings": ["Fewer than three eligible properties were found. Do not treat this as a supported valuation."],
         "link": "/api/properties/id/3405/comparables"
@@ -160,6 +192,7 @@ No open deal or lead with a property:
 | `propertyId` below 1 | `400` | `propertyId must be positive, got 0` |
 | `limit` or `propertyId` not a number | `400` | `limit: invalid value` |
 | `propertyId` in none of my open deals and leads, whether or not the property exists | `404` | `Property not found in your open deals and leads` |
+| database error that is neither a timeout nor temporary | `500` | `Something went wrong. Reference: …`; the log has the same reference and the stack trace |
 
 Errors use the format of `docs/error-responses.md`.
 
@@ -168,14 +201,22 @@ Errors use the format of `docs/error-responses.md`.
 `RealtorDashboardMarketContextController` → `RealtorDashboardMarketContextService`
 (`RealtorDashboardMarketContextServiceImpl`) → `CrmTransactionRepository.findActiveProperties(caller)` for the
 properties, then `MarketSummaryService.getSummary` once per county and `ComparableService.findComparables` once per
-property. Not transactional: each service uses its own transaction, so a comparable search that fails does not cancel
-the card. DTO: `RealtorMarketContextCardDTO`. No schema change, and no new security rule:
-`/api/dashboards/realtor/**` already needs the role `realtor` or `admin`.
+property. The card itself is not transactional: each market and each comparable search runs in its own read-only
+transaction, limited by the time budget, so one that fails does not cancel the rest. It must not be called inside a
+transaction, whose timeout would replace the budget. The open stages given to `findActiveProperties` come from
+`CrmTransactionStage.isOpen()` and `LeadStage.isOpen()` (a stage that can still change). DTO:
+`RealtorMarketContextCardDTO`. No schema change, and no new security rule: `/api/dashboards/realtor/**` already needs
+the role `realtor` or `admin`.
 
 ## Verification
 
-**Automated:** `RealtorDashboardMarketContextServiceImplTest`, `RealtorDashboardMarketContextControllerTest` and
-`SecurityPolicyTest` (401 and 403). The database is mocked, so these tests do not run `findActiveProperties`.
+**Automated:** `RealtorDashboardMarketContextServiceImplTest` (including the time budget on a test clock, and which
+errors become `UNAVAILABLE`), `RealtorDashboardMarketContextControllerTest`, `CrmTransactionRepositoryTest` (open
+stages) and `SecurityPolicyTest` (401 and 403) mock the database. `RealtorMarketContextDatabaseTest` runs
+`findActiveProperties` on PostgreSQL (owner filter, open stages, one row per property, order, address and county) and
+checks that the budget stops slow queries through JPA and through a JdbcTemplate. It is opt-in, like the other
+`*DatabaseTest` classes: it needs `ENVIRONMENTAL_TEST_DB_URL` (a local database whose name ends with `_test`),
+`DB_USER` and `DB_PASSWORD`, and works in a schema of its own that it drops afterwards.
 
 **Manual (Postman):** `docs/postman/SCRUM-111-realtor-market-context.postman_collection.json`, 31 requests. It needs:
 
