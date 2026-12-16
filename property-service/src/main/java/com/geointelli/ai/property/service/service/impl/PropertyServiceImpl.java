@@ -20,6 +20,7 @@ import com.geointelli.ai.property.service.entity.Owner;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.Sale;
 import com.geointelli.ai.property.service.entity.Tax;
+import com.geointelli.ai.property.service.exception.AmbiguousFolioException;
 import com.geointelli.ai.property.service.exception.PropertyNotFoundException;
 import com.geointelli.ai.property.service.mapper.AddressMapper;
 import com.geointelli.ai.property.service.mapper.AssessmentMapper;
@@ -86,8 +87,12 @@ public class PropertyServiceImpl implements PropertyService {
         if (property.getCounty() == null || property.getCounty().getId() == null) {
             throw new IllegalArgumentException("A county is required to save a property");
         }
-        Property existing = propertyRepository.findByFolioAndCounty_Id(
-            property.getFolio(), property.getCounty().getId()).orElse(null);
+        // Same county, town and folio (SCRUM-226): a property of another town with this folio is another property.
+        Long townId = property.getCountySubdivision() == null ? null : property.getCountySubdivision().getId();
+        Property existing = (townId == null
+            ? propertyRepository.findByFolioAndCounty_Id(property.getFolio(), property.getCounty().getId())
+            : propertyRepository.findByFolioAndCounty_IdAndCountySubdivision_Id(
+                property.getFolio(), property.getCounty().getId(), townId)).orElse(null);
         if (existing != null) {
             property.setId(existing.getId());
         }
@@ -95,11 +100,30 @@ public class PropertyServiceImpl implements PropertyService {
     }
 
     @Override
-    public PropertyDTO getByFolio(String folio, Long countyId) {
+    public PropertyDTO getByFolio(String folio, Long countyId, Long subdivisionId) {
         if (countyId == null) {
             throw new IllegalArgumentException("countyId is required for folio lookup");
         }
-        Property property = propertyRepository.findByFolioAndCounty_Id(folio, countyId).orElseThrow(() -> new PropertyNotFoundException("No property found with folio: "+ folio));
+        if (subdivisionId != null && subdivisionId < 1) {
+            throw new IllegalArgumentException("subdivisionId must be positive, got " + subdivisionId);
+        }
+        Property property;
+        if (subdivisionId != null) {
+            property = propertyRepository.findByFolioAndCounty_IdAndCountySubdivision_Id(folio, countyId, subdivisionId)
+                .orElseThrow(() -> new PropertyNotFoundException(
+                    "No property found with folio: " + folio + " in town " + subdivisionId));
+        } else {
+            // Without a town, a folio is ambiguous only where two towns of the county use it (Connecticut).
+            List<Property> matches = propertyRepository.findAllByFolioAndCounty_Id(folio, countyId);
+            if (matches.isEmpty()) {
+                throw new PropertyNotFoundException("No property found with folio: " + folio);
+            }
+            if (matches.size() > 1) {
+                throw new AmbiguousFolioException(folio, countyId,
+                    propertyRepository.findTownsOfFolio(folio, countyId));
+            }
+            property = matches.get(0);
+        }
         return propertyMapper.toDTO(property);
     }
 
