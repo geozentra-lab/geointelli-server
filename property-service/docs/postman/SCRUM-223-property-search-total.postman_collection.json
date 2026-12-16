@@ -1,0 +1,111 @@
+{
+  "info": {
+    "name": "SCRUM-223 Property search total",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Limited match count of GET /api/properties/search (docs/property-search-total.md). Search is open to guests, so no token is needed. Expected values assume the Florida data of RDS (11 million properties); on a smaller local database the general checks still apply. Nothing here creates or changes data."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Explore default: Florida, first page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=id&direction=asc",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const limit = Math.max(10000, (r.page + 1) * r.size);",
+              "pm.test('totalElementsExact is a boolean', () => pm.expect(r.totalElementsExact).to.be.a('boolean'));",
+              "pm.test('an exact total is within the limit; a lower bound is the limit + 1 and offers the next page', () => {",
+              "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+              "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+              "});",
+              "pm.test('totalPages follows totalElements', () => pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size)));",
+              "pm.test('stops counting at 10,001', () => { pm.expect(r.totalElementsExact).to.eql(false); pm.expect(r.totalElements).to.eql(10001); });",
+              "pm.test('a full page', () => pm.expect(r.content).to.have.length(20));",
+              "pm.test('answers well under the frontend 12 s limit', () => pm.expect(pm.response.responseTime).to.be.below(5000));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Paging past 10,000: Florida, page 500",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&page=500&size=20&sortBy=id&direction=asc",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const limit = Math.max(10000, (r.page + 1) * r.size);",
+              "pm.test('totalElementsExact is a boolean', () => pm.expect(r.totalElementsExact).to.be.a('boolean'));",
+              "pm.test('an exact total is within the limit; a lower bound is the limit + 1 and offers the next page', () => {",
+              "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+              "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+              "});",
+              "pm.test('totalPages follows totalElements', () => pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size)));",
+              "pm.test('the count follows the page: 10,021', () => pm.expect(r.totalElements).to.eql(10021));",
+              "pm.test('a full page, more after it', () => { pm.expect(r.content).to.have.length(20); pm.expect(r.last).to.eql(false); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Narrow search: exact total as before",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?zip=33139&minBedrooms=6&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "const limit = Math.max(10000, (r.page + 1) * r.size);",
+              "pm.test('totalElementsExact is a boolean', () => pm.expect(r.totalElementsExact).to.be.a('boolean'));",
+              "pm.test('an exact total is within the limit; a lower bound is the limit + 1 and offers the next page', () => {",
+              "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+              "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+              "});",
+              "pm.test('totalPages follows totalElements', () => pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size)));",
+              "pm.test('an exact total', () => pm.expect(r.totalElementsExact).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
