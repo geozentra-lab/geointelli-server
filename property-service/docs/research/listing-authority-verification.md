@@ -139,7 +139,7 @@ Redfin
 
 | Topic | State | Where |
 |---|---|---|
-| A listing a user can publish or price | None. Listings are imported provider data only | SCRUM-118 `listing_sources` (V45, admin only, source `REALTOR_COM` still `PENDING`); SCRUM-119 import not merged; SCRUM-120 not built |
+| A listing a user can publish or price | None. Listings are imported provider data only | SCRUM-118 `listing_sources` (V45, admin only, source `REALTOR_COM` still `PENDING`); SCRUM-119 import merged (#341, `listings` table V66); SCRUM-120 matching to properties in review (PR #353) |
 | Verified link between a user and a property | None | `favorites`, `portfolio_holdings`, `crm_transactions`, `property_contact_requests` are unverified |
 | Owner of record | Available per county | `owners` and `property_owner`; `sales` with grantor and grantee names, deed book and page, instrument number, sale date |
 | Verification with manual review | Exists for realtor licenses | `realtor_license_verifications` (V37): one row per submission, never edited, `PENDING_REVIEW` / `VERIFIED` / `REJECTED`, reviewer, reason, one pending request per user, row lock on decision; expiry scheduler removes the role |
