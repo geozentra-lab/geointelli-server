@@ -25,8 +25,16 @@ public enum ListingMatchReason {
     TOWN_CONFLICT(Category.AMBIGUOUS_EVIDENCE),
     /** A candidate property's town belongs to another county or region than the listing's. */
     TOWN_OUTSIDE_REGION(Category.AMBIGUOUS_EVIDENCE),
-    /** The address matches several properties (for example a condominium building without a unit number). */
+    /**
+     * The address matches several properties (for example a condominium building without a unit number), or a listing
+     * without a unit matches a building whose units are properties of their own.
+     */
     SEVERAL_PROPERTIES(Category.AMBIGUOUS_EVIDENCE),
+    /**
+     * More than 500 properties have the listing's house number (in its county; ZIP too when it has one), or own a
+     * parcel under its point: they were not all read, so the listing is not linked.
+     */
+    TOO_MANY_CANDIDATES(Category.AMBIGUOUS_EVIDENCE),
     /** The address points to one property and the parcel under the listing's coordinates to another one. */
     EVIDENCE_CONFLICT(Category.AMBIGUOUS_EVIDENCE),
     /** Only the parcel under the listing's coordinates matches; a parcel alone is not enough to link. */

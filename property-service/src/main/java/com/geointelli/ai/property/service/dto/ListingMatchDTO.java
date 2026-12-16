@@ -23,7 +23,7 @@ import java.util.List;
  * @param status               MATCHED, CONFLICT, AMBIGUOUS, UNMATCHED or UNRESOLVED
  * @param reason               why it is not (clearly) linked; null when MATCHED
  * @param reasonCategory       REFERENCE_DATA_MISSING, LISTING_DATA_MISSING, NO_PROPERTY_MATCH, AMBIGUOUS_EVIDENCE or
- *                             LINK_CONFLICT; null when MATCHED
+ *                             LINK_CONFLICT; null when MATCHED, or for a stored reason this version does not know
  * @param propertyId           linked property (MATCHED and CONFLICT)
  * @param propertyFolio        folio of the linked property
  * @param townGeoid            Census code of the linked property's assessing town (Connecticut); null elsewhere

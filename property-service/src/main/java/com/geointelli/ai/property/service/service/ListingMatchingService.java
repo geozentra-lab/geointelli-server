@@ -26,22 +26,32 @@ public interface ListingMatchingService {
     int MAX_PAGE_SIZE = 200;
 
     /**
-     * Checks the listings that need it and stores one outcome per listing: those never checked, those updated since
-     * their last check, those not MATCHED (properties or towns may have arrived since), and with
-     * {@code recheckMatched} also the MATCHED ones. A link stays when the new evidence agrees; when it disagrees the
-     * link is kept and the listing becomes CONFLICT for review. One run at a time in this service instance.
+     * Checks the listings that need it, by id, and stores one outcome per listing: those never checked and those
+     * updated since their last check; with {@code recheckMatched} also the MATCHED ones, and with
+     * {@code recheckUnmatched} also the ones not MATCHED (after loading properties, towns or parcels that may resolve
+     * them). A link stays when the new evidence agrees; when it disagrees the link is kept and the listing becomes
+     * CONFLICT for review. One run at a time in this service instance.
      *
-     * @param sourceCode     listing source code, any letter case; null for every source
-     * @param countyFips     5-digit county or region FIPS; null for every county
-     * @param recheckMatched true to check the MATCHED listings again; null for false
-     * @param maxListings    most listings to check, 1 to {@link #MAX_LISTINGS}; null for {@link #DEFAULT_MAX_LISTINGS}
-     * @return the counts of the run, and whether listings are still waiting
+     * <p>Without a recheck, a checked listing is not selected again until it changes, so calling again with the same
+     * parameters continues with the next listings, and calls until {@code more} is false check every listing once. A
+     * rechecked listing stays selectable: to continue a recheck, pass the {@code lastListingId} of the previous result
+     * as {@code afterListingId}.
+     *
+     * @param sourceCode       listing source code, any letter case; null for every source
+     * @param countyFips       5-digit county or region FIPS; null for every county
+     * @param recheckMatched   true to check the MATCHED listings again; null for false
+     * @param recheckUnmatched true to check the listings not MATCHED again; null for false
+     * @param afterListingId   only listings with a larger id, 0 or more; null for 0
+     * @param maxListings      most listings to check, 1 to {@link #MAX_LISTINGS}; null for
+     *                         {@link #DEFAULT_MAX_LISTINGS}
+     * @return the counts of the run, the last listing checked, and whether listings are still waiting
      * @throws IllegalArgumentException when a value is invalid (400)
      * @throws com.geointelli.ai.property.service.exception.ListingSourceNotFoundException unknown source (404)
      * @throws org.springframework.web.server.ResponseStatusException 409 when a migration (V66, V68, V69 or V70) is not
      *                                                                applied, or a run is already going on
      */
-    ListingMatchRunResultDTO run(String sourceCode, String countyFips, Boolean recheckMatched, Integer maxListings);
+    ListingMatchRunResultDTO run(String sourceCode, String countyFips, Boolean recheckMatched, Boolean recheckUnmatched,
+                                 Long afterListingId, Integer maxListings);
 
     /**
      * Stored outcomes for review, most recently checked first, optionally of one status, reason, source, county or

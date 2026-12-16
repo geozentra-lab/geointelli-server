@@ -1,5 +1,6 @@
 -- SCRUM-120: the link between an imported listing (SCRUM-119, V66) and one of our properties. Parent story SCRUM-50.
--- PostgreSQL only. Requires V66 (listings), V68 (county_subdivisions) and V69 (properties.subdivision_id).
+-- PostgreSQL only. Requires V66 (listings), V68 (county_subdivisions) and V69 (properties.subdivision_id). V68 and
+-- V69 come from SCRUM-224 (PR #352), which must be merged first.
 -- See docs/listing-property-matching.md.
 -- Apply by hand in ONE transaction (psql -1 -f ...). Adds one table; changes no existing table or row.
 --
@@ -7,6 +8,9 @@
 -- to exactly one property (status MATCHED). Unmatched, ambiguous and unresolved listings keep a row with a reason, for
 -- review. A link is never replaced silently: when a later run disagrees with it, the link is kept and the row becomes
 -- CONFLICT, with the new evidence in candidate_property_ids and evidence.
+
+SET lock_timeout = '10s';   -- the foreign key locks properties until commit: fail fast, never queue its writes
+
 CREATE TABLE listing_property_matches (
     listing_id BIGINT PRIMARY KEY REFERENCES listings (id) ON DELETE CASCADE,
     -- MATCHED: linked; CONFLICT: linked, but the latest run points elsewhere (review);

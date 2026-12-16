@@ -38,13 +38,17 @@ public class AdminListingMatchController {
      * @return 200 with the counts of the run
      */
     @PostMapping("/matching/run")
-    @Operation(summary = "Match listings to properties", description = "Checks the listings never checked, updated "
-            + "since their last check, or not MATCHED (and the MATCHED ones with recheckMatched=true). A listing is "
-            + "linked only when the evidence points to exactly one property; in a Connecticut planning region the "
+    @Operation(summary = "Match listings to properties", description = "Checks, by listing id, the listings never "
+            + "checked or updated since their last check; with recheckMatched=true also the MATCHED ones, with "
+            + "recheckUnmatched=true also the ones not MATCHED (after loading properties, towns or parcels). A listing "
+            + "is linked only when the evidence points to exactly one property; in a Connecticut planning region the "
             + "assessing town is resolved first. An existing link is never replaced: when new evidence disagrees the "
-            + "listing becomes CONFLICT. Safe to repeat. When more=true, run again for the rest.")
+            + "listing becomes CONFLICT. Safe to repeat. Without a recheck, call again with the same parameters "
+            + "until more=false: every listing is then checked once. With a recheck, pass lastListingId as "
+            + "afterListingId on the next call until more=false.")
     @ApiResponse(responseCode = "200", description = "Run done; see the counts")
-    @ApiResponse(responseCode = "400", description = "countyFips not 5 digits, or maxListings out of range")
+    @ApiResponse(responseCode = "400", description = "countyFips not 5 digits, afterListingId negative, or "
+            + "maxListings out of range")
     @ApiResponse(responseCode = "401", description = "No token")
     @ApiResponse(responseCode = "403", description = "Not an admin")
     @ApiResponse(responseCode = "404", description = "Unknown source code")
@@ -57,10 +61,16 @@ public class AdminListingMatchController {
             @RequestParam(required = false) String countyFips,
             @Parameter(description = "Check the MATCHED listings again too", example = "false")
             @RequestParam(required = false) Boolean recheckMatched,
+            @Parameter(description = "Check the listings not MATCHED (CONFLICT, AMBIGUOUS, UNMATCHED, UNRESOLVED) "
+                    + "again too", example = "false")
+            @RequestParam(required = false) Boolean recheckUnmatched,
+            @Parameter(description = "Only listings with a larger id: the lastListingId of the previous call, to "
+                    + "continue a recheck; 0 by default", example = "0")
+            @RequestParam(required = false) Long afterListingId,
             @Parameter(description = "Most listings to check, 1 to " + ListingMatchingService.MAX_LISTINGS,
                     example = "10000")
             @RequestParam(required = false) Integer maxListings) {
-        return service.run(sourceCode, countyFips, recheckMatched, maxListings);
+        return service.run(sourceCode, countyFips, recheckMatched, recheckUnmatched, afterListingId, maxListings);
     }
 
     /**

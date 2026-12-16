@@ -44,7 +44,7 @@ public record ListingMatchCoverageDTO(
     public record CategoryCount(String category, long count) {
     }
 
-    /** Outcomes of one status and reason. */
+    /** Outcomes of one status and reason; category null for a stored reason this version does not know. */
     public record ReasonCount(String status, String reason, String category, long count) {
     }
 

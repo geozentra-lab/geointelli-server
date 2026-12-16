@@ -587,10 +587,10 @@
     },
     {
       "name": "3. Repeated matching",
-      "description": "Running again is safe: one row per listing, links kept; a link contradicted by new evidence becomes CONFLICT and is not replaced.",
+      "description": "Running again is safe: one row per listing, links kept; a link contradicted by new evidence becomes CONFLICT and is not replaced. Without a recheck, a run checks only the listings never checked or changed since; recheckUnmatched and recheckMatched check the others again.",
       "item": [
         {
-          "name": "Run again: only listings not matched are checked",
+          "name": "Run again: nothing left to check",
           "event": [
             {
               "listen": "test",
@@ -598,13 +598,9 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test(\"checked = 11\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(11); });",
-                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });",
-                  "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
-                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });",
-                  "pm.test(\"ambiguous = 6\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(6); });",
-                  "pm.test(\"unmatched = 1\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(1); });",
-                  "pm.test(\"unresolved = 4\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(4); });"
+                  "pm.test(\"checked = 0\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(0); });",
+                  "pm.test(\"lastListingId = null\", function () { const b = pm.response.json(); pm.expect(b.lastListingId).to.eql(null); });",
+                  "pm.test(\"more = false\", function () { const b = pm.response.json(); pm.expect(b.more).to.eql(false); });"
                 ]
               }
             }
@@ -626,7 +622,44 @@
           }
         },
         {
-          "name": "Run again with recheckMatched: same outcomes",
+          "name": "Run with recheckUnmatched: only listings not matched are checked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"checked = 11\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(11); });",
+                  "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });",
+                  "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
+                  "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });",
+                  "pm.test(\"ambiguous = 6\", function () { const b = pm.response.json(); pm.expect(b.ambiguous).to.eql(6); });",
+                  "pm.test(\"unmatched = 1\", function () { const b = pm.response.json(); pm.expect(b.unmatched).to.eql(1); });",
+                  "pm.test(\"unresolved = 4\", function () { const b = pm.response.json(); pm.expect(b.unresolved).to.eql(4); });",
+                  "pm.test(\"more = false\", function () { const b = pm.response.json(); pm.expect(b.more).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/admin/listings/matching/run?recheckUnmatched=true",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Run again with recheckMatched and recheckUnmatched: same outcomes",
           "event": [
             {
               "listen": "test",
@@ -645,7 +678,7 @@
           "request": {
             "method": "POST",
             "header": [],
-            "url": "{{base_url}}/api/admin/listings/matching/run?recheckMatched=true",
+            "url": "{{base_url}}/api/admin/listings/matching/run?recheckMatched=true&recheckUnmatched=true",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -743,7 +776,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test(\"checked = 12\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(12); });",
+                  "pm.test(\"checked = 1 (only the re-imported listing)\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(1); });",
                   "pm.test(\"conflict = 1\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(1); });",
                   "pm.test(\"matched = 0\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(0); });"
                 ]
@@ -850,7 +883,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test(\"checked = 12\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(12); });",
+                  "pm.test(\"checked = 1 (only the re-imported listing)\", function () { const b = pm.response.json(); pm.expect(b.checked).to.eql(1); });",
                   "pm.test(\"matched = 1\", function () { const b = pm.response.json(); pm.expect(b.matched).to.eql(1); });",
                   "pm.test(\"newlyMatched = 0\", function () { const b = pm.response.json(); pm.expect(b.newlyMatched).to.eql(0); });",
                   "pm.test(\"conflict = 0\", function () { const b = pm.response.json(); pm.expect(b.conflict).to.eql(0); });"

@@ -52,19 +52,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Checks the listings in batches by id, decides an outcome for each one from its county, address and coordinates,
  * merges it with the stored outcome (an existing link is never replaced silently) and writes each batch in its own
- * transaction, so a long run keeps what it has done. One run at a time in this service instance.
+ * transaction, so a long run keeps what it has done. One run at a time in this service instance. A checked listing is
+ * selected again only when it changes or a recheck asks for it, so repeated runs move on to the next listings.
  *
  * <p>The decision, for one listing:
  * <ol>
  *   <li>The county comes from the listing's county FIPS, a stable code; unknown FIPS: UNRESOLVED COUNTY_NOT_FOUND.</li>
  *   <li>Address candidates: properties of that county whose address has the listing's house number and ZIP, then the
  *       same street (name, type, direction) and unit after normalization. Parcel evidence: properties owning a parcel
- *       of that county that contains the listing's point.</li>
+ *       of that county that contains the listing's point. More than {@link ListingMatchJdbcRepository#MAX_CANDIDATES}
+ *       of either: AMBIGUOUS TOO_MANY_CANDIDATES, since a cut list could hide the right property or a second one.</li>
  *   <li>Town-scoped county (type REGION, or a candidate with a town): the towns of the candidates must be known,
  *       towns of this region, and one single town; otherwise UNRESOLVED or AMBIGUOUS with the reason. The city name
  *       and the ZIP code are recorded as a hint only and never select a town.</li>
- *   <li>One address candidate, confirmed or not contradicted by the parcel: MATCHED. Several, unless the parcel
- *       leaves exactly one: AMBIGUOUS. A parcel alone: AMBIGUOUS PARCEL_ONLY. Nothing: UNMATCHED NO_PROPERTY.</li>
+ *   <li>One address candidate, confirmed or not contradicted by the parcel: MATCHED, unless the listing has no unit
+ *       and the candidate is a building with units (AMBIGUOUS SEVERAL_PROPERTIES). Several, unless the parcel leaves
+ *       exactly one: AMBIGUOUS. A parcel alone: AMBIGUOUS PARCEL_ONLY. Nothing: UNMATCHED NO_PROPERTY.</li>
  * </ol>
  */
 @Slf4j
@@ -99,21 +102,25 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
     /** {@inheritDoc} */
     @Override
     public ListingMatchRunResultDTO run(String sourceCode, String countyFips, Boolean recheckMatched,
-                                       Integer maxListings) {
+                                       Boolean recheckUnmatched, Long afterListingId, Integer maxListings) {
         String source = sourceCode(sourceCode);
         String fips = countyFips(countyFips);
         int max = maxListings == null ? DEFAULT_MAX_LISTINGS : maxListings;
         if (max < 1 || max > MAX_LISTINGS) {
             throw new IllegalArgumentException("maxListings must be between 1 and " + MAX_LISTINGS);
         }
-        boolean recheck = Boolean.TRUE.equals(recheckMatched);
+        long after = afterListingId == null ? 0 : afterListingId;
+        if (after < 0) {
+            throw new IllegalArgumentException("afterListingId must be 0 or more");
+        }
+        Recheck recheck = new Recheck(Boolean.TRUE.equals(recheckMatched), Boolean.TRUE.equals(recheckUnmatched));
         requireMigrations();
         if (!running.compareAndSet(false, true)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A matching run is already going on; try again when it ends");
         }
         try {
-            return runBatches(source, fips, recheck, max);
+            return runBatches(source, fips, recheck, after, max);
         } finally {
             running.set(false);
         }
@@ -121,17 +128,17 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
 
     // ------------------------------------------------------------------------------------------------ the run
 
-    private ListingMatchRunResultDTO runBatches(String source, String fips, boolean recheck, int max) {
+    private ListingMatchRunResultDTO runBatches(String source, String fips, Recheck recheck, long after, int max) {
         Instant startedAt = now();
         Context context = new Context();
         Map<ListingMatchStatus, Integer> byStatus = new EnumMap<>(ListingMatchStatus.class);
         Map<ListingMatchReason, Long> byReason = new EnumMap<>(ListingMatchReason.class);
         int checked = 0;
         int newlyMatched = 0;
-        long afterId = 0;
+        long afterId = after;
         while (checked < max) {
-            List<ListingToMatch> batch = repository.listingsToCheck(source, fips, recheck, afterId,
-                    Math.min(BATCH_SIZE, max - checked));
+            List<ListingToMatch> batch = repository.listingsToCheck(source, fips, recheck.matched(),
+                    recheck.unmatched(), afterId, Math.min(BATCH_SIZE, max - checked));
             if (batch.isEmpty()) {
                 break;
             }
@@ -156,12 +163,14 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
             checked += batch.size();
             afterId = batch.get(batch.size() - 1).id();
         }
-        boolean more = checked >= max && repository.moreToCheck(source, fips, recheck, afterId);
+        boolean more = checked >= max
+                && repository.moreToCheck(source, fips, recheck.matched(), recheck.unmatched(), afterId);
         List<ListingMatchRunResultDTO.ReasonCount> reasons = byReason.entrySet().stream()
                 .map(e -> new ListingMatchRunResultDTO.ReasonCount(e.getKey().name(), e.getValue())).toList();
-        log.info("Listing matching run: {} checked, {} matched ({} new), more={}", checked,
-                byStatus.getOrDefault(ListingMatchStatus.MATCHED, 0), newlyMatched, more);
-        return new ListingMatchRunResultDTO(source, fips, recheck, startedAt, now(), checked,
+        log.info("Listing matching run: {} checked, {} matched ({} new), last listing {}, more={}", checked,
+                byStatus.getOrDefault(ListingMatchStatus.MATCHED, 0), newlyMatched, afterId, more);
+        return new ListingMatchRunResultDTO(source, fips, recheck.matched(), recheck.unmatched(), after,
+                checked == 0 ? null : afterId, startedAt, now(), checked,
                 byStatus.getOrDefault(ListingMatchStatus.MATCHED, 0), newlyMatched,
                 byStatus.getOrDefault(ListingMatchStatus.CONFLICT, 0),
                 byStatus.getOrDefault(ListingMatchStatus.AMBIGUOUS, 0),
@@ -225,12 +234,28 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
                     : ListingMatchReason.LISTING_LOCATION_MISSING, List.of(), evidence);
         }
 
-        List<AddressCandidate> address = hasAddress ? sameStreetAndUnit(listing, repository.addressCandidates(
-                county.id(), houseNumber, ListingAddressNormalizer.zip5(listing.zipCode()))) : List.of();
+        List<AddressCandidate> sameNumber = hasAddress ? repository.addressCandidates(county.id(), houseNumber,
+                ListingAddressNormalizer.zip5(listing.zipCode())) : List.of();
+        List<ParcelOwner> owners = hasPoint ? repository.parcelOwners(listing.latitude(), listing.longitude())
+                : List.of();
+        List<String> overLimit = new ArrayList<>();
+        if (sameNumber.size() > ListingMatchJdbcRepository.MAX_CANDIDATES) {
+            overLimit.add("address");
+        }
+        if (owners.size() > ListingMatchJdbcRepository.MAX_CANDIDATES) {
+            overLimit.add("parcel");
+        }
+        if (!overLimit.isEmpty()) {
+            evidence.put("tooManyCandidates", overLimit);
+            evidence.put("candidateLimit", ListingMatchJdbcRepository.MAX_CANDIDATES);
+            return Outcome.ambiguous(ListingMatchReason.TOO_MANY_CANDIDATES, List.of(), evidence);
+        }
+
+        List<AddressCandidate> address = sameStreetAndUnit(listing, sameNumber);
         List<ParcelOwner> parcels = new ArrayList<>();
         List<Long> parcelsOtherCounty = new ArrayList<>();
         if (hasPoint) {
-            for (ParcelOwner owner : repository.parcelOwners(listing.latitude(), listing.longitude())) {
+            for (ParcelOwner owner : owners) {
                 if (Objects.equals(owner.countyId(), county.id())) {
                     parcels.add(owner);
                 } else {
@@ -246,10 +271,11 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
 
         boolean townScoped = region || address.stream().anyMatch(a -> a.subdivisionId() != null)
                 || parcels.stream().anyMatch(p -> p.subdivisionId() != null);
+        boolean hasUnit = ListingAddressNormalizer.unit(listing.unit()) != null;
         if (!townScoped) {
-            return byAddressAndParcel(address, parcels, null, evidence);
+            return byAddressAndParcel(address, parcels, null, hasUnit, evidence);
         }
-        return byTown(listing, county, address, parcels, evidence, context);
+        return byTown(listing, county, address, parcels, hasUnit, evidence, context);
     }
 
     /**
@@ -257,7 +283,8 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
      * before any link; then the address and parcel decide within that one town.
      */
     private Outcome byTown(ListingToMatch listing, CountyRef county, List<AddressCandidate> address,
-                           List<ParcelOwner> parcels, Map<String, Object> evidence, Context context) {
+                           List<ParcelOwner> parcels, boolean hasUnit, Map<String, Object> evidence,
+                           Context context) {
         Map<Long, SubdivisionRef> ofRegion = context.subdivisions.computeIfAbsent(county.id(), id -> {
             Map<Long, SubdivisionRef> byId = new HashMap<>();
             repository.subdivisionsOfCounty(id).forEach(s -> byId.put(s.id(), s));
@@ -275,7 +302,7 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
         address.forEach(a -> townOf.put(a.propertyId(), a.subdivisionId()));
         parcels.forEach(p -> townOf.put(p.propertyId(), p.subdivisionId()));
         if (townOf.isEmpty()) {
-            return byAddressAndParcel(address, parcels, null, evidence);
+            return byAddressAndParcel(address, parcels, null, hasUnit, evidence);
         }
         List<Long> candidates = cap(townOf.keySet());
         if (townOf.containsValue(null)) {
@@ -303,12 +330,16 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
         if (townIds.size() > 1) {
             return Outcome.ambiguous(ListingMatchReason.TOWN_CONFLICT, candidates, evidence);
         }
-        return byAddressAndParcel(address, parcels, townIds.iterator().next(), evidence);
+        return byAddressAndParcel(address, parcels, townIds.iterator().next(), hasUnit, evidence);
     }
 
-    /** The link decision from the address candidates and the parcel owners (all of one county, and one town if any). */
+    /**
+     * The link decision from the address candidates and the parcel owners (all of one county, and one town if any). A
+     * listing without a unit is never linked to a building whose units are properties of their own: it may be any of
+     * them, so it stays SEVERAL_PROPERTIES.
+     */
     private Outcome byAddressAndParcel(List<AddressCandidate> address, List<ParcelOwner> parcels, Long townId,
-                                       Map<String, Object> evidence) {
+                                       boolean hasUnit, Map<String, Object> evidence) {
         Set<Long> parcelIds = new LinkedHashSet<>();
         parcels.forEach(p -> parcelIds.add(p.propertyId()));
         Map<Long, AddressCandidate> byProperty = new LinkedHashMap<>();
@@ -316,21 +347,25 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
 
         if (byProperty.size() == 1) {
             AddressCandidate only = byProperty.values().iterator().next();
-            if (parcelIds.isEmpty()) {
-                return Outcome.matched(only.propertyId(), townId, ListingMatchMethod.ADDRESS, evidence);
-            }
-            if (confirmedBy(only, parcelIds)) {
-                return Outcome.matched(only.propertyId(), townId, ListingMatchMethod.ADDRESS_AND_PARCEL, evidence);
+            if (parcelIds.isEmpty() || confirmedBy(only, parcelIds)) {
+                if (!hasUnit && only.hasUnits()) {
+                    evidence.put("buildingWithUnits", only.propertyId());
+                    return Outcome.ambiguous(ListingMatchReason.SEVERAL_PROPERTIES, List.of(only.propertyId()),
+                            evidence);
+                }
+                return Outcome.matched(only.propertyId(), townId, parcelIds.isEmpty() ? ListingMatchMethod.ADDRESS
+                        : ListingMatchMethod.ADDRESS_AND_PARCEL, evidence);
             }
             Set<Long> both = new LinkedHashSet<>(byProperty.keySet());
             both.addAll(parcelIds);
             return Outcome.ambiguous(ListingMatchReason.EVIDENCE_CONFLICT, cap(both), evidence);
         }
         if (byProperty.size() > 1) {
-            List<Long> confirmed = byProperty.values().stream().filter(a -> confirmedBy(a, parcelIds))
-                    .map(AddressCandidate::propertyId).toList();
-            if (!parcelIds.isEmpty() && confirmed.size() == 1) {
-                return Outcome.matched(confirmed.get(0), townId, ListingMatchMethod.ADDRESS_AND_PARCEL, evidence);
+            List<AddressCandidate> confirmed = byProperty.values().stream().filter(a -> confirmedBy(a, parcelIds))
+                    .toList();
+            if (!parcelIds.isEmpty() && confirmed.size() == 1 && (hasUnit || !confirmed.get(0).hasUnits())) {
+                return Outcome.matched(confirmed.get(0).propertyId(), townId, ListingMatchMethod.ADDRESS_AND_PARCEL,
+                        evidence);
             }
             return Outcome.ambiguous(ListingMatchReason.SEVERAL_PROPERTIES, cap(byProperty.keySet()), evidence);
         }
@@ -461,9 +496,12 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
         Map<ListingMatchReason.Category, Long> byCategory = new EnumMap<>(ListingMatchReason.Category.class);
         List<ListingMatchCoverageDTO.ReasonCount> byReason = new ArrayList<>();
         for (ListingMatchJdbcRepository.GroupCount g : repository.countsByReason(source, fips)) {
-            ListingMatchReason.Category category = ListingMatchReason.valueOf(g.key()).category();
-            byCategory.merge(category, g.count(), Long::sum);
-            byReason.add(new ListingMatchCoverageDTO.ReasonCount(g.status(), g.key(), category.name(), g.count()));
+            ListingMatchReason.Category category = category(g.key());
+            if (category != null) {
+                byCategory.merge(category, g.count(), Long::sum);
+            }
+            byReason.add(new ListingMatchCoverageDTO.ReasonCount(g.status(), g.key(),
+                    category == null ? null : category.name(), g.count()));
         }
         Map<String, Long> byMethod = new LinkedHashMap<>();
         repository.countsByMethod(source, fips).forEach(g -> byMethod.merge(g.key(), g.count(), Long::sum));
@@ -484,7 +522,8 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Stored matching evidence is not JSON", e);
         }
-        String category = v.reason() == null ? null : ListingMatchReason.valueOf(v.reason()).category().name();
+        ListingMatchReason.Category reasonCategory = category(v.reason());
+        String category = reasonCategory == null ? null : reasonCategory.name();
         return new ListingMatchDTO(v.listingId(), v.sourceCode(), v.sourcePropertyId(), v.sourceListingId(),
                 v.listingStatus(), v.addressLine(), v.unit(), v.city(), v.zipCode(), v.countyFips(), v.countyName(),
                 v.status(), v.reason(), category, v.propertyId(), v.propertyFolio(), v.townGeoid(), v.townName(),
@@ -528,6 +567,21 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
         }
     }
 
+    /**
+     * The coverage group of a stored reason; null when there is none, or for a reason this version does not know (a
+     * stored row is data: it must not turn a read into a 400).
+     */
+    static ListingMatchReason.Category category(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        try {
+            return ListingMatchReason.valueOf(reason).category();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /** part / whole in percent with one decimal; null when whole is 0. */
     private static BigDecimal percent(long part, long whole) {
         return whole == 0 ? null : BigDecimal.valueOf(part * 100.0 / whole).setScale(1, RoundingMode.HALF_UP);
@@ -563,6 +617,10 @@ public class ListingMatchingServiceImpl implements ListingMatchingService {
 
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** Which checked listings a run selects again: the MATCHED ones, the ones not MATCHED. */
+    private record Recheck(boolean matched, boolean unmatched) {
     }
 
     /** What a run reads once: counties by FIPS and the subdivisions of each town-scoped county. */

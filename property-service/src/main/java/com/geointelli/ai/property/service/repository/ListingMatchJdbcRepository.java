@@ -30,8 +30,11 @@ import java.util.Optional;
 @Repository
 public class ListingMatchJdbcRepository {
 
-    /** Most address or parcel candidates read for one listing; more means a broken address, reported as several. */
-    static final int MAX_CANDIDATES = 500;
+    /**
+     * Most address or parcel candidates used for one listing. One row more is read, so that a cut list is never taken
+     * for the whole one: more candidates than this make the listing AMBIGUOUS TOO_MANY_CANDIDATES, never a link.
+     */
+    public static final int MAX_CANDIDATES = 500;
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -54,10 +57,13 @@ public class ListingMatchJdbcRepository {
                                  String type) {
     }
 
-    /** A property whose address has the listing's house number (and ZIP), with its address parts. */
+    /**
+     * A property whose address has the listing's house number (and ZIP), with its address parts; {@code hasUnits} when
+     * other properties name it as their parent (a building whose units are properties of their own).
+     */
     public record AddressCandidate(long propertyId, Long parentPropertyId, Long countyId, Long subdivisionId,
                                    String folio, String streetPrefix, String streetName, String streetSuffix,
-                                   String streetSuffixDirection, String unit, String zip) {
+                                   String streetSuffixDirection, String unit, String zip, boolean hasUnits) {
     }
 
     /** A property owning a parcel that contains the listing's point. */
@@ -76,12 +82,14 @@ public class ListingMatchJdbcRepository {
     }
 
     /**
-     * The next listings to check, by id after {@code afterId}: listings never checked, listings updated since their
-     * last check, listings not MATCHED (new properties or towns may have arrived), and with {@code recheckMatched}
-     * also the MATCHED ones.
+     * The next listings to check, by id after {@code afterId}: listings never checked and listings updated since their
+     * last check; with {@code recheckMatched} also the MATCHED ones, and with {@code recheckUnmatched} also the ones
+     * not MATCHED (CONFLICT, AMBIGUOUS, UNMATCHED, UNRESOLVED). Without a recheck a checked listing drops out until it
+     * changes, so the same call continues where the previous one stopped; a rechecked listing stays in, so a recheck
+     * continues with {@code afterId}.
      */
     public List<ListingToMatch> listingsToCheck(String sourceCode, String countyFips, boolean recheckMatched,
-                                                long afterId, int limit) {
+                                                boolean recheckUnmatched, long afterId, int limit) {
         String sql = """
                 SELECT l.id, l.source_code, l.street_number, l.street_direction, l.street_name, l.street_suffix,
                        l.unit, l.city, l.zip_code, l.latitude, l.longitude, l.county_fips, l.updated_at
@@ -90,14 +98,16 @@ public class ListingMatchJdbcRepository {
                 WHERE l.id > :afterId
                   AND (CAST(:sourceCode AS VARCHAR) IS NULL OR l.source_code = :sourceCode)
                   AND (CAST(:countyFips AS VARCHAR) IS NULL OR l.county_fips = :countyFips)
-                  AND (m.listing_id IS NULL OR m.listing_updated_at < l.updated_at OR m.status <> 'MATCHED'
-                       OR :recheckMatched)
+                  AND (m.listing_id IS NULL OR m.listing_updated_at < l.updated_at
+                       OR (:recheckMatched AND m.status = 'MATCHED')
+                       OR (:recheckUnmatched AND m.status <> 'MATCHED'))
                 ORDER BY l.id
                 LIMIT :limit
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("afterId", afterId).addValue("sourceCode", sourceCode).addValue("countyFips", countyFips)
-                .addValue("recheckMatched", recheckMatched).addValue("limit", limit);
+                .addValue("recheckMatched", recheckMatched).addValue("recheckUnmatched", recheckUnmatched)
+                .addValue("limit", limit);
         return jdbc.query(sql, params, (rs, n) -> new ListingToMatch(rs.getLong("id"), rs.getString("source_code"),
                 rs.getString("street_number"), rs.getString("street_direction"), rs.getString("street_name"),
                 rs.getString("street_suffix"), rs.getString("unit"), rs.getString("city"), rs.getString("zip_code"),
@@ -138,12 +148,13 @@ public class ListingMatchJdbcRepository {
     }
 
     /**
-     * Properties of one county whose address has this house number, and this 5-digit ZIP when one is given. The ZIP is
-     * read through the (zip, address) index: our ZIP column may hold ZIP+4 ("33160-0000").
+     * Properties of one county whose address has this house number, and this 5-digit ZIP when one is given; at most
+     * {@link #MAX_CANDIDATES} + 1 rows, so the caller can tell a cut list. The ZIP is read through the (zip, address)
+     * index: our ZIP column may hold ZIP+4 ("33160-0000").
      */
     public List<AddressCandidate> addressCandidates(long countyId, int houseNumber, String zip5) {
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("countyId", countyId).addValue("houseNumber", houseNumber).addValue("max", MAX_CANDIDATES);
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("countyId", countyId)
+                .addValue("houseNumber", houseNumber).addValue("max", MAX_CANDIDATES + 1);
         String zipFilter = "";
         if (zip5 != null) {
             params.addValue("zip", zip5);
@@ -155,7 +166,8 @@ public class ListingMatchJdbcRepository {
         }
         String sql = """
                 SELECT p.id, p.parent_property_id, p.county_id, p.subdivision_id, p.folio, a.street_prefix,
-                       a.street_name, a.street_suffix, a.street_suffix_direction, a.unit, a.zip
+                       a.street_name, a.street_suffix, a.street_suffix_direction, a.unit, a.zip,
+                       EXISTS (SELECT 1 FROM properties u WHERE u.parent_property_id = p.id) AS has_units
                 FROM addresses a
                 JOIN properties p ON p.id = a.property_id
                 WHERE a.street_number = :houseNumber AND p.county_id = :countyId %s
@@ -166,13 +178,17 @@ public class ListingMatchJdbcRepository {
                 nullableLong(rs, "parent_property_id"), nullableLong(rs, "county_id"),
                 nullableLong(rs, "subdivision_id"), rs.getString("folio"), rs.getString("street_prefix"),
                 rs.getString("street_name"), rs.getString("street_suffix"),
-                rs.getString("street_suffix_direction"), rs.getString("unit"), rs.getString("zip")));
+                rs.getString("street_suffix_direction"), rs.getString("unit"), rs.getString("zip"),
+                rs.getBoolean("has_units")));
     }
 
-    /** Properties owning a parcel that contains the point (any county: the caller keeps those of the listing's). */
+    /**
+     * Properties owning a parcel that contains the point (any county: the caller keeps those of the listing's); at
+     * most {@link #MAX_CANDIDATES} + 1 rows, so the caller can tell a cut list.
+     */
     public List<ParcelOwner> parcelOwners(BigDecimal latitude, BigDecimal longitude) {
         MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("lat", latitude).addValue("lon", longitude).addValue("max", MAX_CANDIDATES);
+                .addValue("lat", latitude).addValue("lon", longitude).addValue("max", MAX_CANDIDATES + 1);
         return jdbc.query("""
                 SELECT DISTINCT p.id, p.parent_property_id, p.county_id, p.subdivision_id
                 FROM parcels pa
@@ -235,9 +251,10 @@ public class ListingMatchJdbcRepository {
         jdbc.batchUpdate(sql, batch);
     }
 
-    /** Whether a listing passed after {@code afterId} is still waiting (the run stopped at its limit). */
-    public boolean moreToCheck(String sourceCode, String countyFips, boolean recheckMatched, long afterId) {
-        return !listingsToCheck(sourceCode, countyFips, recheckMatched, afterId, 1).isEmpty();
+    /** Whether a listing after {@code afterId} is still waiting (the run stopped at its limit). */
+    public boolean moreToCheck(String sourceCode, String countyFips, boolean recheckMatched, boolean recheckUnmatched,
+                               long afterId) {
+        return !listingsToCheck(sourceCode, countyFips, recheckMatched, recheckUnmatched, afterId, 1).isEmpty();
     }
 
     /** A stored outcome with the listing, county, property folio and town it refers to, for review. */

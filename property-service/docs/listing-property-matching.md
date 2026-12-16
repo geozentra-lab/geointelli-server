@@ -12,7 +12,7 @@ exactly one property. Nothing is guessed, and the first of several candidates is
 | Condition | Otherwise |
 |---|---|
 | `V66__add_listings.sql` applied (SCRUM-119) | `409` "Apply migration V66 (listings) first" |
-| `V68` (`county_subdivisions`, `counties.type`) and `V69` (`properties.subdivision_id`, folio unique per county and town) applied | `409` naming V68 or V69 |
+| `V68` (`county_subdivisions`, `counties.type`) and `V69` (`properties.subdivision_id`, folio unique per county and town) applied. Both come from SCRUM-224 (PR #352), which must be merged before this story: V70 refers to `county_subdivisions` | `409` naming V68 or V69 |
 | `V70__add_listing_property_matches.sql` applied, by hand, in one transaction: `psql -1 -f V70__add_listing_property_matches.sql` | `409` naming V70 |
 | No other matching run in this instance | `409` |
 
@@ -47,11 +47,19 @@ The table's checks refuse a `MATCHED`/`CONFLICT` row without a property, a prope
 | Parcel | `latitude`, `longitude` | the properties owning a parcel (`parcels.geom`) of that county that contains the point |
 | Town (Connecticut) | none directly | `properties.subdivision_id` of the candidates, checked against `county_subdivisions` |
 
-Addresses are compared after normalization: upper case, no punctuation, USPS abbreviations for street types and
-directions ("Ocean Drive" = "OCEAN DR", "North" = "N"), unit without its designator ("Apt #CU-2" = "CU2", "Unit 0105"
-= "105"). A street type or direction counts only when both sides have one. A listing with a unit must have the same
-unit; a listing without a unit keeps the candidates without a unit, or all of them when every one has a unit (a
-condominium building without a unit number stays several properties).
+Addresses are compared after normalization: upper case, no punctuation, dotted initials joined ("N.W." = "NW"), USPS
+abbreviations for street types and directions ("North" = "N", street type "Drive" = "DR", and a street type written as
+the last word of the name: name "Ocean Drive" = name "OCEAN" with type "DR"), numbered streets as a bare number
+("8th", "8TH", "Eighth" and "8" are the same street: Miami-Dade stores "SW 8 ST", Broward "NE 3 STREET", Palm Beach
+"8TH", a listing says "SW 8th St"), unit without its designator ("Apt #CU-2" = "CU2", "Unit 0105" = "105"). A street
+type or direction counts only when both sides have one. A listing with a unit must have the same unit; a listing
+without a unit keeps the candidates without a unit, or all of them when every one has a unit (a condominium building
+without a unit number stays several properties). A listing without a unit is never linked to a building whose units
+are properties of their own (other properties have it as `parent_property_id`): `AMBIGUOUS SEVERAL_PROPERTIES`.
+
+At most 500 properties with the listing's house number (in its county, and its ZIP when it has one) and 500 parcel
+owners under its point are used. More than that (a listing without a ZIP searches the whole county): `AMBIGUOUS
+TOO_MANY_CANDIDATES`, since the 500 read may miss the right property or a second one.
 
 **A folio is never used.** The listing has no county parcel number (the provider's `tax_parcel_id` is its own key, and
 `apn` is not mapped, see `docs/listing-source-field-mapping.md`). A folio is unique only within a county and, in
@@ -93,6 +101,7 @@ the candidates, as before V69.
 |---|---|---|
 | exactly 1 | none (no coordinates, or no parcel there) | `MATCHED`, method `ADDRESS` |
 | exactly 1 | include it, or its building (`parent_property_id`, a condominium unit) | `MATCHED`, method `ADDRESS_AND_PARCEL` |
+| exactly 1, a building with units, listing without a unit | none, or include it | `AMBIGUOUS SEVERAL_PROPERTIES` |
 | exactly 1 | only other properties | `AMBIGUOUS EVIDENCE_CONFLICT` |
 | several | confirm exactly one of them | `MATCHED`, method `ADDRESS_AND_PARCEL` |
 | several | otherwise | `AMBIGUOUS SEVERAL_PROPERTIES` |
@@ -113,6 +122,7 @@ the candidates, as before V69.
 | `SEVERAL_PROPERTIES` | AMBIGUOUS | AMBIGUOUS_EVIDENCE |
 | `EVIDENCE_CONFLICT` | AMBIGUOUS | AMBIGUOUS_EVIDENCE |
 | `PARCEL_ONLY` | AMBIGUOUS | AMBIGUOUS_EVIDENCE |
+| `TOO_MANY_CANDIDATES` | AMBIGUOUS | AMBIGUOUS_EVIDENCE |
 | `NO_PROPERTY` | UNMATCHED | NO_PROPERTY_MATCH |
 | `EXISTING_LINK_CONFLICT` | CONFLICT | LINK_CONFLICT |
 
@@ -121,12 +131,19 @@ listings for which no property exists.
 
 ## Rematching and review
 
-A run checks, by listing id:
+A run checks, by listing id from `afterListingId` (0 by default):
 
 - listings never checked;
 - listings whose `listings.updated_at` is newer than their last check (a re-import changed them);
-- listings not `MATCHED`, every run: properties, towns or parcels loaded since may resolve them;
+- with `recheckUnmatched=true`, also the listings not `MATCHED` (`CONFLICT`, `AMBIGUOUS`, `UNMATCHED`,
+  `UNRESOLVED`): use it after loading properties, towns or parcels that may resolve them;
 - with `recheckMatched=true`, also the `MATCHED` listings.
+
+Without a recheck, a checked listing is not selected again until it changes, so the same call made again continues
+with the next listings: calling until `more` is `false` checks every listing once, whatever the outcomes. A rechecked
+listing stays selectable, so a recheck continues with `afterListingId` set to the `lastListingId` of the previous
+call, until `more` is `false`. Listings not `MATCHED` are not checked again on every run, so they never hold back the
+newer listings.
 
 When a listing already has a link (`MATCHED` or `CONFLICT`):
 
@@ -141,7 +158,7 @@ again. The review queue is `GET /api/admin/listings/matches` with status `CONFLI
 not part of this story.
 
 Each batch of 200 listings is written in its own transaction: a run stopped half way keeps the batches done, and the
-next run continues with the rest.
+next run continues with the rest (for a recheck: from the last listing id it stored).
 
 ## Endpoints
 
@@ -155,11 +172,14 @@ are shared reference data, not records owned by a user, so there is no per-user 
 | `sourceCode` | optional, any letter case; unknown `404` |
 | `countyFips` | optional, 5 digits (`12086`, `09110`); otherwise `400` |
 | `recheckMatched` | optional, `false` by default |
+| `recheckUnmatched` | optional, `false` by default |
+| `afterListingId` | optional, 0 or more, 0 by default: only listings with a larger id; otherwise `400` |
 | `maxListings` | optional, 1 to 50,000, 10,000 by default; otherwise `400` |
 
 ```json
 {
-  "sourceCode": null, "countyFips": null, "recheckMatched": false,
+  "sourceCode": null, "countyFips": null, "recheckMatched": false, "recheckUnmatched": false,
+  "afterListingId": 0, "lastListingId": 1311,
   "startedAt": "2026-12-14T10:00:00Z", "finishedAt": "2026-12-14T10:00:04Z",
   "checked": 1200, "matched": 950, "newlyMatched": 940, "conflict": 2, "ambiguous": 120, "unmatched": 80,
   "unresolved": 48,
@@ -168,8 +188,9 @@ are shared reference data, not records owned by a user, so there is no per-user 
 }
 ```
 
-`checked = matched + conflict + ambiguous + unmatched + unresolved`. `more: true`: the run stopped at `maxListings` and
-listings are still waiting; run again.
+`checked = matched + conflict + ambiguous + unmatched + unresolved`. `lastListingId`: the id of the last listing
+checked, `null` when none was. `more: true`: the run stopped at `maxListings` and listings are still waiting; run
+again (for a recheck, with `afterListingId` = `lastListingId`).
 
 ### `GET /api/admin/listings/matches`
 
@@ -229,6 +250,8 @@ Optional `sourceCode` and `countyFips`, as above.
 2. Apply V70: `psql -1 -f property-service/src/main/resources/db/migration/V70__add_listing_property_matches.sql`.
 3. Import listings (SCRUM-119), run `POST /api/admin/listings/matching/run` until `more` is `false`, read
    `GET /api/admin/listings/match-coverage`.
+4. After loading more properties, towns or parcels: run with `recheckUnmatched=true`, then again with
+   `afterListingId` = the `lastListingId` returned, until `more` is `false`.
 
 ## Manual verification
 
@@ -246,7 +269,8 @@ Postman collection `docs/postman/SCRUM-120-listing-property-matching.postman_col
 | Connecticut: listing city = another town's or a borough's name | town still taken from the property; city only in `evidence.cityHint` |
 | Connecticut: property without town / region without towns | `UNRESOLVED PROPERTY_TOWN_MISSING` / `TOWN_REFERENCE_MISSING` |
 | Listing without address and coordinates | `UNRESOLVED LISTING_LOCATION_MISSING` |
-| Run twice | same counts, no duplicate row |
+| Run twice | the second run checks nothing; no duplicate row |
+| Run with `recheckUnmatched=true` | the listings not matched are checked again, same outcomes |
 | Linked listing whose evidence changes | `CONFLICT`, link kept |
 | Invalid input (`countyFips=12`, `maxListings=0`, `status=DONE`, `size=500`) | `400` |
 | Unknown `sourceCode` | `404` |
