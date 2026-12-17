@@ -71,7 +71,7 @@ Validation, missing records and missing data answer as for a user (400, 404, `NO
 | all | `/api/alerts/**` | alert rules, monitoring, evaluation |
 | all | `/api/contact-requests/**` | contact requests, including the professionals directory |
 | GET | `/api/recommendations` | personal recommendations |
-| GET | `/api/dashboards/user/**` | favorites, saved searches, alerts, activity, affordability cards |
+| GET | `/api/dashboards/user/**` | favorites, saved searches, alerts, activity, affordability, target-market cards |
 | GET | notification-service `/api/notifications` | the caller's notifications |
 | PATCH | notification-service `/api/notifications/{id}` | marks the caller's notification read |
 | GET, PUT | notification-service `/api/notifications/preferences` | the caller's notification preferences |
