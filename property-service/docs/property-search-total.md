@@ -69,18 +69,71 @@ Measured on RDS (db.t4g.small), Dec 15, 2026:
 Arizona is not helped: its count now walks the Florida rows in the primary key (37 s), where it scanned the whole
 table before (the live Arizona search took 50 s). See below.
 
+## A state searched county by county (SCRUM-225)
+
+Three kinds of whole-state search still read most of `properties` after SCRUM-223 and SCRUM-227, and could take longer
+than the frontend's 12 s:
+
+- **A state imported after Florida** (Arizona, Connecticut): the primary key holds Florida's rows first, so both the
+  count and the page (in ID order) walked through them. Arizona: 37 s for the count on RDS, 50 s on the live site.
+- **A rare filter**, for example `state=FL&minBedrooms=20`: every candidate row was read.
+- **A sort by bedrooms, bathrooms, living area, lot size or year built**: every match of the state was joined with its
+  address and sorted (11 million rows for Florida) before the first page came back.
+
+A whole state with more than one county, and nothing narrower (no `countyId`, no picked county, city, ZIP code area or
+neighborhood, no map area), is now searched **county by county**:
+
+- **Page:** each county reads its own matches in the requested order, through an index that starts with
+  `county_id`, and the counties are merged until the page is complete. A county is read in batches (50 rows, then
+  twice as many each time) and never past the end of the page, so page 10 of Arizona reads at most 220 rows per county.
+  The cards of the page are then loaded by ID.
+- **Total:** counted county by county with SCRUM-223's limit: each county counts no further than what is left of
+  the limit, and counting stops once it is reached, so a broad state usually asks its first county only. The rules of
+  `totalElements` and `totalElementsExact` don't change.
+- A state given both as `state` and as a picked place searches their common counties. A state with one county keeps
+  the single query of SCRUM-227 (filtered on `properties.county_id`).
+
+The indexes come from `V71__add_property_search_county_sort_indexes.sql`, one per sortable value:
+`(county_id, value, id)` for `bedroom_count`, `bathroom_count`, `building_heated_area`, `lot_size` and the year built
+(as the search reads it: a 4-digit year other than 0000, else no value). The ID order uses the existing
+`idx_backfill_properties_county_id (county_id, id)`. The bedrooms index also serves `minBedrooms`/`maxBedrooms`.
+
+### Order of a sorted page
+
+The order is the same in both searches (one query, or county by county):
+
+| | Before | Now |
+|---|---|---|
+| Properties without the value | last | last (unchanged) |
+| Equal values, ascending | by ID, ascending | unchanged |
+| Equal values, descending | by ID, ascending | **by ID, descending** |
+
+Equal values follow the direction of the sort so that each county's index can be read backwards for a descending
+sort; otherwise every descending sort would need a second index. Properties without the value are read as a second
+part of each county, after the others.
+
+### Year built and its index
+
+The year sort uses the expression `CASE WHEN character_length(btrim(year_built)) = 4 AND
+regexp_replace(btrim(year_built), '^[0-9]{4}$', '') = '' AND btrim(year_built) <> '0000' THEN btrim(year_built) ELSE NULL
+END`. PostgreSQL uses an index on an expression only for the very same expression, so the search writes every constant
+of it as a literal (a bound parameter would not match) and `idx_properties_county_year_built_id` repeats it word for
+word. Change both together, or the year sort falls back to sorting each county.
+
+### Applying V71 on RDS
+
+`CREATE INDEX CONCURRENTLY` cannot run in a transaction: run the file with `psql -f` (never `-1`), with the account
+that owns `properties`, outside working hours. Each index is about 0.6 GB for 14.1 million properties (about 3 GB for
+the five), plus temporary sort space while it is built; check the free storage first. If a build is interrupted, the
+index is left INVALID: drop it with `DROP INDEX CONCURRENTLY` and run its statement again. Until the indexes exist the
+search still works, but a whole-state sort sorts each county instead of reading it in order.
+
 ## Not covered
 
-The limit helps when the first 10,000 matches come early in ID order. When they don't, the count still reads most of
-the table, as before:
-
-- **A state whose properties were imported last** (for example Arizona, after Florida): the primary key holds the
-  Florida rows first. The page query of such a state walks them too, so it stays slow either way. A county of that
-  state is fast.
-- **A rare combination of filters** (for example 20+ bedrooms in a whole state) still reads every candidate.
-- **Sorting a whole state by bedrooms, area, lot size or year built** sorts every match.
-
-These need their own change (for example, indexes or narrower defaults): SCRUM-225.
+- **A rare filter other than bedrooms** (for example a city name over a whole state, `state=FL&city=miami`, about 10 s)
+  still reads every candidate of each county. Picking the city as a place (`placeType=CITY`) uses its outline instead.
+- **A state with a very large number of counties** sends one small query per county for a page (Florida: 67). Each
+  reads an index range; together they take far less than one whole-state sort.
 
 ## Code
 
@@ -88,6 +141,12 @@ These need their own change (for example, indexes or narrower defaults): SCRUM-2
   fetch first n rows only)`. The same predicates as the page query, so the total and the page always agree.
 - `PropertySearchResponse.totalElementsExact`.
 - `PropertySearchServiceImpl.inCounties` and `PlaceSearchReader.countyIdsOfState` (SCRUM-227).
+- `PropertySearchServiceImpl.searchedCounties`, `countByCounty`, `pageByCounty` and `CountyRows` (SCRUM-225); indexes in
+  `V71__add_property_search_county_sort_indexes.sql`.
 - Tests: `PropertySearchCountDatabaseTest` (opt-in, local PostgreSQL + PostGIS); `AlertPropertyScanTest` (H2, runs in
-  CI) checks that a state filters on `properties.county_id`.
-- Postman: `docs/postman/SCRUM-223-property-search-total.postman_collection.json`.
+  CI) checks that a state filters on `properties.county_id`; `PropertySearchByCountyDatabaseTest` (opt-in, SCRUM-225):
+  two states imported one after the other, every sort in both directions compared with one plain query, rare filters,
+  totals, and the plan of each county's query (it must read a V71 index, without a sort).
+- Postman: `docs/postman/SCRUM-223-property-search-total.postman_collection.json`;
+  `docs/postman/SCRUM-225-whole-state-search.postman_collection.json` (states imported after Florida, every sort in
+  both directions, rare filters, the picked state, invalid input and empty results).
