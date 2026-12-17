@@ -138,7 +138,7 @@ class SavedSearchControllerTest {
 
     @Test
     void replayReturnsTheNormalPropertySearchResponse() throws Exception {
-        when(service.results(10L, 0, 20)).thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, 0, true, true));
+        when(service.results(10L, 0, 20)).thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, true, 0, true, true));
         mvc.perform(get(URL + "/10/results")).andExpect(status().isOk())
             .andExpect(jsonPath("$.content").isEmpty()).andExpect(jsonPath("$.totalElements").value(0));
         verify(service).results(10L, 0, 20);
@@ -146,7 +146,7 @@ class SavedSearchControllerTest {
 
     @Test
     void replayBindsFreshPagination() throws Exception {
-        when(service.results(10L, 2, 5)).thenReturn(new PropertySearchResponse(List.of(), 2, 5, 0, 0, false, true));
+        when(service.results(10L, 2, 5)).thenReturn(new PropertySearchResponse(List.of(), 2, 5, 0, true, 0, false, true));
         mvc.perform(get(URL + "/10/results").param("page", "2").param("size", "5")).andExpect(status().isOk());
         verify(service).results(10L, 2, 5);
     }

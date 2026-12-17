@@ -207,7 +207,7 @@ class SavedSearchServiceImplTest {
     @Test
     void replayPreservesDefinitionAndPassesFreshPaginationEvenWhilePaused() {
         saved.setPaused(true);
-        PropertySearchResponse expected = new PropertySearchResponse(List.of(), 2, 5, 0, 0, false, true);
+        PropertySearchResponse expected = new PropertySearchResponse(List.of(), 2, 5, 0, true, 0, false, true);
         when(propertySearch.search(any())).thenReturn(expected);
         assertSame(expected, service.results(10L, 2, 5));
         ArgumentCaptor<PropertySearchRequest> capture = ArgumentCaptor.forClass(PropertySearchRequest.class);

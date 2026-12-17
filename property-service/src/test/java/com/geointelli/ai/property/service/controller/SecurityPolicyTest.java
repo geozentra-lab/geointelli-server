@@ -99,7 +99,8 @@ class SecurityPolicyTest {
 
     @ParameterizedTest
     @CsvSource({ "GET,/api/clients,realtor", "POST,/api/clients,realtor", "GET,/api/tasks/7/activities,realtor",
-            "GET,/api/dashboards/realtor/clients-leads,realtor", "GET,/api/lender/applications,lender",
+            "GET,/api/dashboards/realtor/clients-leads,realtor",
+            "GET,/api/dashboards/realtor/market-context,realtor", "GET,/api/lender/applications,lender",
             "POST,/api/lender/organizations,lender", "GET,/api/dashboards/lender/mortgage-context,lender",
             "GET,/api/portfolios,investor", "PATCH,/api/scenarios/7,investor", "GET,/api/opportunities,investor",
             "GET,/api/properties/id/7/opportunity-score,investor", "POST,/api/calculations/investment,investor",

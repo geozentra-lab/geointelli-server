@@ -47,7 +47,7 @@ gap SCRUM-196 closed.
 |---|---|---|
 | Clients, leads, tasks, transactions | `/api/clients/**`, `/api/leads/**`, `/api/tasks/**`, `/api/transactions/**` | `findByIdAndUser_Id` / `findOwnedForUpdate(id, caller)`; lists by caller |
 | Links between them | creating a lead, task, transaction or activity | the linked client, lead or transaction must be the caller's (`CrmWorkReferenceServiceImpl`), else 404 |
-| Activities, realtor dashboards | `/api/crm/activities`, `/api/*/{id}/activities`, `/api/dashboards/realtor/**` | the caller's rows only |
+| Activities, realtor dashboards | `/api/crm/activities`, `/api/*/{id}/activities`, `/api/dashboards/realtor/**` | the caller's rows only; `propertyId` of `/api/dashboards/realtor/market-context` is a 404 unless it is in the caller's own open deals or leads |
 
 ## Lender organizations (role `lender` or `admin`)
 

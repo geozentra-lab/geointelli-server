@@ -1,5 +1,7 @@
 package com.geointelli.ai.property.service.entity;
 
+import java.util.Arrays;
+
 /** Manual property-deal tracking; closing does not perform a financial or legal transaction. */
 public enum CrmTransactionStage {
     PROSPECT, VIEWING, OFFER, UNDER_CONTRACT, CLOSED, CANCELLED;
@@ -14,5 +16,10 @@ public enum CrmTransactionStage {
             case UNDER_CONTRACT -> next == CLOSED || next == CANCELLED;
             case CLOSED, CANCELLED -> false;
         };
+    }
+
+    /** True while the deal can still move to another stage: every stage but CLOSED and CANCELLED. */
+    public boolean isOpen() {
+        return Arrays.stream(values()).anyMatch(next -> next != this && canChangeTo(next));
     }
 }
