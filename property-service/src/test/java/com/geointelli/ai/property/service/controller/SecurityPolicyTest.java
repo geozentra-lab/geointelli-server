@@ -232,7 +232,8 @@ class SecurityPolicyTest {
             "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
             "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
             "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
-            "GET,/api/dashboards/user/saved-searches", "GET,/api/markets/COUNTY-12086/summary" })
+            "GET,/api/dashboards/user/saved-searches", "GET,/api/dashboards/user/target-market",
+            "GET,/api/markets/COUNTY-12086/summary" })
     void personalRoutesStillNeedLogin(String method, String path) throws Exception {
         HttpMethod verb = HttpMethod.valueOf(method);
         mvc.perform(request(verb, path)).andExpect(status().isUnauthorized());

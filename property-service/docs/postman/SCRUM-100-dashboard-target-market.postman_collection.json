@@ -1,0 +1,1041 @@
+{
+  "info": {
+    "name": "SCRUM-100 User dashboard: target-market card",
+    "description": "Manual checks for GET /api/dashboards/user/target-market. See docs/dashboard-target-market-card.md. dataCounty (dataFips) must have market evidence, for example the SCRUM-135 test rows of Palm Beach 12099 (local test databases only); emptyCounty must have none, rents included. periodFrom and periodTo are null when the county has rents only. Run in order with the Collection Runner: the preferences of both users are changed, then restored by the last two requests. Passwords are empty: set them in your local environment and never commit them.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "userA",
+      "value": "dash_user_a"
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": "dash_user_b"
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "stateCode",
+      "value": "FL"
+    },
+    {
+      "key": "dataCounty",
+      "value": "Palm Beach"
+    },
+    {
+      "key": "dataFips",
+      "value": "12099"
+    },
+    {
+      "key": "emptyCounty",
+      "value": "Liberty"
+    },
+    {
+      "key": "stateId",
+      "value": ""
+    },
+    {
+      "key": "dataCountyId",
+      "value": ""
+    },
+    {
+      "key": "emptyCountyId",
+      "value": ""
+    },
+    {
+      "key": "savedPreferencesA",
+      "value": ""
+    },
+    {
+      "key": "savedPreferencesB",
+      "value": ""
+    },
+    {
+      "key": "cardSections",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Token for user A (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userA}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordA}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 Token for user B (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userB}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordB}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Setup: id of the state",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.collectionVariables.set('stateId', j.find(s => s.code === v('stateCode')).id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/locations/states",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "locations",
+            "states"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Setup: ids of the two counties",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "const id = n => j.find(c => c.countyName === v(n)).countyId;",
+              "pm.collectionVariables.set('dataCountyId', id('dataCounty'));",
+              "pm.collectionVariables.set('emptyCountyId', id('emptyCounty'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/locations/counties?stateId={{stateId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "locations",
+            "counties"
+          ],
+          "query": [
+            {
+              "key": "stateId",
+              "value": "{{stateId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "05 Setup: keep the preferences of user A",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const p = pm.response.json();",
+              "const keep = { minBudget: p.minBudget, maxBudget: p.maxBudget, investmentGoals: p.investmentGoals, targetLocations: p.targetLocations.map(t => ({ countyId: t.countyId })) };",
+              "pm.collectionVariables.set('savedPreferencesA', JSON.stringify(keep));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06 Setup: keep the preferences of user B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const p = pm.response.json();",
+              "const keep = { minBudget: p.minBudget, maxBudget: p.maxBudget, investmentGoals: p.investmentGoals, targetLocations: p.targetLocations.map(t => ({ countyId: t.countyId })) };",
+              "pm.collectionVariables.set('savedPreferencesB', JSON.stringify(keep));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        }
+      }
+    },
+    {
+      "name": "07 Setup: user A has no target county",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"targetLocations\": [], \"investmentGoals\": []}"
+        }
+      }
+    },
+    {
+      "name": "08 Missing target: no saved county (200, UNAVAILABLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and generatedAt', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); });",
+              "pm.test('UNAVAILABLE, NO_TARGET_MARKET', () => { pm.expect(j.status).to.eql('UNAVAILABLE'); pm.expect(j.unavailableReason).to.eql('NO_TARGET_MARKET'); pm.expect(j.error).to.be.a('string').and.not.empty; });",
+              "pm.test('no figure, period or freshness', () => ['summary', 'periodFrom', 'periodTo', 'latestDataDate'].forEach(k => pm.expect(j[k], k).to.eql(null)));",
+              "pm.test('no market guessed', () => { pm.expect(j.targetMarket).to.eql(null); pm.expect(j.targetMarkets).to.eql([]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ]
+        }
+      }
+    },
+    {
+      "name": "09 Setup: user A saves the county with data, then the empty one",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"targetLocations\": [{\"countyId\": {{dataCountyId}}}, {\"countyId\": {{emptyCountyId}}}], \"investmentGoals\": []}"
+        }
+      }
+    },
+    {
+      "name": "10 Setup: user B saves the empty county only",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"targetLocations\": [{\"countyId\": {{emptyCountyId}}}], \"investmentGoals\": []}"
+        }
+      }
+    },
+    {
+      "name": "11 Success: the first saved county by default (200, OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and generatedAt', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); });",
+              "pm.test('status OK', () => { pm.expect(j.status).to.eql('OK'); pm.expect(j.unavailableReason).to.eql(null); });",
+              "pm.test('the county and its market', () => { pm.expect(String(j.targetMarket.countyId)).to.eql(String(v('dataCountyId'))); pm.expect(j.summary.marketId).to.eql('COUNTY-' + v('dataFips')); });",
+              "pm.test('both saved counties listed in order', () => pm.expect(j.targetMarkets.map(t => String(t.countyId))).to.eql([String(v('dataCountyId')), String(v('emptyCountyId'))]));",
+              "pm.test('period and freshness', () => { const s = j.summary; const src = s.prices && s.prices.periodFrom ? s.prices : s.inventoryDemand; pm.expect(j.periodFrom).to.eql(src ? src.periodFrom : null); pm.expect(j.periodTo).to.eql(src ? src.periodTo : null); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });",
+              "pm.collectionVariables.set('cardSections', JSON.stringify(j.summary.sections));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ]
+        }
+      }
+    },
+    {
+      "name": "12 Same sections as the market summary endpoint (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('sections identical to the card', () => pm.expect(j.sections).to.eql(JSON.parse(v('cardSections'))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/COUNTY-{{dataFips}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "COUNTY-{{dataFips}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "13 Success: a saved county chosen with countyId (200, OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and generatedAt', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); });",
+              "pm.test('status OK', () => { pm.expect(j.status).to.eql('OK'); pm.expect(j.unavailableReason).to.eql(null); });",
+              "pm.test('the county and its market', () => { pm.expect(String(j.targetMarket.countyId)).to.eql(String(v('dataCountyId'))); pm.expect(j.summary.marketId).to.eql('COUNTY-' + v('dataFips')); });",
+              "pm.test('both saved counties listed in order', () => pm.expect(j.targetMarkets.map(t => String(t.countyId))).to.eql([String(v('dataCountyId')), String(v('emptyCountyId'))]));",
+              "pm.test('period and freshness', () => { const s = j.summary; const src = s.prices && s.prices.periodFrom ? s.prices : s.inventoryDemand; pm.expect(j.periodFrom).to.eql(src ? src.periodFrom : null); pm.expect(j.periodTo).to.eql(src ? src.periodTo : null); const d = j.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(j.latestDataDate).to.eql(d[d.length - 1]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId={{dataCountyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "{{dataCountyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "14 Empty data: saved county without evidence (200, UNAVAILABLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and generatedAt', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); });",
+              "pm.test('UNAVAILABLE, NO_MARKET_DATA', () => { pm.expect(j.status).to.eql('UNAVAILABLE'); pm.expect(j.unavailableReason).to.eql('NO_MARKET_DATA'); pm.expect(j.error).to.be.a('string').and.not.empty; });",
+              "pm.test('no figure, period or freshness', () => ['summary', 'periodFrom', 'periodTo', 'latestDataDate'].forEach(k => pm.expect(j[k], k).to.eql(null)));",
+              "pm.test('the county is named', () => pm.expect(j.targetMarket.countyName).to.eql(v('emptyCounty')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId={{emptyCountyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "{{emptyCountyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "15 Ownership: user B gets their own card (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and generatedAt', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); });",
+              "pm.test('only the county of user B', () => pm.expect(j.targetMarkets.map(t => String(t.countyId))).to.eql([String(v('emptyCountyId'))]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ]
+        }
+      }
+    },
+    {
+      "name": "16 Ownership: user B asks for a county only user A saved (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Target market not found'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId={{dataCountyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "{{dataCountyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "17 Unknown county: same answer (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Target market not found'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId=999999999",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "999999999"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "18 Invalid input: countyId=0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "19 Invalid input: countyId=abc (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market?countyId=abc",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "abc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "20 No token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ]
+        }
+      }
+    },
+    {
+      "name": "21 Invalid token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer invalid"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/target-market",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "target-market"
+          ]
+        }
+      }
+    },
+    {
+      "name": "22 Cleanup: restore the preferences of user A",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{savedPreferencesA}}"
+        }
+      }
+    },
+    {
+      "name": "23 Cleanup: restore the preferences of user B",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/preferences",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "preferences"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{savedPreferencesB}}"
+        }
+      }
+    }
+  ]
+}
