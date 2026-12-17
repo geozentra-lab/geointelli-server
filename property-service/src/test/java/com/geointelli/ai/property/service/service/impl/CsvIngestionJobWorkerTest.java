@@ -35,6 +35,7 @@ import com.geointelli.ai.property.service.entity.PropertyImage;
 import com.geointelli.ai.property.service.enums.ImportJobType;
 import com.geointelli.ai.property.service.enums.IngestionDataset;
 import com.geointelli.ai.property.service.exception.ImageDownloadException;
+import com.geointelli.ai.property.service.exception.ImportRowRejectedException;
 import com.geointelli.ai.property.service.service.CsvImportService;
 import com.geointelli.ai.property.service.service.IngestionInputStore;
 import com.geointelli.ai.property.service.service.IngestionJobContext;
@@ -183,6 +184,32 @@ class CsvIngestionJobWorkerTest {
         List<Counters> counters = recordedCounters();
         assertEquals(new Counters(5, 2, 0, 1), counters.get(counters.size() - 1));
         assertTrue(recordedCheckpoints().get(recordedCheckpoints().size() - 1).contains("\"committedRows\":2"));
+    }
+
+    @Test
+    @DisplayName("When the importer rejects rows, then only those rows are left out, recorded as failed, and the job ends partial")
+    void whenRowsAreRejected_thenTheRestOfTheFileImports() throws Exception {
+        job.setDataset(IngestionDataset.PROPERTIES);
+        Files.writeString(directory.resolve("properties.csv"), "id,folio,town\n1,F1,Hartford\n2,F2,\n3,F3,Hartford\n"
+            + "4,F4,Hartford\n5,F5,Paris\n");
+        when(csvImportService.propertyRowImporter("Baker", "FL")).thenReturn(record -> {
+            if (record.getRecordNumber() == 2) throw new ImportRowRejectedException("TOWN_REQUIRED", "no town");
+            if (record.getRecordNumber() == 5) throw new ImportRowRejectedException("UNKNOWN_TOWN", "town Paris is not a town of this county");
+            importedRows.add(record.getRecordNumber());
+        });
+        when(csvImportService.hasParentLinks(any())).thenReturn(false);
+
+        Result result = worker.run(context());
+
+        assertEquals("PARTIAL", result.status());
+        assertEquals(List.of(1L, 3L, 4L), importedRows);
+        verify(transactionManager, never()).rollback(any());
+        verify(jobService).addItem(job.getId(), "properties.csv:2", "FAILED", "TOWN_REQUIRED", "no town");
+        verify(jobService).addItem(job.getId(), "properties.csv:5", "FAILED", "UNKNOWN_TOWN",
+            "town Paris is not a town of this county");
+        List<Counters> counters = recordedCounters();
+        assertEquals(new Counters(5, 3, 0, 2), counters.get(counters.size() - 1));
+        assertTrue(recordedCheckpoints().get(recordedCheckpoints().size() - 1).contains("\"stepIndex\":1"));
     }
 
     @Test
