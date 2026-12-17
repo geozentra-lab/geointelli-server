@@ -38,10 +38,12 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
  * of its own on a dedicated local test database whose name ends with _test, dropped afterwards; never the
  * application's database.
  * Fixture: Miami-Dade (FL) holds properties 1 to 10,050, of which 1 to 30 have 4 bedrooms and 1 to 3 a parcel;
- * Maricopa (AZ) holds exactly 10,000, properties 20,001 to 30,000.
+ * Maricopa (AZ) holds exactly 10,000, properties 20,001 to 30,000; Wyoming (WY) has no county.
  */
 @EnabledIfEnvironmentVariable(named = "ENVIRONMENTAL_TEST_DB_URL", matches = ".+")
-@DataJpaTest(showSql = false, properties = {"spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false"})
+@DataJpaTest(showSql = false, properties = {"spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false",
+        "spring.jpa.properties.hibernate.session_factory.statement_inspector="
+                + "com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Import({PropertySearchServiceImpl.class, JdbcPlaceSearchReader.class})
@@ -107,7 +109,7 @@ class PropertySearchCountDatabaseTest {
         db.execute("""
                 CREATE TABLE parcels (fid bigint PRIMARY KEY, property_id bigint, folio varchar(255),
                     lot_size float8, geom geometry(MultiPolygon, 4326))""");
-        db.execute("INSERT INTO states VALUES (1, 'FL', 'Florida'), (2, 'AZ', 'Arizona')");
+        db.execute("INSERT INTO states VALUES (1, 'FL', 'Florida'), (2, 'AZ', 'Arizona'), (3, 'WY', 'Wyoming')");
         db.execute("INSERT INTO counties VALUES (10, 'Miami-Dade', 1, '12086'), (20, 'Maricopa', 2, '04013')");
         db.execute("""
                 INSERT INTO properties (id, folio, county_id, bedroom_count)
@@ -129,6 +131,7 @@ class PropertySearchCountDatabaseTest {
     void states() {
         when(locationService.requireState("FL")).thenReturn(state(1L, "FL", "Florida"));
         when(locationService.requireState("AZ")).thenReturn(state(2L, "AZ", "Arizona"));
+        when(locationService.requireState("WY")).thenReturn(state(3L, "WY", "Wyoming"));
     }
 
     private static StateDTO state(long id, String code, String name) {
@@ -252,5 +255,33 @@ class PropertySearchCountDatabaseTest {
         assertThat(response.totalElements()).isEqualTo(3);
         assertThat(response.totalElementsExact()).isTrue();
         assertThat(response.content()).extracting(PropertySearchItem::id).containsExactly(1L, 2L, 3L);
+    }
+
+    @Test
+    @DisplayName("A state is compared with properties.county_id itself (SCRUM-227), in the count and in the page")
+    void stateFiltersOnTheCountyColumn() {
+        PropertySearchRequest florida = new PropertySearchRequest();
+        florida.setState("FL");
+        RecordedStatements.SQL.clear();
+
+        search.search(florida);
+
+        // Through the joined states (or counties) row PostgreSQL estimated Florida by its number of counties and
+        // read the whole table; on the column itself it uses the column's statistics.
+        assertThat(RecordedStatements.SQL).hasSize(2)
+            .allSatisfy(sql -> assertThat(sql).containsPattern("\\w+\\.county_id in ?\\("));
+    }
+
+    @Test
+    @DisplayName("A state without counties matches nothing")
+    void stateWithoutCounties() {
+        PropertySearchRequest wyoming = new PropertySearchRequest();
+        wyoming.setState("WY");
+
+        PropertySearchResponse response = search.search(wyoming);
+
+        assertThat(response.totalElements()).isZero();
+        assertThat(response.totalElementsExact()).isTrue();
+        assertThat(response.content()).isEmpty();
     }
 }
