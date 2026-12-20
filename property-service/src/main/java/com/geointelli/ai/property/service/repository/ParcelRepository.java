@@ -11,7 +11,27 @@ import com.geointelli.ai.property.service.entity.Parcel;
 
 @Repository
 public interface ParcelRepository extends JpaRepository<Parcel,Long>{
+    /**
+     * The parcels of the county with this folio, whatever the town of their property. Where the county has towns
+     * (Connecticut) this mixes towns: check {@link #findTownsOfFolio} first (SCRUM-226).
+     */
     List<Parcel> findByFolioAndProperty_County_Id(String folio, Long countyId);
+
+    /** The parcels with this folio whose property is in this town of the county (SCRUM-226). */
+    List<Parcel> findByFolioAndProperty_County_IdAndProperty_CountySubdivision_Id(String folio, Long countyId,
+                                                                                  Long subdivisionId);
+
+    /**
+     * The towns of the properties of the parcels with this folio in the county, by name; one row with null values for
+     * properties without a town. More than one row means the folio is ambiguous without a town (SCRUM-226).
+     */
+    @Query("""
+            SELECT DISTINCT new com.geointelli.ai.property.service.repository.FolioTown(s.id, s.name)
+            FROM Parcel pa JOIN pa.property p LEFT JOIN p.countySubdivision s
+            WHERE pa.folio = :folio AND p.county.id = :countyId
+            ORDER BY s.name, s.id
+            """)
+    List<FolioTown> findTownsOfFolio(@Param("folio") String folio, @Param("countyId") Long countyId);
 
     /**
      * Up to 500 parcels intersecting the box. With {@code stateId} (SCRUM-208), only parcels whose property is in

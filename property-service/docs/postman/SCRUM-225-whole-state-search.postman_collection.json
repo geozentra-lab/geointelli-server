@@ -1,0 +1,1602 @@
+{
+  "info": {
+    "name": "SCRUM-225 Whole-state property search",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Whole-state search county by county (docs/property-search-total.md, \"A state searched county by county\"). Search is open to guests, so no token is needed, and the results are shared data: there is no ownership to check. Run in order (folder 1 keeps a value for the next request). The 5 s checks match the ticket's target; they only apply once V71's indexes exist on the database the application uses. Nothing here creates or changes data."
+  },
+  "item": [
+    {
+      "name": "1. A state imported after Florida",
+      "item": [
+        {
+          "name": "Arizona, page 0 (imported after Florida)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Before SCRUM-225 the page and the count walked all of Florida's rows first (37 to 50 s on RDS).",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&page=0&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only AZ properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('AZ')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });",
+                  "pm.test('a full page', () => pm.expect(r.content).to.have.length(20));",
+                  "pm.collectionVariables.set('az_page0_last_id', r.content[r.content.length - 1].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Arizona, page 10",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&page=10&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "page",
+                  "value": "10"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only AZ properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('AZ')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });",
+                  "pm.test('after page 0', () => pm.expect(r.content[0].id).to.be.above(Number(pm.collectionVariables.get('az_page0_last_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connecticut, page 0 (imported last)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Connecticut's counties are its nine planning regions.",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=CT&page=0&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "CT"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only CT properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('CT')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida, page 0 (Explore default)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Whole-state sorts",
+      "item": [
+        {
+          "name": "Florida sorted by bedrooms asc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=bedrooms&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.bedrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bedrooms asc: without a value last, equal values by id asc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = 1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by bedrooms desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=bedrooms&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.bedrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bedrooms desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by bathrooms asc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=bathrooms&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bathrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.bathrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bathrooms asc: without a value last, equal values by id asc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = 1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by bathrooms desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=bathrooms&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bathrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.bathrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bathrooms desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by living area asc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=livingAreaSqft&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "livingAreaSqft"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.livingAreaSqft; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by livingAreaSqft asc: without a value last, equal values by id asc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = 1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by living area desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=livingAreaSqft&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "livingAreaSqft"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.livingAreaSqft; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by livingAreaSqft desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by lot size asc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=lotSize&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "lotSize"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.lotSize; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by lotSize asc: without a value last, equal values by id asc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = 1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by lot size desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=lotSize&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "lotSize"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.lotSize; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by lotSize desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by year built asc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=yearBuilt&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "yearBuilt"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.yearBuilt && /^\\d{4}$/.test(c.yearBuilt.trim()) && c.yearBuilt.trim() !== '0000' ? c.yearBuilt.trim() : null; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by yearBuilt asc: without a value last, equal values by id asc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = 1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida sorted by year built desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&page=0&size=20&sortBy=yearBuilt&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "yearBuilt"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.yearBuilt && /^\\d{4}$/.test(c.yearBuilt.trim()) && c.yearBuilt.trim() !== '0000' ? c.yearBuilt.trim() : null; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by yearBuilt desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Arizona sorted by bedrooms desc, page 10",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&page=10&size=20&sortBy=bedrooms&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "page",
+                  "value": "10"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only AZ properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('AZ')));",
+                  "const value = c => { const v = c.bedrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bedrooms desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Rare filters and the picked state",
+      "item": [
+        {
+          "name": "Florida with 20+ bedrooms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minBedrooms=20&page=0&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minBedrooms",
+                  "value": "20"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });",
+                  "pm.test('every property has 20+ bedrooms', () => r.content.forEach(c => pm.expect(Number(c.bedrooms)).to.be.at.least(20)));",
+                  "pm.test('a rare filter has an exact total', () => pm.expect(r.totalElementsExact).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida with 20+ bedrooms, sorted by bedrooms desc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minBedrooms=20&page=0&size=20&sortBy=bedrooms&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minBedrooms",
+                  "value": "20"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only FL properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('FL')));",
+                  "const value = c => { const v = c.bedrooms; return v === undefined ? null : v; };",
+                  "const cmp = (a, b) => (typeof a === 'string' ? a.localeCompare(b) : a - b);",
+                  "pm.test('sorted by bedrooms desc: without a value last, equal values by id desc', () => {",
+                  "  for (let i = 1; i < r.content.length; i++) {",
+                  "    const a = value(r.content[i - 1]), b = value(r.content[i]);",
+                  "    if (a === null) { pm.expect(b, 'no value comes last').to.eql(null); }",
+                  "    else if (b !== null) {",
+                  "      const d = -1 * cmp(a, b);",
+                  "      pm.expect(d, 'value order').to.be.at.most(0);",
+                  "      if (d === 0) pm.expect(-1 * (r.content[i - 1].id - r.content[i].id), 'tie by id').to.be.below(0);",
+                  "    }",
+                  "  }",
+                  "});",
+                  "pm.test('every property has 20+ bedrooms', () => r.content.forEach(c => pm.expect(Number(c.bedrooms)).to.be.at.least(20)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Picked state (map search) = state filter",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?placeType=STATE&placeId=AZ&page=0&size=20&sortBy=id&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "placeType",
+                  "value": "STATE"
+                },
+                {
+                  "key": "placeId",
+                  "value": "AZ"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const limit = Math.max(10000, (r.page + 1) * r.size);",
+                  "pm.test('total keeps SCRUM-223 rules', () => {",
+                  "  pm.expect(r.totalElementsExact).to.be.a('boolean');",
+                  "  if (r.totalElementsExact) pm.expect(r.totalElements).to.be.at.most(limit);",
+                  "  else { pm.expect(r.totalElements).to.eql(limit + 1); pm.expect(r.last).to.eql(false); }",
+                  "  pm.expect(r.totalPages).to.eql(Math.ceil(r.totalElements / r.size));",
+                  "});",
+                  "pm.test('answers under 5 s (ticket target)', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test('only AZ properties', () => r.content.forEach(c => pm.expect(c.stateCode).to.eql('AZ')));",
+                  "pm.test('in id order asc', () => { for (let i = 1; i < r.content.length; i++) pm.expect(1 * (r.content[i].id - r.content[i - 1].id)).to.be.above(0); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Invalid input and empty results",
+      "item": [
+        {
+          "name": "Unknown sort field",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&sortBy=price&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "price"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('no error details leak', () => pm.expect(pm.response.text()).to.not.include('Exception'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown direction",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&sortBy=bedrooms&direction=up",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "up"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('no error details leak', () => pm.expect(pm.response.text()).to.not.include('Exception'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown state",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=ZZ&sortBy=bedrooms&direction=asc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "ZZ"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "asc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('no error details leak', () => pm.expect(pm.response.text()).to.not.include('Exception'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Page size above 100",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&size=101",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "size",
+                  "value": "101"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('no error details leak', () => pm.expect(pm.response.text()).to.not.include('Exception'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Negative page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&page=-1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "page",
+                  "value": "-1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('no error details leak', () => pm.expect(pm.response.text()).to.not.include('Exception'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty result: no property has 99+ bedrooms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=AZ&minBedrooms=99&sortBy=bedrooms&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "AZ"
+                },
+                {
+                  "key": "minBedrooms",
+                  "value": "99"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "bedrooms"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('no match, exact zero', () => { pm.expect(r.content).to.have.length(0); pm.expect(r.totalElements).to.eql(0); pm.expect(r.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "az_page0_last_id",
+      "value": ""
+    }
+  ]
+}

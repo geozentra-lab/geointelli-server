@@ -100,8 +100,32 @@ its batch with `DUPLICATE_FOLIO`, which is the unique constraint the import alwa
 files (`addresses.csv`, `sales.csv`, …) append rows, as before; importing the same file twice appends twice.
 Parent–child links and county/state mapping use the unchanged importer code.
 
-Error codes: `INVALID_ROW`, `MISSING_PROPERTY_MAPPING`, `DUPLICATE_FOLIO`, `DATABASE_CONSTRAINT`,
-`DATABASE_ERROR`, `INPUT_UNREADABLE`, `BROKEN_IMAGE` (skipped), `DUPLICATE_IMAGE` (skipped),
+### Counties with towns (Connecticut, SCRUM-226)
+
+Connecticut assesses property by town: its counties are planning regions, and a folio is unique only within its
+town. Where the county has towns (`county_subdivisions`, migration V68), each `properties.csv` row names its town in
+one of two optional columns:
+
+| Column | Value |
+|---|---|
+| `town_geoid` | the town's 10-digit Census code, which starts with the region's FIPS code: `0911037070` |
+| `town` | the town's name within the region, case ignored: `West Hartford` |
+
+With both, they must name the same town. The property is stored with its town (`properties.subdivision_id`), so the
+same folio can be imported once per town; twice in one town is still `DUPLICATE_FOLIO`. A row without a town
+(`TOWN_REQUIRED`) or with a town the region does not have, or a name shared by two of its towns (`UNKNOWN_TOWN`), is
+not written: it is recorded as a `FAILED` item, the rest of the file goes on, and the job ends `PARTIAL`. The related
+files of a folder job then find no property for that row and stop at it with `MISSING_PROPERTY_MAPPING`, so give every
+row its town before importing a Connecticut folder. A retry resumes after the last committed batch and does not read
+the rejected rows again: import them in a new file once fixed.
+
+Counties without towns (Florida, Arizona) import as before: the town columns are ignored.
+
+`TownFolioDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only, PostgreSQL 15 or later with
+PostGIS) runs V68 and V69, the lookups by folio with and without the town, and this import on PostgreSQL.
+
+Error codes: `INVALID_ROW`, `MISSING_PROPERTY_MAPPING`, `DUPLICATE_FOLIO`, `TOWN_REQUIRED`, `UNKNOWN_TOWN`,
+`DATABASE_CONSTRAINT`, `DATABASE_ERROR`, `INPUT_UNREADABLE`, `BROKEN_IMAGE` (skipped), `DUPLICATE_IMAGE` (skipped),
 `SOURCE_API_UNAVAILABLE`, `SOURCE_API_CLIENT_ERROR`, `SOURCE_API_RESPONSE_INVALID`, `INGESTION_ERROR`,
 `WORKER_LEASE_EXPIRED`, `WORKER_LEASE_LOST`, `WORKER_STOPPED`, `WORKER_ERROR`, `QUEUE_DEADLINE_EXPIRED`.
 

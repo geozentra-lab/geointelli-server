@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import com.geointelli.ai.property.service.exception.AmbiguousFolioException;
 import com.geointelli.ai.property.service.exception.ImageDownloadException;
 import com.geointelli.ai.property.service.exception.ImageStorageException;
 import com.geointelli.ai.property.service.exception.base.ResourceNotFoundException;
@@ -36,6 +37,19 @@ public class GlobalExceptionHandler {
                 .body(ApiError.builder()
                         .status(404)
                         .error("Not Found")
+                        .message(ex.getMessage())
+                        .timestamp(Instant.now())
+                        .build());
+    }
+
+    /** A folio asked for without a town exists in several towns of the county (SCRUM-226): 409 with the towns. */
+    @ExceptionHandler(AmbiguousFolioException.class)
+    public ResponseEntity<ApiError> handleAmbiguousFolio(AmbiguousFolioException ex) {
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(ApiError.builder()
+                        .status(409)
+                        .error("Conflict")
                         .message(ex.getMessage())
                         .timestamp(Instant.now())
                         .build());
