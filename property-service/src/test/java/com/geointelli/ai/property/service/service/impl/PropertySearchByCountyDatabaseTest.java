@@ -44,7 +44,9 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
  * name ends with _test, dropped afterwards; never the application's database.
  * Fixture: Florida (Miami-Dade, Broward) holds properties 1 to 12,000, imported first; Arizona (Maricopa: odd IDs,
  * Pima: even IDs) holds 20,001 to 23,000, imported after. Every sort value is missing on some properties, the year is
- * sometimes invalid ('0000', 'abc') or padded (' 1990 '), and four properties have 20 or more bedrooms.
+ * sometimes invalid ('0000', 'abc') or padded (' 1990 '), and four properties have 20 or more bedrooms. Every third
+ * property of Miami-Dade is in the city of Miami and every fifth in the Brickell neighborhood; every 50th of Broward
+ * has the ZIP code 33301.
  */
 @EnabledIfEnvironmentVariable(named = "ENVIRONMENTAL_TEST_DB_URL", matches = ".+")
 @DataJpaTest(showSql = false, properties = {"spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false",
@@ -64,6 +66,10 @@ class PropertySearchByCountyDatabaseTest {
         "lotSize", "p.lot_size", "yearBuilt", "CASE WHEN length(btrim(p.year_built)) = 4 AND "
             + "regexp_replace(btrim(p.year_built), '^[0-9]{4}$', '') = '' AND btrim(p.year_built) <> '0000' "
             + "THEN btrim(p.year_built) END");
+    /** SQL of a query over the state's county list: the single query. */
+    private static final String IN_COUNTIES = "\\w+\\.county_id in ?\\(";
+    /** SQL of a query over one county: the search county by county. */
+    private static final String ONE_COUNTY = "\\w+\\.county_id ?= ?\\?";
 
     @Autowired
     private PropertySearchServiceImpl search;
@@ -140,11 +146,13 @@ class PropertySearchByCountyDatabaseTest {
         db.execute(("INSERT INTO properties (id, folio, county_id, bedroom_count, bathroom_count, building_heated_area, "
                 + "lot_size, year_built) SELECT g, 'A' || g, CASE WHEN g %% 2 = 1 THEN 20 ELSE 21 END, " + values
                 + " FROM generate_series(20001, 23000) g").formatted("20011, 22222"));
+        db.execute("UPDATE properties SET neighborhood = 'Brickell' WHERE id <= 6000 AND id % 5 = 0");
         db.execute("""
                 INSERT INTO addresses (id, property_id, address, city, zip)
-                SELECT g, g, g || ' MAIN ST', 'Test City', '00000' FROM generate_series(1, 23000) g
+                SELECT g, g, g || ' MAIN ST', CASE WHEN g <= 6000 AND g % 3 = 0 THEN 'Miami' ELSE 'Test City' END,
+                    CASE WHEN g BETWEEN 6001 AND 12000 AND g % 50 = 0 THEN '33301' ELSE '00000' END
+                FROM generate_series(1, 23000) g
                 WHERE g <= 12000 OR g > 20000""");
-        db.execute("CREATE INDEX idx_backfill_properties_county_id ON properties (county_id, id)");
         for (String index : migrationIndexes()) db.execute(index);
         db.execute("ANALYZE");
     }
@@ -201,8 +209,66 @@ class PropertySearchByCountyDatabaseTest {
         return ids;
     }
 
+    /** Number of matches of one plain query over the whole state. */
+    private static long count(long stateId, String filter) throws Exception {
+        String sql = ("SELECT count(*) FROM %s.properties p JOIN %s.counties c ON c.id = p.county_id "
+            + "WHERE c.state_id = %d%s").formatted(SCHEMA, SCHEMA, stateId, filter);
+        try (Connection connection = connect(); Statement statement = connection.createStatement();
+                ResultSet rows = statement.executeQuery(sql)) {
+            rows.next();
+            return rows.getLong(1);
+        }
+    }
+
+    /** Plain SQL filter for {@link #expected}: the property's address matches this condition. */
+    private static String address(String condition) {
+        return " AND p.id IN (SELECT a.property_id FROM %s.addresses a WHERE %s)".formatted(SCHEMA, condition);
+    }
+
     private static List<Long> ids(PropertySearchResponse response) {
         return response.content().stream().map(PropertySearchItem::id).toList();
+    }
+
+    /** The search, with the SQL it sent recorded in {@link RecordedStatements#SQL}. */
+    private PropertySearchResponse recorded(PropertySearchRequest request) {
+        RecordedStatements.SQL.clear();
+        return search.search(request);
+    }
+
+    /**
+     * The total and exactness of one plain query over the whole state, under the count limit of the requested page:
+     * 10,000 or the end of the page when it lies further.
+     */
+    private static void assertTotal(PropertySearchResponse response, PropertySearchRequest request, long stateId,
+            String filter) throws Exception {
+        long limit = Math.max(10_000, (long) request.getPage() * request.getSize() + request.getSize());
+        long matches = count(stateId, filter);
+        assertThat(response.totalElements()).as("total").isEqualTo(Math.min(matches, limit + 1));
+        assertThat(response.totalElementsExact()).as("exact").isEqualTo(matches <= limit);
+    }
+
+    /**
+     * Searches with the single query (a count, then a page unless nothing matches, both over the state's county list)
+     * and checks its page and total against one plain query over the whole state.
+     */
+    private void assertSingleQuery(PropertySearchRequest request, long stateId, String filter) throws Exception {
+        PropertySearchResponse response = recorded(request);
+        assertThat(RecordedStatements.SQL).as("statements").hasSizeBetween(1, 2)
+            .allSatisfy(sql -> assertThat(sql).containsPattern(IN_COUNTIES).doesNotContainPattern(ONE_COUNTY));
+        assertThat(ids(response)).isEqualTo(expected(stateId, request.getSortBy(), request.getDirection(), filter,
+            request.getPage(), request.getSize()));
+        assertTotal(response, request, stateId, filter);
+    }
+
+    /** Searches county by county and checks its page and total against one plain query over the whole state. */
+    private void assertByCounty(PropertySearchRequest request, long stateId, String filter) throws Exception {
+        PropertySearchResponse response = recorded(request);
+        assertThat(RecordedStatements.SQL).as("statements")
+            .anySatisfy(sql -> assertThat(sql).containsPattern(ONE_COUNTY))
+            .noneSatisfy(sql -> assertThat(sql).containsPattern(IN_COUNTIES));
+        assertThat(ids(response)).isEqualTo(expected(stateId, request.getSortBy(), request.getDirection(), filter,
+            request.getPage(), request.getSize()));
+        assertTotal(response, request, stateId, filter);
     }
 
     @Test
@@ -275,6 +341,84 @@ class PropertySearchByCountyDatabaseTest {
         PropertySearchResponse narrow = search.search(twoBedrooms);
         assertThat(narrow.totalElements()).isEqualTo(1_600);
         assertThat(narrow.totalElementsExact()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Counted county by county, the total and its exactness are those of one count over the whole state")
+    void countByCountyMatchesOneCount() throws Exception {
+        // Each Florida county holds 6,000 properties: the second one takes the first two sums past the limit.
+        assertByCounty(state("FL", "id", "asc", 0, 20), FLORIDA, "");
+        assertThat(RecordedStatements.SQL).filteredOn(sql -> sql.contains("count(")).hasSize(2);
+
+        PropertySearchRequest anyBathrooms = state("FL", "id", "asc", 0, 20);
+        anyBathrooms.setMinBathrooms(BigDecimal.ZERO);
+        assertByCounty(anyBathrooms, FLORIDA, " AND p.bathroom_count >= 0");
+
+        PropertySearchRequest fewBathrooms = state("FL", "id", "asc", 0, 20);
+        fewBathrooms.setMaxBathrooms(new BigDecimal("2"));
+        assertByCounty(fewBathrooms, FLORIDA, " AND p.bathroom_count <= 2");
+
+        assertByCounty(state("AZ", "id", "desc", 0, 20), ARIZONA, "");
+    }
+
+    @Test
+    @DisplayName("A typed city, ZIP code, address or neighborhood over a whole state keeps the single query")
+    void typedPlacesKeepTheSingleQuery() throws Exception {
+        PropertySearchRequest city = state("FL", "id", "asc", 3, 20);
+        city.setCity(" MIAMI ");
+        assertSingleQuery(city, FLORIDA, address("lower(a.city) = 'miami'"));
+
+        PropertySearchRequest cityByBedrooms = state("FL", "bedrooms", "desc", 2, 20);
+        cityByBedrooms.setCity("miami");
+        assertSingleQuery(cityByBedrooms, FLORIDA, address("lower(a.city) = 'miami'"));
+
+        PropertySearchRequest zip = state("FL", "yearBuilt", "asc", 1, 20);
+        zip.setZip("33301");
+        assertSingleQuery(zip, FLORIDA, address("a.zip = '33301'"));
+
+        PropertySearchRequest zipElsewhere = state("AZ", "id", "asc", 0, 20);
+        zipElsewhere.setZip("33301");
+        assertSingleQuery(zipElsewhere, ARIZONA, address("a.zip = '33301'"));
+
+        PropertySearchRequest street = state("FL", "id", "desc", 0, 20);
+        street.setAddress("1234 main");
+        assertSingleQuery(street, FLORIDA, address("a.address ILIKE '%1234 main%'"));
+
+        PropertySearchRequest neighborhood = state("FL", "lotSize", "asc", 4, 20);
+        neighborhood.setNeighborhood("Brickell");
+        assertSingleQuery(neighborhood, FLORIDA, " AND lower(p.neighborhood) = 'brickell'");
+    }
+
+    @Test
+    @DisplayName("A state also picked as a place is searched in their common counties; none in common matches nothing")
+    void pickedState() throws Exception {
+        PropertySearchRequest both = state("FL", "bathrooms", "desc", 1, 20);
+        both.setPlaceType("STATE");
+        both.setPlaceId("fl");
+        assertByCounty(both, FLORIDA, "");
+
+        PropertySearchRequest placeOnly = state(null, "id", "desc", 10, 20);
+        placeOnly.setPlaceType("STATE");
+        placeOnly.setPlaceId("AZ");
+        assertByCounty(placeOnly, ARIZONA, "");
+
+        PropertySearchRequest apart = state("FL", "id", "asc", 0, 20);
+        apart.setPlaceType("STATE");
+        apart.setPlaceId("AZ");
+        assertSingleQuery(apart, FLORIDA, " AND c.state_id = " + ARIZONA);
+    }
+
+    @Test
+    @DisplayName("A page starting past the count limit keeps the single query; the capped total's last page is merged")
+    void deepPageKeepsTheSingleQuery() throws Exception {
+        assertSingleQuery(state("FL", "id", "asc", 501, 20), FLORIDA, "");
+        assertSingleQuery(state("FL", "bedrooms", "desc", 101, 100), FLORIDA, "");
+        assertSingleQuery(state("FL", "yearBuilt", "asc", 119, 100), FLORIDA, "");
+
+        // The capped total (10,001) offers these as last pages: they start at 10,000 and end past it
+        assertByCounty(state("FL", "id", "asc", 500, 20), FLORIDA, "");
+        assertByCounty(state("FL", "lotSize", "desc", 100, 100), FLORIDA, "");
+        assertByCounty(state("FL", "id", "asc", 499, 20), FLORIDA, "");
     }
 
     @Test

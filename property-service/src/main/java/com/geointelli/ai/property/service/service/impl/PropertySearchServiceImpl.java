@@ -74,6 +74,14 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private static final String PLACE_OUTLINE = "placeOutline";
     /** Rows a county is first asked for in a search county by county; each further batch doubles (SCRUM-225). */
     private static final int FIRST_COUNTY_BATCH = 50;
+    /**
+     * Furthest start of a page ({@code page * size}) that a state searched county by county merges: the count limit.
+     * The last page offered by the capped total (10,001) starts there at most (page 500 of 20, page 100 of 100), so
+     * jumping to it stays fast. A page starting further keeps the single query: merging it reads at least as many rows
+     * as the end of the page, in batches from every county, and holds them in memory (page 3,000 of 100 on a test copy
+     * of Florida: 310 to 483 queries and 67 to 100 MB), for a search that guests can run too.
+     */
+    private static final long COUNTY_MERGE_MAX_OFFSET = COUNT_LIMIT;
     private final EntityManager entityManager;
     private final PropertySearchValidationService searchValidation;
     private final LocationService locationService;
@@ -161,14 +169,22 @@ public class PropertySearchServiceImpl implements PropertySearchService {
 
     /**
      * Counties to search one by one (SCRUM-225), or null to search with one query. A whole state (the state filter, a
-     * picked state, or both: their common counties) with more than one county and nothing narrower (a county, a
-     * picked city, ZIP code area or neighborhood, or a map area) is searched county by county. Each county then reads
-     * its own rows through an index that starts with {@code county_id}, in the requested order, instead of one query
-     * that walks the whole table in ID order (a state imported after Florida first reads Florida's 11 million rows)
-     * or sorts every match of the state before the first page.
+     * picked state, or both: their common counties) with more than one county is searched county by county. Each
+     * county then reads its own rows through an index that starts with {@code county_id}, in the requested order,
+     * instead of one query that walks the whole table in ID order (a state imported after Florida first reads
+     * Florida's 11 million rows) or sorts every match of the state before the first page.
+     * <p>
+     * The single query is kept when the search is narrower than a state, or when going county by county does not pay:
+     * <ul>
+     *     <li>a county, a picked city, ZIP code area or neighborhood, or a map area;</li>
+     *     <li>a typed city, ZIP code, address or neighborhood ({@link #filtersByTypedPlace});</li>
+     *     <li>a page that starts past {@link #COUNTY_MERGE_MAX_OFFSET}.</li>
+     * </ul>
      */
     private List<Long> searchedCounties(PropertySearchRequest r, List<Long> stateCounties, PlaceFilter place) {
-        if (r.getCountyId() != null || place.countyId() != null || place.outline() != null || r.getMinLon() != null) {
+        long offset = (long) r.getPage() * r.getSize();
+        if (r.getCountyId() != null || place.countyId() != null || place.outline() != null || r.getMinLon() != null
+                || filtersByTypedPlace(r) || offset > COUNTY_MERGE_MAX_OFFSET) {
             return null;
         }
         List<Long> counties = stateCounties;
@@ -180,30 +196,46 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     }
 
     /**
-     * Matches of a state counted county by county, each county no further than what is left of {@code limit}, and
-     * stopping once the limit is reached: a broad state usually asks its first county only. The same total as
-     * {@link #countMatches} over the whole state.
+     * Whether the request filters by a place typed as text: {@code city}, {@code zip} or {@code address} (columns of
+     * {@code addresses}), or {@code neighborhood} ({@code properties.neighborhood} or its description). Their matches
+     * lie in one or a few counties and are found through indexes of their own over the whole table (V27), which the
+     * single query reads once. County by county, every county would repeat that lookup, and a county without matches
+     * could be read whole: PostgreSQL expects the matches spread over all counties, so when a county is asked for a
+     * few rows it walks them in ID order (for a filter on {@code addresses}, joined with the whole addresses index)
+     * hoping to find matches early. On a test copy, a whole state with a city took 16 to 30 s county by county and
+     * under 1 s in one query.
+     */
+    private boolean filtersByTypedPlace(PropertySearchRequest r) {
+        return hasText(r.getCity()) || hasText(r.getZip()) || hasText(r.getAddress()) || hasText(r.getNeighborhood());
+    }
+
+    /**
+     * Matches of a state counted county by county, stopping once their sum reaches {@code limit}: a broad state
+     * usually asks its first county only. Every county is counted up to the whole limit, not what is left of it:
+     * asked for a few rows, PostgreSQL picks a plan that pays only when matches come early, and reads a county without
+     * any to its end. The sum is capped at the limit, so the total is the one of {@link #countMatches} over the whole
+     * state.
      */
     private long countByCounty(PropertySearchRequest request, PlaceFilter place, List<Long> counties, long limit,
             CriteriaBuilder cb) {
         long counted = 0;
         for (Long county : counties) {
-            counted += countMatches(request, null, place, county, limit - counted, cb);
+            counted += countMatches(request, null, place, county, limit, cb);
             if (counted >= limit) break;
         }
-        return counted;
+        return Math.min(counted, limit);
     }
 
     /**
      * The requested page of a state searched county by county. Each county is read in the requested order through
      * its index (V71), in batches that double, and the counties are merged until the page is complete; a county is
-     * never read past the end of the page. The order is the one of {@link #page}: by the sort value, properties
-     * without it last, equal values by ID in the same direction.
+     * never read past the end of the page, at most {@link #COUNTY_MERGE_MAX_OFFSET} plus a page. The order is the one
+     * of {@link #page}: by the sort value, properties without it last, equal values by ID in the same direction.
      */
     private List<PropertySearchItem> pageByCounty(PropertySearchRequest request, PlaceFilter place,
             List<Long> counties, CriteriaBuilder cb) {
         boolean ascending = "asc".equalsIgnoreCase(request.getDirection());
-        int offset = request.getPage() * request.getSize(); // validated to fit an int
+        int offset = request.getPage() * request.getSize(); // at most COUNTY_MERGE_MAX_OFFSET
         int needed = offset + request.getSize();
         PriorityQueue<CountyRows> heads =
             new PriorityQueue<>(Comparator.comparing(CountyRows::head, SortedRow.order(ascending)));
