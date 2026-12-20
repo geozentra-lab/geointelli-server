@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.config.ApplicationRoles;
+import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
 import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
@@ -79,6 +81,16 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<HeldRoleDTO> currentRoles(Long userId) {
+        User user = requireUser(userId);
+        Set<String> held = keycloak.realmRoles(user.getKeycloakUserId());
+        List<RoleGrantEvent> newestFirst = events.findByUserIdOrderByIdDesc(userId);
+        return KeycloakRoleService.MANAGED_ROLES.stream().filter(held::contains).sorted()
+            .map(heldRole -> toHeldRole(heldRole, newestFirst)).toList();
+    }
+
+    @Override
     @Transactional
     public RoleGrantEventDTO revokeByAdmin(Long userId, String role, String reason) {
         String normalized = role == null ? null : role.trim().toLowerCase(Locale.ROOT);
@@ -90,6 +102,7 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         }
         Long adminId = currentUser.getCurrentUserEntity().getId();
         User user = requireUser(userId);
+        requireHeld(user, normalized);
         // the role request that gave the role, if it came from one (realtor roles come from a license)
         var approved = requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
             userId, normalized, RoleRequestStatus.APPROVED);
@@ -140,6 +153,29 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         event.setReason(reason);
         event.setDecidedByUserId(decidedByUserId);
         return events.save(event);
+    }
+
+    /**
+     * Refuses to revoke a role the user does not hold. Held means GeoZentra's latest record of the role is a grant
+     * (also when it was removed in the Keycloak console since, so the history ends with the revocation), or Keycloak
+     * maps it to the user (assigned in the Keycloak console, no grant record). Keycloak is asked only without a grant.
+     */
+    private void requireHeld(User user, String role) {
+        boolean granted = events.findFirstByUserIdAndRoleOrderByIdDesc(user.getId(), role)
+            .map(event -> event.getAction() == RoleGrantAction.GRANT).orElse(false);
+        if (!granted && !keycloak.realmRoles(user.getKeycloakUserId()).contains(role)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "The user does not hold the " + role + " role; nothing was changed");
+        }
+    }
+
+    /** The role with its grant when GeoZentra's latest record of it is a grant, else as assigned in Keycloak. */
+    private static HeldRoleDTO toHeldRole(String role, List<RoleGrantEvent> newestFirst) {
+        return newestFirst.stream().filter(event -> role.equals(event.getRole())).findFirst()
+            .filter(latest -> latest.getAction() == RoleGrantAction.GRANT)
+            .map(grant -> new HeldRoleDTO(role, grant.getSource().name(), grant.getSourceId(), grant.getReason(),
+                grant.getDecidedByUserId(), grant.getCreatedAt()))
+            .orElseGet(() -> new HeldRoleDTO(role, HeldRoleDTO.KEYCLOAK, null, null, null, null));
     }
 
     private User requireUser(Long userId) {

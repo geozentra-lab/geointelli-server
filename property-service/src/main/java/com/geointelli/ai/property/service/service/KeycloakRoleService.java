@@ -14,6 +14,19 @@ public interface KeycloakRoleService {
     Set<String> MANAGED_ROLES = Set.of(ApplicationRoles.INVESTOR, ApplicationRoles.REALTOR, ApplicationRoles.LENDER);
 
     /**
+     * Names of the realm roles mapped directly to a Keycloak user, whoever assigned them (GeoZentra or the Keycloak
+     * console). Includes roles GeoZentra does not manage, such as admin and the realm's default roles. Roles the user
+     * only gets through a group or a composite role are not included; they cannot be revoked here either.
+     *
+     * @param keycloakUserId Keycloak user id (the JWT subject)
+     * @return the role names; empty when no realm role is mapped
+     * @throws IllegalArgumentException if the user has no Keycloak id
+     * @throws com.geointelli.ai.property.service.exception.KeycloakRoleException 503 when role management is off or
+     *         Keycloak refuses or cannot be reached, 409 when the user no longer exists in Keycloak
+     */
+    Set<String> realmRoles(String keycloakUserId);
+
+    /**
      * Adds a realm role to a Keycloak user.
      *
      * @param keycloakUserId Keycloak user id (the JWT subject)
