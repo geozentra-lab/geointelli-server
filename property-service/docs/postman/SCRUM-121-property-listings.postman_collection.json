@@ -132,6 +132,7 @@
               "pm.test('current listing', () => { pm.expect(c).to.be.an('object'); pm.expect(c.listingId).to.be.a('number'); pm.expect(['FOR_SALE','PENDING','SOLD','OFF_MARKET','OTHER']).to.include(c.listingStatus); });",
               "pm.test('asking price is a number or null, never negative', () => { if (c.askingPrice !== null) { pm.expect(c.askingPrice).to.be.at.least(0); } });",
               "pm.test('source', () => { pm.expect(c.source.code).to.be.a('string').and.not.empty; pm.expect(c.source.name).to.be.a('string').and.not.empty; });",
+              "pm.test('source url is absolute or null, never a bare path', () => { if (c.source.url !== null) { pm.expect(c.source.url).to.match(/^https?:\\/\\//); } });",
               "pm.test('freshness', () => { pm.expect(c.freshness).to.have.all.keys('sourceUpdatedAt', 'lastSeenAt'); pm.expect(c.freshness.lastSeenAt).to.be.a('string'); });",
               "pm.test('only the short contract', () => pm.expect(c).to.have.all.keys('listingId','listingStatus','askingPrice','hoaFeeMonthly','listedAt','statusChangedAt','source','freshness'));",
               "pm.collectionVariables.set('listedBody', JSON.stringify(body));"

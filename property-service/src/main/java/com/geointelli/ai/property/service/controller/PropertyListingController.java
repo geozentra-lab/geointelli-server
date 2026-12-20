@@ -33,11 +33,13 @@ public class PropertyListingController {
      */
     @GetMapping("/api/properties/id/{id}/listings")
     @Operation(summary = "Current listing of a property", description = "Reads the listings imported from an "
-            + "authorized source and linked to the property (link status MATCHED); no provider is contacted. current "
-            + "is the most recent of them: latest listedAt, then latest source change, then highest listing id. "
-            + "listingStatus says whether it is FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER. askingPrice is the "
-            + "seller's price, never a completed sale. freshness.sourceUpdatedAt is the last change at the source and "
-            + "freshness.lastSeenAt the last import that found the listing. A value the source does not give is null.")
+            + "authorized source and linked to the property (link status MATCHED); no provider is contacted. A record "
+            + "of a home that was never listed at the source is not a listing. current is the most recent listing: "
+            + "latest listedAt, then latest source change, then highest listing id. listingStatus says whether it is "
+            + "FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER. askingPrice is the seller's price, never a completed "
+            + "sale. source.url is the absolute URL of the listing page at the source. freshness.sourceUpdatedAt is "
+            + "the last change at the source and freshness.lastSeenAt the last import that found the listing. A value "
+            + "the source does not give is null.")
     @ApiResponse(responseCode = "200", description = "LISTED with current, or NO_LISTING with current null")
     @ApiResponse(responseCode = "400", description = "ID not a positive number")
     @ApiResponse(responseCode = "401", description = "No valid bearer token")

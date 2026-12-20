@@ -2,6 +2,7 @@ package com.geointelli.ai.property.service.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.geointelli.ai.property.service.entity.ListingStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -20,7 +21,10 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
     public enum Status {
         /** At least one listing of an authorized source is linked to the property; {@code current} is the latest. */
         LISTED,
-        /** The property exists but no listing of an authorized source is linked to it. */
+        /**
+         * The property exists but no listing of an authorized source is linked to it. A linked record of a home that
+         * was never listed at the source is not a listing, so it gives this status too.
+         */
         NO_LISTING
     }
 
@@ -46,10 +50,12 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
     }
 
     /**
-     * The most recent listing of the property, as the source last gave it.
+     * The most recent listing of the property, as the source last gave it. A record of a home that was never listed
+     * at the source is not a listing and is never returned here.
      *
      * @param listingId       stored listing ID
-     * @param listingStatus   status at the source: FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER
+     * @param listingStatus   status at the source: FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER, the values the
+     *                        listings table allows ({@link ListingStatus#FOR_RENT} is never stored)
      * @param askingPrice     price asked by the seller, USD; never the completed-sale price
      * @param hoaFeeMonthly   monthly homeowners association fee, USD
      * @param listedAt        when the home was listed
@@ -59,6 +65,9 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
      */
     public record CurrentListing(
             Long listingId,
+            // documented as a string: on an enum, allowableValues would be added to every constant, FOR_RENT included
+            @Schema(description = "Status at the source", example = "FOR_SALE", implementation = String.class,
+                    allowableValues = { "FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER" })
             ListingStatus listingStatus,
             BigDecimal askingPrice,
             BigDecimal hoaFeeMonthly,
@@ -72,10 +81,22 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
      * The listing source.
      *
      * @param code source code, for example {@code REALTOR_COM}
-     * @param name source name, for example {@code Realtor.com}
-     * @param url  page of the listing at the source; null when the source gives none
+     * @param name source name, for example {@code Realtor.com listing search}
+     * @param url  absolute URL of the listing page at the source. Realtor.com gives only the page's path
+     *             ({@code permalink}), so the URL is {@code https://www.realtor.com/realestateandhomes-detail/}
+     *             followed by it; a permalink already stored as an absolute {@code http(s)} URL is returned as it is.
+     *             Null when the source gives no permalink, or for a source other than Realtor.com
      */
-    public record Source(String code, String name, String url) {
+    public record Source(
+            @Schema(description = "Source code", example = "REALTOR_COM") String code,
+            @Schema(description = "Source name", example = "Realtor.com listing search") String name,
+            @Schema(description = "Absolute URL of the listing page at the source. For Realtor.com: "
+                    + "https://www.realtor.com/realestateandhomes-detail/ followed by the permalink the source gives; "
+                    + "a permalink that is already an absolute http(s) URL is returned as it is. Null when the source "
+                    + "gives no permalink, or for a source other than Realtor.com.",
+                    example = "https://www.realtor.com/realestateandhomes-detail/"
+                            + "123-Example-St_Miami_FL_33131_M00000-00000")
+            String url) {
     }
 
     /**

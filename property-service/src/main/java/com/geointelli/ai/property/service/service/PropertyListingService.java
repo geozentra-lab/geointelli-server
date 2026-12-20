@@ -10,7 +10,7 @@ public interface PropertyListingService {
 
     /**
      * Returns the current listing of a property: the most recent listing of an authorized source linked to it with
-     * status {@code MATCHED}.
+     * status {@code MATCHED}. A record of a home that was never listed at the source is not a listing.
      *
      * @param propertyId property ID
      * @return {@code LISTED} with the current listing, or {@code NO_LISTING} when the property has none

@@ -30,7 +30,11 @@ are shared data, not records owned by a user, so there is no ownership check: tw
 1. The listings linked to the property with link status **`MATCHED`**. A `CONFLICT` link is under review and the other
    statuses have no property, so they are left out: no link is better than a wrong link.
 2. Only listings of a source whose `authorization_status` is **`AUTHORIZED`**. A `REVOKED` source is no longer shown.
-3. The most recent of them: latest `listedAt`, then latest `sourceUpdatedAt`, then highest listing ID. A missing date
+3. Only real listings: **a record of a home that was never listed is not a listing.** The source also gives
+   tax-record-only `off_market` records of homes that were never listed (stored with an empty `source_listing_id`,
+   V66); they are imported and matched like the others but left out here, so a property whose only linked record is
+   one of them is `NO_LISTING`.
+4. The most recent of them: latest `listedAt`, then latest `sourceUpdatedAt`, then highest listing ID. A missing date
    comes after every known one, and the same data always gives the same listing.
 
 The current listing is the most recent one **whatever its status**: an older listing still marked `FOR_SALE` is never
@@ -44,20 +48,30 @@ preferred to a newer `SOLD` one, because the source may simply have stopped send
 | Field | Meaning |
 |---|---|
 | `propertyId` | the property ID |
-| `status` | `LISTED`: a listing is linked, see `current`. `NO_LISTING`: the property exists and has no linked listing of an authorized source |
+| `status` | `LISTED`: a listing is linked, see `current`. `NO_LISTING`: the property exists and has no linked listing of an authorized source (a record of a home that was never listed does not count) |
 | `current` | the current listing; `null` when `NO_LISTING` |
 | `current.listingId` | stored listing ID |
-| `current.listingStatus` | `FOR_SALE`, `PENDING`, `SOLD`, `OFF_MARKET` (including homes never listed) or `OTHER` |
+| `current.listingStatus` | `FOR_SALE`, `PENDING`, `SOLD`, `OFF_MARKET` or `OTHER`, the five values the `listings` table allows |
 | `current.askingPrice` | price asked by the seller, USD. Never the completed-sale price |
 | `current.hoaFeeMonthly` | monthly homeowners association fee, USD |
 | `current.listedAt` | when the home was listed |
 | `current.statusChangedAt` | when the status last changed at the source |
-| `current.source.code`, `.name` | the listing source, for example `REALTOR_COM`, `Realtor.com` |
-| `current.source.url` | page of the listing at the source |
+| `current.source.code`, `.name` | the listing source, for example `REALTOR_COM`, `Realtor.com listing search` |
+| `current.source.url` | absolute URL of the listing page at the source; see below. `null` when the source gives no permalink |
 | `current.freshness.sourceUpdatedAt` | last change of the record at the source |
 | `current.freshness.lastSeenAt` | last import that found the listing at the source |
 
 A value the source does not give is `null`, never `0`. Dates are ISO-8601 in UTC.
+
+`current.source.url` is built from the stored `source_permalink`. Realtor.com gives only the path of the listing page
+(`permalink`); the full URL (`href`) is derived from it (see `docs/listing-source-field-mapping.md`):
+
+| Stored permalink | `url` |
+|---|---|
+| a path, for example `123-Example-St_Miami_FL_33131_M00000-00000` | `https://www.realtor.com/realestateandhomes-detail/` followed by the path |
+| already an absolute `http://` or `https://` URL | returned as it is |
+| `null` or blank | `null` |
+| any value, for a source other than `REALTOR_COM` | `null`: Realtor.com is the only source whose permalink format is known |
 
 Listed:
 
@@ -74,8 +88,8 @@ Listed:
     "statusChangedAt": "2026-11-02T14:00:00Z",
     "source": {
       "code": "REALTOR_COM",
-      "name": "Realtor.com",
-      "url": "https://www.realtor.com/realestateandhomes-detail/..."
+      "name": "Realtor.com listing search",
+      "url": "https://www.realtor.com/realestateandhomes-detail/123-Example-St_Miami_FL_33131_M00000-00000"
     },
     "freshness": {
       "sourceUpdatedAt": "2026-12-10T08:12:00Z",
@@ -128,7 +142,7 @@ SELECT m.property_id
 FROM listing_property_matches m
 JOIN listings l ON l.id = m.listing_id
 JOIN listing_sources s ON s.code = l.source_code
-WHERE m.status = 'MATCHED' AND s.authorization_status = 'AUTHORIZED'
+WHERE m.status = 'MATCHED' AND s.authorization_status = 'AUTHORIZED' AND l.source_listing_id <> ''
 LIMIT 1;
 
 -- a property without one (noListingPropertyId)
@@ -141,7 +155,7 @@ LIMIT 1;
 | # | Check | Expected |
 |---|---|---|
 | 01, 02 | Tokens of users A and B (any role) | `200` |
-| 03 | Listed property | `200 LISTED`, `current` with status, source and freshness |
+| 03 | Listed property | `200 LISTED`, `current` with status, source and freshness; `source.url` absolute or `null` |
 | 04 | Same property as user B | the same body as 03: no ownership |
 | 05 | Property without a listing | `200 NO_LISTING`, `current` null |
 | 06 | Unknown property | `404` |

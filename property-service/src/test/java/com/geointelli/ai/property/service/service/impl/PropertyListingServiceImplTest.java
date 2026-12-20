@@ -52,7 +52,7 @@ class PropertyListingServiceImplTest {
     private static PropertyListingsDTO.CurrentListing current() {
         return new PropertyListingsDTO.CurrentListing(501L, ListingStatus.FOR_SALE, new BigDecimal("549000.00"),
                 null, Instant.parse("2026-11-02T14:00:00Z"), Instant.parse("2026-11-02T14:00:00Z"),
-                new PropertyListingsDTO.Source("REALTOR_COM", "Realtor.com", null),
+                new PropertyListingsDTO.Source("REALTOR_COM", "Realtor.com listing search", null),
                 new PropertyListingsDTO.Freshness(Instant.parse("2026-12-10T08:12:00Z"),
                         Instant.parse("2026-12-14T09:00:00Z")));
     }
