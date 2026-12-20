@@ -112,6 +112,11 @@ public interface CountyRepository extends JpaRepository<County, Long> {
     @Query(value = "SELECT id FROM counties WHERE fips_code = :fips", nativeQuery = true)
     Optional<Long> findIdByFipsCode(@Param("fips") String fips);
 
+    /** Five-digit FIPS code of the county; empty when the county is missing or has no code. */
+    @Query(value = "SELECT CAST(fips_code AS VARCHAR) FROM counties WHERE id = :id AND fips_code IS NOT NULL",
+            nativeQuery = true)
+    Optional<String> findFipsCodeById(@Param("id") Long id);
+
     /** The county of a property, with its state; empty when the property is missing or has no county. */
     @Query("""
         SELECT c FROM County c JOIN FETCH c.state
