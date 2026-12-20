@@ -71,8 +71,8 @@ public class AlertEventConsumptionServiceImpl implements AlertEventConsumptionSe
         notification.setPayload(event.payload().toString());
         if (contact) {
             notification.setTitle("New property contact request");
-            notification.setMessage("A user requested contact about property " + event.propertyId()
-                    + ". Open GeoZentra to view the request and contact details.");
+            notification.setMessage(ContactRequestNotificationText.message(event.propertyId(),
+                    decoded.contactPayload()));
         } else if (valuation) {
             var payload = decoded.valuationPayload();
             notification.setTitle("Property valuation changed");
