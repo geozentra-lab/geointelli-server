@@ -19,6 +19,7 @@ import com.geointelli.ai.property.service.dto.LenderApplicationDTO;
 import com.geointelli.ai.property.service.dto.LenderApplicationImportRequest;
 import com.geointelli.ai.property.service.dto.LenderApplicationImportResult;
 import com.geointelli.ai.property.service.dto.LenderApplicationUpdateRequest;
+import com.geointelli.ai.property.service.dto.LenderLoanAmount;
 import com.geointelli.ai.property.service.dto.LenderPipelineDTO;
 import com.geointelli.ai.property.service.entity.LenderApplicationStage;
 import com.geointelli.ai.property.service.service.CurrentUserService;
@@ -27,6 +28,7 @@ import com.geointelli.ai.property.service.service.LenderApplicationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /** Lender tracking endpoints. Resolves the authenticated user before the transactional service begins. */
@@ -37,7 +39,9 @@ import lombok.RequiredArgsConstructor;
 @Tag(name = "Lender applications", description = "Manual/partner-imported tracking, not mortgage origination. "
     + "organizationId is required on every request and checked against stored membership. Missing token 401; "
     + "invalid input 400; foreign/missing organization or application 404; invalid stage transition 409. "
-    + "USD only; amounts are positive with at most two decimals. Applicant email, propertyId and notes are optional.")
+    + "USD only; requestedAmount, approvedAmount and fundedAmount are positive, have at most two decimals and are at "
+    + "most " + LenderLoanAmount.MAX + " (inclusive); a broken amount is a 400 naming the field and the rule. "
+    + "Applicant email, propertyId and notes are optional.")
 public class LenderApplicationController {
     private final LenderApplicationService applications;
     private final LenderApplicationImportService imports;
@@ -46,11 +50,12 @@ public class LenderApplicationController {
 
     @PostMapping("/applications")
     @Operation(summary = "Create a DRAFT application", description = "Requires applicantName (1-160) and requestedAmount "
-        + "(up to 9999999999999999.99). Currency defaults to USD. Optional applicantEmail max 254, existing propertyId, "
+        + "(positive, at most two decimals, at most " + LenderLoanAmount.MAX + "). Currency defaults to USD. "
+        + "Optional applicantEmail max 254, existing propertyId, "
         + "notes max 2000, loanType CONVENTIONAL, FHA, VA, USDA or UNKNOWN (missing or null is stored as UNKNOWN). "
         + "Every manual POST creates a separate record. Actor and organization are not taken from the body.")
     public ResponseEntity<LenderApplicationDTO> create(@RequestParam Long organizationId,
-            @RequestBody LenderApplicationCreateRequest request) {
+            @Valid @RequestBody LenderApplicationCreateRequest request) {
         var result = applications.create(actor(), organizationId, request);
         return ResponseEntity.created(URI.create("/api/lender/applications/" + result.id()
             + "?organizationId=" + organizationId)).body(result);
@@ -92,12 +97,15 @@ public class LenderApplicationController {
         + "Transitions: DRAFT -> SUBMITTED -> UNDER_REVIEW -> "
         + "APPROVED -> FUNDED; UNDER_REVIEW -> REJECTED; any nonterminal stage -> WITHDRAWN. "
         + "FUNDED, REJECTED and WITHDRAWN cannot change stage. Same-stage corrections are allowed. "
+        + "Supplied requestedAmount, approvedAmount and fundedAmount follow the same amount rule as POST (400 above "
+        + LenderLoanAmount.MAX + "); omitted amounts are not checked, so an older stored amount above the limit "
+        + "stays editable. "
         + "APPROVED requires approvedAmount <= requestedAmount; entering APPROVED records approvedAt in UTC. "
         + "FUNDED requires fundedAmount <= approvedAmount; entering FUNDED records fundedAt in UTC. "
         + "Repeated no-op updates preserve milestone and audit timestamps. Approval/funding timestamps, source and "
         + "externalId cannot be set through PATCH. This only records status; it does not approve credit or transfer funds.")
     public LenderApplicationDTO update(@RequestParam Long organizationId, @PathVariable Long id,
-            @RequestBody LenderApplicationUpdateRequest request) {
+            @Valid @RequestBody LenderApplicationUpdateRequest request) {
         return applications.update(actor(), organizationId, id, request);
     }
 
@@ -113,6 +121,8 @@ public class LenderApplicationController {
     @PostMapping("/applications/import")
     @Operation(summary = "Import 1-100 complete partner snapshots", description = "JSON body: source (1-80) and rows. "
         + "Each row requires externalId (1-160, case-sensitive), applicantName, requestedAmount, currency USD and stage. "
+        + "Row amounts follow the same rule as POST (at most " + LenderLoanAmount.MAX + "); a row that breaks it is "
+        + "REJECTED and the other rows still run. "
         + "Source is trimmed and uppercased. Identity is organization + source + externalId. Optional fields are replaced "
         + "by the snapshot, including nulls; a missing or null loanType is stored as UNKNOWN. New snapshots may start at "
         + "any consistent recorded stage; APPROVED/FUNDED "
@@ -120,8 +130,10 @@ public class LenderApplicationController {
         + "between 1900 and now, approvedAt <= fundedAt. Times normalize to PostgreSQL microseconds. Existing snapshots "
         + "must follow the same transitions as PATCH and cannot change recorded milestone dates. "
         + "Rows run in input order, commit independently and return CREATED, UPDATED, UNCHANGED or REJECTED. "
-        + "An identical retry creates no extra application or audit update. Rejections include a one-based row number "
-        + "and safe code: INVALID_ROW, INVALID_TRANSITION or CONFLICT_RETRY_ROW. An invalid organization rejects "
+        + "An identical retry creates no extra application or audit update. Rejections include a one-based row number, "
+        + "a safe code (INVALID_ROW, INVALID_TRANSITION or CONFLICT_RETRY_ROW) and a message: the broken fields and "
+        + "rules (e.g. 'requestedAmount: must be positive, at most ..., with at most two decimals'), the refused "
+        + "transition, or a retry hint; never database details. An invalid organization rejects "
         + "the request; if access is revoked mid-import, already committed rows remain committed. There is no background job.")
     public LenderApplicationImportResult importApplications(@RequestParam Long organizationId,
             @RequestBody LenderApplicationImportRequest request) {
