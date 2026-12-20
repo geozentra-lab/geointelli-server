@@ -195,8 +195,9 @@ keycloak:
     timeout-seconds: ${KEYCLOAK_ROLE_ADMIN_TIMEOUT_SECONDS:5}
 
 # SCRUM-204: realm roles granted at once on request, without an admin. Empty by default: every investor and lender
-# request waits for an admin approval; list investor and/or lender to grant them at once. Realtor is never
-# self-service: it needs an approved license.
+# request waits for an admin approval; list investor and/or lender to grant them at once, and only to a token whose
+# email_verified claim is true (any other request still waits for an admin). An empty or blank value means no role.
+# Realtor is never self-service: it needs an approved license.
 onboarding:
   self-service-roles: ${ONBOARDING_SELF_SERVICE_ROLES:}
 
