@@ -36,7 +36,30 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
         String getStateCode();
     }
 
+    /**
+     * The property with this folio in the county. Only for counties without towns (Miami-Dade ingestion): where a
+     * county has towns (Connecticut) two towns may share a folio, and two matches throw. Lookups that may reach such
+     * a county use {@link #findAllByFolioAndCounty_Id} and {@link #findByFolioAndCounty_IdAndCountySubdivision_Id}.
+     */
     Optional<Property> findByFolioAndCounty_Id(String folio, Long countyId);
+
+    /** Every property of the county with this folio, whatever its town: several only where the county has towns. */
+    List<Property> findAllByFolioAndCounty_Id(String folio, Long countyId);
+
+    /** The property with this folio in this town of the county (SCRUM-226); unique by uq_properties_county_folio. */
+    Optional<Property> findByFolioAndCounty_IdAndCountySubdivision_Id(String folio, Long countyId, Long subdivisionId);
+
+    /**
+     * The towns in which this folio exists in the county, by name; one row with null values for the properties that
+     * have no town. More than one row means the folio is ambiguous without a town (SCRUM-226).
+     */
+    @Query("""
+            SELECT DISTINCT new com.geointelli.ai.property.service.repository.FolioTown(s.id, s.name)
+            FROM Property p LEFT JOIN p.countySubdivision s
+            WHERE p.folio = :folio AND p.county.id = :countyId
+            ORDER BY s.name, s.id
+            """)
+    List<FolioTown> findTownsOfFolio(@Param("folio") String folio, @Param("countyId") Long countyId);
 
     @Query("SELECT p.folio FROM Property p WHERE p.county.id = :countyId")
     List<String> findAllFolios(@Param("countyId") Long countyId);
