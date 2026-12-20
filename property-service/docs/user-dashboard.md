@@ -49,11 +49,21 @@ HOA value is assumed.
 | `status` | `OK`: every card loaded, even if some are empty. `PARTIAL`: some cards could not be loaded |
 | `failedCards` | names of the cards that could not be loaded; empty when `OK` |
 | `limit` | the limit applied |
-| the seven cards | see above; `null` when the card is in `failedCards` |
+| the seven cards | see above; a card in `failedCards` has `status: ERROR`, except `recommendations`, which is `null` |
 
-A card that could not be loaded is `null`, never a count of 0 or an empty list. Empty data is different: a user without
-favorites gets `count: 0` and `recent: []`, and the dashboard is `OK`. A card that answers `UNAVAILABLE`
-(`targetMarket`) or `INCOMPLETE` (`affordability`) loaded correctly and is not a failed card.
+A card that could not be loaded keeps its place with `status: ERROR` and the same `error` for every card: `This card
+could not be loaded; the other cards are not affected.` The cause is written to the log, never to the response. Such a
+card has its `scope`, its `generatedAt` (the time of the dashboard, in server time like every card) and, if it has one,
+the `limit` asked for. Its lists and objects are `null` (`recent`, `missingInputs`, `affordability`, `targetMarkets`,
+`summary`, ...). Its counts (`count`, `activeCount`, `pausedCount`) cannot be `null` and are `0`, which means nothing
+here: read `status` first and never show the figures of an `ERROR` card.
+
+`recommendations` is the response of the shared recommendation service, which has no `ERROR` status: when it cannot be
+loaded it is `null` and named in `failedCards`.
+
+Empty data is different: a user without favorites gets `count: 0` and `recent: []`, `status: OK`, and the dashboard is
+`OK`. A card that answers `UNAVAILABLE` (`targetMarket`) or `INCOMPLETE` (`affordability`) loaded correctly and is not a
+failed card.
 
 New user, shortened:
 
@@ -74,8 +84,38 @@ New user, shortened:
 }
 ```
 
-One card failed, shortened: `"status": "PARTIAL"`, `"failedCards": ["targetMarket"]`, `"targetMarket": null`, and the
-other six cards as usual. The cause is written to the log, not to the response.
+Two cards failed, shortened; the other five cards as usual:
+
+```json
+{
+  "scope": "CURRENT_USER",
+  "generatedAt": "2026-12-18T10:00:00Z",
+  "status": "PARTIAL",
+  "failedCards": ["targetMarket", "recommendations"],
+  "limit": 5,
+  "targetMarket": {
+    "scope": "CURRENT_USER",
+    "generatedAt": [2026, 12, 18, 10, 0, 0, 0],
+    "status": "ERROR",
+    "unavailableReason": null,
+    "error": "This card could not be loaded; the other cards are not affected.",
+    "targetMarket": null,
+    "targetMarkets": null,
+    "periodFrom": null,
+    "periodTo": null,
+    "latestDataDate": null,
+    "summary": null
+  },
+  "recommendations": null
+}
+```
+
+A failed `favorites` card, for comparison:
+
+```json
+{ "scope": "CURRENT_USER", "generatedAt": [2026, 12, 18, 10, 0, 0, 0], "status": "ERROR",
+  "error": "This card could not be loaded; the other cards are not affected.", "count": 0, "limit": 5, "recent": null }
+```
 
 ## Errors
 
@@ -99,7 +139,7 @@ at the end.
 | 01, 02 | Tokens of users A and B | `200` |
 | 03 | Dashboard of user B, kept for check 09 | `200`; an empty card has count 0 and an empty list |
 | 04 | Setup: user A saves a search | created |
-| 05 | Dashboard of user A | `200 OK`, seven cards, at most 5 items per list, the new search, affordability `INCOMPLETE` |
+| 05 | Dashboard of user A | `200 OK`, seven cards, none `ERROR`, at most 5 items per list, the new search, affordability `INCOMPLETE` |
 | 06 | Saved-search card alone | the same card as in 05 |
 | 07 | `limit=1` | at most 1 item per list, same count |
 | 08 | The five affordability inputs | affordability `OK` |
@@ -113,6 +153,7 @@ Partial error, by hand on a **local test database only**: rename a table, call t
 
 ```sql
 ALTER TABLE alert_rules RENAME TO alert_rules_off;
--- GET /api/dashboards/user: 200 PARTIAL, failedCards alerts and activity (activity also reads the rules)
+-- GET /api/dashboards/user: 200 PARTIAL, failedCards alerts and activity (activity also reads the rules);
+-- both cards have status ERROR and the generic error, without the database message
 ALTER TABLE alert_rules_off RENAME TO alert_rules;
 ```

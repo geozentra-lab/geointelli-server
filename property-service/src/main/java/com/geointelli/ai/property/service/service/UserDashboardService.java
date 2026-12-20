@@ -15,8 +15,9 @@ public interface UserDashboardService {
     int MAX_LIMIT = 20;
 
     /**
-     * Builds the dashboard of the current user. A card that cannot be loaded is null and named in
-     * {@code failedCards}; the other cards are kept.
+     * Builds the dashboard of the current user. A card that cannot be loaded is named in {@code failedCards} and has
+     * status {@code ERROR} with a generic {@code error}, never the cause; {@code recommendations}, which has no ERROR
+     * status, is null instead. The other cards are kept.
      *
      * @param limit               maximum number of items in each list, 1 to {@value #MAX_LIMIT}
      * @param countyId            one of the user's saved target counties, or null for the first one

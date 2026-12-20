@@ -1,5 +1,8 @@
 package com.geointelli.ai.property.service.service.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geointelli.ai.property.service.dto.ActivityCardDTO;
 import com.geointelli.ai.property.service.dto.AffordabilityCardDTO;
 import com.geointelli.ai.property.service.dto.AlertsCardDTO;
@@ -31,7 +34,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,7 +52,11 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class UserDashboardServiceImplTest {
 
-    private static final RuntimeException DOWN = new IllegalStateException("database down");
+    /** A cause whose text must never reach the response. */
+    private static final String CAUSE = "connection to db.internal:5432 refused";
+    private static final RuntimeException DOWN = new IllegalStateException(CAUSE);
+    private static final String CARD_ERROR = "This card could not be loaded; the other cards are not affected.";
+    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
 
     @Mock CurrentUserService currentUserService;
     @Mock UserDashboardFavoritesService favoritesService;
@@ -80,12 +91,64 @@ class UserDashboardServiceImplTest {
         when(activityService.getActivityCard(5)).thenReturn(activity);
     }
 
+    private void failCard(String cardName) {
+        switch (cardName) {
+            case "favorites" -> when(favoritesService.getFavoritesCard(anyInt())).thenThrow(DOWN);
+            case "savedSearches" -> when(savedSearchesService.getSavedSearchesCard(anyInt())).thenThrow(DOWN);
+            case "alerts" -> when(alertsService.getAlertsCard(anyInt())).thenThrow(DOWN);
+            case "recommendations" -> when(recommendationService.recommend(anyInt())).thenThrow(DOWN);
+            case "affordability" -> when(affordabilityService.getAffordabilityCard(any())).thenThrow(DOWN);
+            case "targetMarket" -> when(targetMarketService.getTargetMarketCard(any())).thenThrow(DOWN);
+            case "activity" -> when(activityService.getActivityCard(anyInt())).thenThrow(DOWN);
+            default -> throw new IllegalArgumentException(cardName);
+        }
+    }
+
     private void storedDataDown() {
-        when(favoritesService.getFavoritesCard(anyInt())).thenThrow(DOWN);
-        when(savedSearchesService.getSavedSearchesCard(anyInt())).thenThrow(DOWN);
-        when(alertsService.getAlertsCard(anyInt())).thenThrow(DOWN);
-        when(recommendationService.recommend(anyInt())).thenThrow(DOWN);
-        when(targetMarketService.getTargetMarketCard(any())).thenThrow(DOWN);
+        List.of("favorites", "savedSearches", "alerts", "recommendations", "targetMarket").forEach(this::failCard);
+    }
+
+    private static Object card(UserDashboardDTO dashboard, String cardName) {
+        return switch (cardName) {
+            case "favorites" -> dashboard.favorites();
+            case "savedSearches" -> dashboard.savedSearches();
+            case "alerts" -> dashboard.alerts();
+            case "recommendations" -> dashboard.recommendations();
+            case "affordability" -> dashboard.affordability();
+            case "targetMarket" -> dashboard.targetMarket();
+            case "activity" -> dashboard.activity();
+            default -> throw new IllegalArgumentException(cardName);
+        };
+    }
+
+    private Map<String, Object> loadedCards() {
+        return Map.of("favorites", favorites, "savedSearches", savedSearches, "alerts", alerts,
+                "recommendations", recommendations, "affordability", affordability, "targetMarket", targetMarket,
+                "activity", activity);
+    }
+
+    /** Status ERROR, the generic error, the scope, the dashboard time, the limit asked for, and no data. */
+    private static void assertErrorCard(UserDashboardDTO dashboard, String cardName) {
+        JsonNode card = MAPPER.valueToTree(card(dashboard, cardName));
+        assertThat(card.get("status").asText()).as(cardName).isEqualTo("ERROR");
+        assertThat(card.get("error").asText()).as(cardName).isEqualTo(CARD_ERROR);
+        assertThat(card.get("scope").asText()).as(cardName).isEqualTo("CURRENT_USER");
+        assertThat(card.get("generatedAt")).as(cardName).isEqualTo(
+                MAPPER.valueToTree(LocalDateTime.ofInstant(dashboard.generatedAt(), ZoneId.systemDefault())));
+        if (card.has("limit")) {
+            assertThat(card.get("limit").asInt()).as(cardName).isEqualTo(dashboard.limit());
+        }
+        card.fields().forEachRemaining(field -> {
+            if (!Set.of("status", "error", "scope", "generatedAt", "limit").contains(field.getKey())) {
+                JsonNode value = field.getValue();
+                assertThat(value.isNull() || value.isNumber() && value.asLong() == 0)
+                        .as(cardName + "." + field.getKey() + " carries no data").isTrue();
+            }
+        });
+    }
+
+    private static String json(UserDashboardDTO dashboard) throws JsonProcessingException {
+        return MAPPER.writeValueAsString(dashboard);
     }
 
     @Test
@@ -107,23 +170,46 @@ class UserDashboardServiceImplTest {
         assertThat(dashboard.activity()).isSameAs(activity);
     }
 
-    @Test
-    @DisplayName("A failing card is null and named; the others are kept")
-    void oneCardFails() {
-        when(favoritesService.getFavoritesCard(5)).thenThrow(DOWN);
+    @ParameterizedTest
+    @ValueSource(strings = { "favorites", "savedSearches", "alerts", "affordability", "targetMarket", "activity" })
+    @DisplayName("A failing card is an ERROR card with the generic error and is named; the others are kept")
+    void oneCardFails(String cardName) throws JsonProcessingException {
+        failCard(cardName);
 
         UserDashboardDTO dashboard = service.getDashboard(5, null, null);
 
         assertThat(dashboard.status()).isEqualTo("PARTIAL");
-        assertThat(dashboard.failedCards()).containsExactly("favorites");
-        assertThat(dashboard.favorites()).isNull();
-        assertThat(dashboard.alerts()).isSameAs(alerts);
-        assertThat(dashboard.activity()).isSameAs(activity);
+        assertThat(dashboard.failedCards()).containsExactly(cardName);
+        assertErrorCard(dashboard, cardName);
+        loadedCards().forEach((name, loaded) -> {
+            if (!name.equals(cardName)) {
+                assertThat(card(dashboard, name)).as(name).isSameAs(loaded);
+            }
+        });
+        assertThat(json(dashboard)).doesNotContain(CAUSE);
     }
 
     @Test
-    @DisplayName("One stored-data card is enough to answer PARTIAL")
-    void onlyActivityLeft() {
+    @DisplayName("Failing recommendations are null and named, since they have no ERROR status; the others are kept")
+    void recommendationsFail() throws JsonProcessingException {
+        failCard("recommendations");
+
+        UserDashboardDTO dashboard = service.getDashboard(5, null, null);
+
+        assertThat(dashboard.status()).isEqualTo("PARTIAL");
+        assertThat(dashboard.failedCards()).containsExactly("recommendations");
+        assertThat(dashboard.recommendations()).isNull();
+        loadedCards().forEach((name, loaded) -> {
+            if (!name.equals("recommendations")) {
+                assertThat(card(dashboard, name)).as(name).isSameAs(loaded);
+            }
+        });
+        assertThat(json(dashboard)).doesNotContain(CAUSE);
+    }
+
+    @Test
+    @DisplayName("One stored-data card is enough to answer PARTIAL; every failed card is ERROR or null")
+    void onlyActivityLeft() throws JsonProcessingException {
         storedDataDown();
 
         UserDashboardDTO dashboard = service.getDashboard(5, null, null);
@@ -131,14 +217,35 @@ class UserDashboardServiceImplTest {
         assertThat(dashboard.status()).isEqualTo("PARTIAL");
         assertThat(dashboard.failedCards()).containsExactlyInAnyOrder(
                 "favorites", "savedSearches", "alerts", "recommendations", "targetMarket");
+        List.of("favorites", "savedSearches", "alerts", "targetMarket")
+                .forEach(name -> assertErrorCard(dashboard, name));
+        assertThat(dashboard.recommendations()).isNull();
+        assertThat(dashboard.affordability()).isSameAs(affordability);
         assertThat(dashboard.activity()).isSameAs(activity);
+        assertThat(json(dashboard)).doesNotContain(CAUSE);
+    }
+
+    @Test
+    @DisplayName("Every card failing except affordability: each one ERROR or null, never the cause")
+    void everyErrorCardShape() throws JsonProcessingException {
+        storedDataDown();
+        failCard("affordability");
+
+        UserDashboardDTO dashboard = service.getDashboard(5, null, null);
+
+        assertThat(dashboard.failedCards()).containsExactlyInAnyOrder(
+                "favorites", "savedSearches", "alerts", "recommendations", "affordability", "targetMarket");
+        List.of("favorites", "savedSearches", "alerts", "affordability", "targetMarket")
+                .forEach(name -> assertErrorCard(dashboard, name));
+        assertThat(dashboard.activity()).isSameAs(activity);
+        assertThat(json(dashboard)).doesNotContain(CAUSE);
     }
 
     @Test
     @DisplayName("No stored-data card at all is a 503, even when affordability was calculated")
     void outage() {
         storedDataDown();
-        when(activityService.getActivityCard(anyInt())).thenThrow(DOWN);
+        failCard("activity");
 
         assertThatThrownBy(() -> service.getDashboard(5, null, null))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
@@ -177,11 +284,13 @@ class UserDashboardServiceImplTest {
         verifyNoInteractions(favoritesService);
 
         doThrow(new ArithmeticException("overflow")).when(affordabilityService).getAffordabilityCard(any());
-        assertThat(service.getDashboard(5, null, null).failedCards()).containsExactly("affordability");
+        UserDashboardDTO dashboard = service.getDashboard(5, null, null);
+        assertThat(dashboard.failedCards()).containsExactly("affordability");
+        assertErrorCard(dashboard, "affordability");
     }
 
     @Test
-    @DisplayName("A countyId outside the user's preferences is a 404; without countyId the same error only fails the card")
+    @DisplayName("A countyId not in the user's preferences is a 404; without countyId that error only fails the card")
     void foreignCounty() {
         when(targetMarketService.getTargetMarketCard(any()))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Target market not found"));
@@ -189,7 +298,20 @@ class UserDashboardServiceImplTest {
         assertThatThrownBy(() -> service.getDashboard(5, 99L, null))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
-        assertThat(service.getDashboard(5, null, null).failedCards()).containsExactly("targetMarket");
+        UserDashboardDTO dashboard = service.getDashboard(5, null, null);
+        assertThat(dashboard.failedCards()).containsExactly("targetMarket");
+        assertErrorCard(dashboard, "targetMarket");
+    }
+
+    @Test
+    @DisplayName("With a countyId, a failure other than 404 only fails the target-market card")
+    void countyGivenOtherFailure() {
+        failCard("targetMarket");
+
+        UserDashboardDTO dashboard = service.getDashboard(5, 7L, null);
+
+        assertThat(dashboard.failedCards()).containsExactly("targetMarket");
+        assertErrorCard(dashboard, "targetMarket");
     }
 
     @Test

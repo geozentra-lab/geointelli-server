@@ -230,6 +230,7 @@ class SecurityPolicyTest {
             "PATCH,/api/saved-searches/7", "DELETE,/api/saved-searches/7", "GET,/api/alerts", "POST,/api/alerts",
             "GET,/api/alerts/7/monitoring", "POST,/api/alerts/7/evaluate", "GET,/api/contact-requests/professionals",
             "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
+            "GET,/api/dashboards/user",
             "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
             "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
             "GET,/api/dashboards/user/saved-searches", "GET,/api/dashboards/user/target-market",

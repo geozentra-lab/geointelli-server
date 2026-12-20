@@ -25,13 +25,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Checks the input, then calls each card service on its own: when one throws, its card is null and named in
- * {@code failedCards}, and the others are kept. The causes are written to the log, not sent to the client.
+ * Checks the input, then calls each card service on its own: when one throws, it is replaced by an ERROR card with a
+ * generic {@code error}, named in {@code failedCards}, and the others are kept. The recommendation response has no
+ * ERROR status, so it is null instead. The causes are written to the log, not sent to the client.
  * <p>
  * This class is deliberately not {@code @Transactional}: a card failing inside a shared transaction would mark it
  * rollback-only and make the whole response fail.
@@ -41,6 +44,8 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class UserDashboardServiceImpl implements UserDashboardService {
 
+    /** The {@code error} of every ERROR card; the cause is only written to the log. */
+    static final String CARD_ERROR = "This card could not be loaded; the other cards are not affected.";
     static final String UNAVAILABLE = "The user dashboard is temporarily unavailable";
 
     /** Cards that read stored data; the affordability card only uses the inputs given. */
@@ -71,21 +76,24 @@ public class UserDashboardServiceImpl implements UserDashboardService {
             throw new IllegalArgumentException("countyId must be positive, got " + countyId);
         }
         Instant generatedAt = Instant.now();
+        // The cards give their generatedAt in server time, so an ERROR card does too
+        LocalDateTime cardTime = LocalDateTime.ofInstant(generatedAt, ZoneId.systemDefault());
         List<String> failedCards = new ArrayList<>();
-        AffordabilityCardDTO affordability = loadAffordability(affordabilityInputs, failedCards);
-        TargetMarketCardDTO targetMarket = loadTargetMarket(countyId, failedCards);
+        AffordabilityCardDTO affordability = loadAffordability(affordabilityInputs, failedCards, cardTime);
+        TargetMarketCardDTO targetMarket = loadTargetMarket(countyId, failedCards, cardTime);
 
-        // 2. Each remaining card alone: a failure never removes the others
+        // 2. Each remaining card alone: a failure becomes an ERROR card, the other cards are kept
         FavoritesCardDTO favorites = load(UserDashboardDTO.CARD_FAVORITES, failedCards,
-                () -> favoritesService.getFavoritesCard(limit));
+                () -> favoritesService.getFavoritesCard(limit), () -> favoritesError(limit, cardTime));
         SavedSearchesCardDTO savedSearches = load(UserDashboardDTO.CARD_SAVED_SEARCHES, failedCards,
-                () -> savedSearchesService.getSavedSearchesCard(limit));
+                () -> savedSearchesService.getSavedSearchesCard(limit), () -> savedSearchesError(limit, cardTime));
         AlertsCardDTO alerts = load(UserDashboardDTO.CARD_ALERTS, failedCards,
-                () -> alertsService.getAlertsCard(limit));
+                () -> alertsService.getAlertsCard(limit), () -> alertsError(limit, cardTime));
+        // The recommendation response has no ERROR status: it stays null and is named in failedCards
         RecommendationResponseDTO recommendations = load(UserDashboardDTO.CARD_RECOMMENDATIONS, failedCards,
-                () -> recommendationService.recommend(limit));
+                () -> recommendationService.recommend(limit), () -> null);
         ActivityCardDTO activity = load(UserDashboardDTO.CARD_ACTIVITY, failedCards,
-                () -> activityService.getActivityCard(limit));
+                () -> activityService.getActivityCard(limit), () -> activityError(limit, cardTime));
 
         // 3. No stored data at all is an outage, not a dashboard
         if (failedCards.containsAll(STORED_DATA_CARDS)) {
@@ -98,18 +106,19 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     }
 
     /** An out-of-range input is a 400 for the whole request; any other failure only fails this card. */
-    private AffordabilityCardDTO loadAffordability(AffordabilityCalculationRequest inputs, List<String> failedCards) {
+    private AffordabilityCardDTO loadAffordability(AffordabilityCalculationRequest inputs, List<String> failedCards,
+                                                   LocalDateTime cardTime) {
         try {
             return affordabilityService.getAffordabilityCard(inputs);
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (RuntimeException e) {
-            return failed(UserDashboardDTO.CARD_AFFORDABILITY, failedCards, e);
+            return failed(UserDashboardDTO.CARD_AFFORDABILITY, failedCards, e, () -> affordabilityError(cardTime));
         }
     }
 
     /** A countyId that is not in the user's preferences is a 404; any other failure only fails this card. */
-    private TargetMarketCardDTO loadTargetMarket(Long countyId, List<String> failedCards) {
+    private TargetMarketCardDTO loadTargetMarket(Long countyId, List<String> failedCards, LocalDateTime cardTime) {
         try {
             return targetMarketService.getTargetMarketCard(countyId);
         } catch (RuntimeException e) {
@@ -117,22 +126,85 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                     && status.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 throw e;
             }
-            return failed(UserDashboardDTO.CARD_TARGET_MARKET, failedCards, e);
+            return failed(UserDashboardDTO.CARD_TARGET_MARKET, failedCards, e, () -> targetMarketError(cardTime));
         }
     }
 
-    private static <T> T load(String cardName, List<String> failedCards, Supplier<T> loader) {
+    /** Runs one card; on any exception, records it and returns the error card instead. */
+    private static <T> T load(String cardName, List<String> failedCards, Supplier<T> loader, Supplier<T> errorCard) {
         try {
             return loader.get();
         } catch (RuntimeException e) {
-            return failed(cardName, failedCards, e);
+            return failed(cardName, failedCards, e, errorCard);
         }
     }
 
-    /** Logs the cause, records the card name and gives the null card. */
-    private static <T> T failed(String cardName, List<String> failedCards, RuntimeException cause) {
+    /** Logs the cause, records the card name and gives the error card, which never contains the cause. */
+    private static <T> T failed(String cardName, List<String> failedCards, RuntimeException cause,
+                                Supplier<T> errorCard) {
         log.warn("User dashboard card {} could not be loaded", cardName, cause);
         failedCards.add(cardName);
-        return null;
+        return errorCard.get();
+    }
+
+    // ERROR cards, like the investor and lender ones: scope, generatedAt, status, error and the limit asked for.
+    // Every list and object is null; the counts are primitives in the card DTOs, so they stay 0 and mean nothing.
+
+    private static FavoritesCardDTO favoritesError(int limit, LocalDateTime generatedAt) {
+        FavoritesCardDTO card = new FavoritesCardDTO();
+        card.setScope(FavoritesCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(FavoritesCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        card.setLimit(limit);
+        return card;
+    }
+
+    private static SavedSearchesCardDTO savedSearchesError(int limit, LocalDateTime generatedAt) {
+        SavedSearchesCardDTO card = new SavedSearchesCardDTO();
+        card.setScope(SavedSearchesCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(SavedSearchesCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        card.setLimit(limit);
+        return card;
+    }
+
+    private static AlertsCardDTO alertsError(int limit, LocalDateTime generatedAt) {
+        AlertsCardDTO card = new AlertsCardDTO();
+        card.setScope(AlertsCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(AlertsCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        card.setLimit(limit);
+        return card;
+    }
+
+    private static ActivityCardDTO activityError(int limit, LocalDateTime generatedAt) {
+        ActivityCardDTO card = new ActivityCardDTO();
+        card.setScope(ActivityCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(ActivityCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        card.setLimit(limit);
+        return card;
+    }
+
+    private static AffordabilityCardDTO affordabilityError(LocalDateTime generatedAt) {
+        AffordabilityCardDTO card = new AffordabilityCardDTO();
+        card.setScope(AffordabilityCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(AffordabilityCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        return card;
+    }
+
+    private static TargetMarketCardDTO targetMarketError(LocalDateTime generatedAt) {
+        TargetMarketCardDTO card = new TargetMarketCardDTO();
+        card.setScope(TargetMarketCardDTO.SCOPE_CURRENT_USER);
+        card.setGeneratedAt(generatedAt);
+        card.setStatus(TargetMarketCardDTO.STATUS_ERROR);
+        card.setError(CARD_ERROR);
+        return card;
     }
 }

@@ -42,10 +42,11 @@ public class UserDashboardComposedController {
     @GetMapping
     @Operation(summary = "My dashboard, every card in one response", description = "Favorites, saved searches, alert "
             + "rules, recommendations, affordability, target market and recent activity, each as returned by its own "
-            + "endpoint. A card that could not be loaded is null and named in failedCards (status PARTIAL); the others "
-            + "are kept. A user without data gets empty lists. Affordability is INCOMPLETE until every required input "
-            + "is given: no salary, debt, rate or HOA value is assumed. The user is resolved from the bearer token and "
-            + "no userId is accepted.")
+            + "endpoint. A card that could not be loaded has status ERROR with a generic error and is named in "
+            + "failedCards (status PARTIAL); recommendations, which has no ERROR status, is null instead. The other "
+            + "cards are kept. A user without data gets empty lists. Affordability is INCOMPLETE until every required "
+            + "input is given: no salary, debt, rate or HOA value is assumed. The user is resolved from the bearer "
+            + "token and no userId is accepted.")
     @ApiResponse(responseCode = "200", description = "Dashboard, status OK or PARTIAL")
     @ApiResponse(responseCode = "400", description = "Invalid limit, countyId or affordability input")
     @ApiResponse(responseCode = "401", description = "No valid bearer token")

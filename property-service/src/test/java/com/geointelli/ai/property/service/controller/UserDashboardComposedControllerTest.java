@@ -3,10 +3,25 @@ package com.geointelli.ai.property.service.controller;
 import com.geointelli.ai.property.service.config.AuthoritiesConverter;
 import com.geointelli.ai.property.service.config.CorsConfig;
 import com.geointelli.ai.property.service.config.SecurityConfig;
+import com.geointelli.ai.property.service.dto.ActivityCardDTO;
 import com.geointelli.ai.property.service.dto.AffordabilityCalculationRequest;
+import com.geointelli.ai.property.service.dto.AffordabilityCardDTO;
+import com.geointelli.ai.property.service.dto.AlertsCardDTO;
 import com.geointelli.ai.property.service.dto.FavoritesCardDTO;
+import com.geointelli.ai.property.service.dto.RecommendationResponseDTO;
+import com.geointelli.ai.property.service.dto.SavedSearchesCardDTO;
+import com.geointelli.ai.property.service.dto.TargetMarketCardDTO;
 import com.geointelli.ai.property.service.dto.UserDashboardDTO;
+import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.RecommendationService;
+import com.geointelli.ai.property.service.service.UserDashboardActivityService;
+import com.geointelli.ai.property.service.service.UserDashboardAffordabilityService;
+import com.geointelli.ai.property.service.service.UserDashboardAlertsService;
+import com.geointelli.ai.property.service.service.UserDashboardFavoritesService;
+import com.geointelli.ai.property.service.service.UserDashboardSavedSearchesService;
 import com.geointelli.ai.property.service.service.UserDashboardService;
+import com.geointelli.ai.property.service.service.UserDashboardTargetMarketService;
+import com.geointelli.ai.property.service.service.impl.UserDashboardServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +37,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,10 +47,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -48,6 +67,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserDashboardComposedControllerTest {
 
     private static final String URL = "/api/dashboards/user";
+    private static final String CARD_ERROR = "This card could not be loaded; the other cards are not affected.";
+    /** A cause whose text must never reach the response. */
+    private static final String CAUSE = "connection to db.internal:5432 refused";
+    /** The cards that have an ERROR status; recommendations has none. */
+    private static final List<String> ERROR_CARDS =
+            List.of("favorites", "savedSearches", "alerts", "affordability", "targetMarket", "activity");
 
     @Autowired
     MockMvc mockMvc;
@@ -70,13 +95,83 @@ class UserDashboardComposedControllerTest {
         FavoritesCardDTO favorites = new FavoritesCardDTO();
         favorites.setStatus(FavoritesCardDTO.STATUS_OK);
         favorites.setRecent(List.of());
+        TargetMarketCardDTO targetMarket = new TargetMarketCardDTO();
+        targetMarket.setScope(TargetMarketCardDTO.SCOPE_CURRENT_USER);
+        targetMarket.setStatus(TargetMarketCardDTO.STATUS_ERROR);
+        targetMarket.setError(CARD_ERROR);
         return new UserDashboardDTO(UserDashboardDTO.SCOPE_CURRENT_USER, Instant.parse("2026-12-18T10:00:00Z"),
                 UserDashboardDTO.STATUS_PARTIAL, List.of(UserDashboardDTO.CARD_TARGET_MARKET), 5, favorites,
-                null, null, null, null, null, null);
+                null, null, null, null, targetMarket, null);
     }
 
     private static MockHttpServletRequestBuilder as(String token) {
         return get(URL).header("Authorization", "Bearer " + token);
+    }
+
+    /**
+     * Makes the endpoint answer through the real composer, over card services that each give an OK card, except
+     * {@code failingCard}, which throws {@link #CAUSE}; a countyId of 99 is not one of the user's target counties.
+     */
+    private void composeWith(String failingCard) {
+        UserDashboardFavoritesService favorites = mock(UserDashboardFavoritesService.class);
+        UserDashboardSavedSearchesService savedSearches = mock(UserDashboardSavedSearchesService.class);
+        UserDashboardAlertsService alerts = mock(UserDashboardAlertsService.class);
+        RecommendationService recommendations = mock(RecommendationService.class);
+        UserDashboardAffordabilityService affordability = mock(UserDashboardAffordabilityService.class);
+        UserDashboardTargetMarketService targetMarket = mock(UserDashboardTargetMarketService.class);
+        UserDashboardActivityService activity = mock(UserDashboardActivityService.class);
+
+        FavoritesCardDTO favoritesCard = new FavoritesCardDTO();
+        favoritesCard.setStatus(FavoritesCardDTO.STATUS_OK);
+        when(favorites.getFavoritesCard(anyInt())).thenReturn(favoritesCard);
+        SavedSearchesCardDTO savedSearchesCard = new SavedSearchesCardDTO();
+        savedSearchesCard.setStatus(SavedSearchesCardDTO.STATUS_OK);
+        when(savedSearches.getSavedSearchesCard(anyInt())).thenReturn(savedSearchesCard);
+        AlertsCardDTO alertsCard = new AlertsCardDTO();
+        alertsCard.setStatus(AlertsCardDTO.STATUS_OK);
+        when(alerts.getAlertsCard(anyInt())).thenReturn(alertsCard);
+        when(recommendations.recommend(anyInt())).thenReturn(new RecommendationResponseDTO(
+                RecommendationResponseDTO.Status.NO_PREFERENCES, Instant.parse("2026-12-18T10:00:00Z"),
+                "PROPERTY_RECORDS", null, "COUNTY_MATCH_THEN_PROPERTY_ID_ASC", 5, List.of(), null, null, List.of(),
+                List.of(), List.of()));
+        AffordabilityCardDTO affordabilityCard = new AffordabilityCardDTO();
+        affordabilityCard.setStatus(AffordabilityCardDTO.STATUS_OK);
+        when(affordability.getAffordabilityCard(any())).thenReturn(affordabilityCard);
+        TargetMarketCardDTO targetMarketCard = new TargetMarketCardDTO();
+        targetMarketCard.setStatus(TargetMarketCardDTO.STATUS_OK);
+        when(targetMarket.getTargetMarketCard(any())).thenReturn(targetMarketCard);
+        when(targetMarket.getTargetMarketCard(99L))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Target market not found"));
+        ActivityCardDTO activityCard = new ActivityCardDTO();
+        activityCard.setStatus(ActivityCardDTO.STATUS_OK);
+        when(activity.getActivityCard(anyInt())).thenReturn(activityCard);
+
+        RuntimeException cause = new IllegalStateException(CAUSE);
+        switch (failingCard) {
+            case "favorites" -> when(favorites.getFavoritesCard(anyInt())).thenThrow(cause);
+            case "savedSearches" -> when(savedSearches.getSavedSearchesCard(anyInt())).thenThrow(cause);
+            case "alerts" -> when(alerts.getAlertsCard(anyInt())).thenThrow(cause);
+            case "recommendations" -> when(recommendations.recommend(anyInt())).thenThrow(cause);
+            case "affordability" -> when(affordability.getAffordabilityCard(any())).thenThrow(cause);
+            case "targetMarket" -> when(targetMarket.getTargetMarketCard(any())).thenThrow(cause);
+            case "activity" -> when(activity.getActivityCard(anyInt())).thenThrow(cause);
+            default -> { }
+        }
+
+        UserDashboardServiceImpl composer = new UserDashboardServiceImpl(mock(CurrentUserService.class), favorites,
+                savedSearches, alerts, recommendations, affordability, targetMarket, activity);
+        when(userDashboardService.getDashboard(anyInt(), any(), any())).thenAnswer(call -> composer.getDashboard(
+                call.getArgument(0, Integer.class), call.getArgument(1), call.getArgument(2)));
+    }
+
+    /** The other cards that have an ERROR status loaded as usual, and the cause is nowhere in the body. */
+    private static void othersLoadedNoCause(ResultActions result, String failedCard) throws Exception {
+        for (String card : ERROR_CARDS) {
+            if (!card.equals(failedCard)) {
+                result.andExpect(jsonPath("$." + card + ".status").value("OK"));
+            }
+        }
+        assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(CAUSE);
     }
 
     @ParameterizedTest
@@ -91,8 +186,52 @@ class UserDashboardComposedControllerTest {
                 .andExpect(jsonPath("$.failedCards[0]").value("targetMarket"))
                 .andExpect(jsonPath("$.favorites.count").value(0))
                 .andExpect(jsonPath("$.favorites.recent").isEmpty())
-                .andExpect(jsonPath("$.targetMarket").isEmpty());
+                .andExpect(jsonPath("$.targetMarket.status").value("ERROR"))
+                .andExpect(jsonPath("$.targetMarket.error").value(CARD_ERROR));
         verify(userDashboardService).getDashboard(eq(5), eq(null), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "favorites", "savedSearches", "alerts", "affordability", "targetMarket", "activity" })
+    @DisplayName("A failing card is sent as an ERROR card with the generic error, never the cause; the others load")
+    void failedCard(String cardName) throws Exception {
+        composeWith(cardName);
+
+        ResultActions result = mockMvc.perform(as("user"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.failedCards", contains(cardName)))
+                .andExpect(jsonPath("$." + cardName + ".status").value("ERROR"))
+                .andExpect(jsonPath("$." + cardName + ".error").value(CARD_ERROR))
+                .andExpect(jsonPath("$." + cardName + ".scope").value("CURRENT_USER"))
+                .andExpect(jsonPath("$." + cardName + ".generatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.recommendations.status").value("NO_PREFERENCES"));
+        othersLoadedNoCause(result, cardName);
+    }
+
+    @Test
+    @DisplayName("Failing recommendations are sent as null and named; the other cards load")
+    void failedRecommendations() throws Exception {
+        composeWith("recommendations");
+
+        ResultActions result = mockMvc.perform(as("user"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PARTIAL"))
+                .andExpect(jsonPath("$.failedCards", contains("recommendations")))
+                .andExpect(jsonPath("$.recommendations").value(nullValue()));
+        othersLoadedNoCause(result, null);
+    }
+
+    @Test
+    @DisplayName("Through the real composer, a countyId that is not mine is still a 404")
+    void foreignCountyThroughComposer() throws Exception {
+        composeWith("none");
+
+        mockMvc.perform(as("user").param("countyId", "99")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Target market not found"));
+        mockMvc.perform(as("user").param("countyId", "7")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OK"))
+                .andExpect(jsonPath("$.targetMarket.status").value("OK"));
     }
 
     @Test

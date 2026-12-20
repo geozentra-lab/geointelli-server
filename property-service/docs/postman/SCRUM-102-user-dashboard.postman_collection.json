@@ -127,7 +127,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const d = pm.response.json();",
-              "pm.test('every card loaded (failedCards empty)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); });",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
               "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
               "pm.test('an empty card has an empty list', () => [d.favorites, d.savedSearches, d.alerts].forEach(c => { if (c.count === 0) { pm.expect(c.recent).to.eql([]); } }));",
               "pm.collectionVariables.set('savedSearchesB', JSON.stringify([d.savedSearches.count, d.savedSearches.recent]));"
@@ -194,7 +194,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"name\": \"SCRUM-102 check\",\n  \"filters\": {\n    \"city\": \"Miami\"\n  }\n}"
+          "raw": "{\n  \"name\": \"Dashboard check\",\n  \"filters\": {\n    \"city\": \"Miami\"\n  }\n}"
         }
       }
     },
@@ -208,10 +208,10 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const d = pm.response.json();",
-              "pm.test('every card loaded (failedCards empty)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); });",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
               "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
               "pm.test('at most 5 items per list', () => { pm.expect(d.limit).to.eql(5); [d.favorites.recent, d.savedSearches.recent, d.alerts.recent, d.recommendations.content, d.activity.recent].forEach(l => pm.expect(l.length).to.be.at.most(5)); });",
-              "pm.test('the new saved search is first', () => pm.expect(String(d.savedSearches.recent[0].id)).to.eql(String(pm.collectionVariables.get('ssId'))));",
+              "pm.test('the new saved search is first', () => { pm.expect(String(d.savedSearches.recent[0].id)).to.eql(String(pm.collectionVariables.get('ssId'))); pm.expect(d.savedSearches.recent[0].name).to.eql('Dashboard check'); });",
               "pm.test('no affordability input is assumed', () => { pm.expect(d.affordability.status).to.eql('INCOMPLETE'); pm.expect(d.affordability.missingInputs).to.have.lengthOf(5); pm.expect(d.affordability.affordability).to.eql(null); });",
               "const strip = c => { const copy = Object.assign({}, c); delete copy.generatedAt; return copy; };",
               "pm.collectionVariables.set('savedSearchesA', JSON.stringify(strip(d.savedSearches)));"
@@ -287,7 +287,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const d = pm.response.json();",
-              "pm.test('every card loaded (failedCards empty)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); });",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
               "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
               "pm.test('at most 1 items per list', () => { pm.expect(d.limit).to.eql(1); [d.favorites.recent, d.savedSearches.recent, d.alerts.recent, d.recommendations.content, d.activity.recent].forEach(l => pm.expect(l.length).to.be.at.most(1)); });",
               "pm.test('count is the real total', () => pm.expect(d.savedSearches.count).to.eql(JSON.parse(pm.collectionVariables.get('savedSearchesA')).count));"
@@ -332,7 +332,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const d = pm.response.json();",
-              "pm.test('every card loaded (failedCards empty)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); });",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
               "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
               "pm.test('estimate', () => { pm.expect(d.affordability.status).to.eql('OK'); pm.expect(d.affordability.missingInputs).to.eql([]); pm.expect(d.affordability.affordability).to.be.an('object'); });"
             ]
@@ -392,7 +392,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const d = pm.response.json();",
-              "pm.test('every card loaded (failedCards empty)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); });",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
               "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
               "pm.test('saved searches of user B unchanged', () => pm.expect([d.savedSearches.count, d.savedSearches.recent]).to.eql(JSON.parse(pm.collectionVariables.get('savedSearchesB'))));",
               "pm.test('no activity on the search of user A', () => d.activity.recent.filter(i => i.type.startsWith('SAVED_SEARCH')).forEach(i => pm.expect(String(i.entityId)).to.not.eql(String(pm.collectionVariables.get('ssId')))));"
