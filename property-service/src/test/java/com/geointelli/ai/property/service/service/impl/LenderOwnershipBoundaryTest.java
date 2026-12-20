@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Page;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.geointelli.ai.property.service.entity.LenderOrganization;
@@ -16,6 +17,8 @@ import com.geointelli.ai.property.service.repository.LenderOrganizationMemberRep
 import com.geointelli.ai.property.service.repository.LenderOrganizationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.LenderApplicationValidationService;
+import com.geointelli.ai.property.service.service.LenderCollateralGeographyService;
+import com.geointelli.ai.property.service.service.ValuationService;
 
 /**
  * Real membership and application services prove role grants cannot bypass
@@ -30,6 +33,8 @@ class LenderOwnershipBoundaryTest {
             users);
     private final LenderApplicationServiceImpl service = new LenderApplicationServiceImpl(applications, membership,
             mock(LenderApplicationValidationService.class), mock(LenderApplicationMapper.class));
+    private final LenderCollateralAnalysisServiceImpl collateral = new LenderCollateralAnalysisServiceImpl(membership,
+            applications, mock(ValuationService.class), mock(LenderCollateralGeographyService.class));
 
     @BeforeEach
     void organization() {
@@ -70,5 +75,32 @@ class LenderOwnershipBoundaryTest {
         verifyNoInteractions(users);
         verify(members, never()).saveAndFlush(any());
         verify(members, never()).delete(any());
+    }
+
+    @Test
+    void outsiderCannotAnalyzeCollateralOrLookUpAccounts() {
+        // SCRUM-196: 404 before the application or any account is read
+        forbiddenResource(() -> collateral.analyze(8L, 10L, 55L), 404);
+        forbiddenResource(() -> membership.lookupMember(8L, 10L, "someone@example.com"), 404);
+        forbiddenResource(() -> membership.members(8L, 10L), 404);
+        verifyNoInteractions(applications, users);
+    }
+
+    @Test
+    void ordinaryMemberCannotLookUpAccounts() {
+        when(members.existsByOrganizationIdAndUserId(10L, 8L)).thenReturn(true);
+        forbiddenResource(() -> membership.lookupMember(8L, 10L, "someone@example.com"), 403);
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void removedMemberLosesAccessAtTheNextRequest() {
+        // SCRUM-196: membership is read on every request, so a removal applies at once
+        when(members.existsByOrganizationIdAndUserId(10L, 8L)).thenReturn(true, false);
+        when(applications.findByOrganizationId(eq(10L), any()))
+                .thenReturn(Page.empty());
+        assertThat(service.list(8L, 10L, 0, 20, null).content()).isEmpty();
+        forbiddenResource(() -> service.list(8L, 10L, 0, 20, null), 404);
+        verify(applications, times(1)).findByOrganizationId(eq(10L), any());
     }
 }

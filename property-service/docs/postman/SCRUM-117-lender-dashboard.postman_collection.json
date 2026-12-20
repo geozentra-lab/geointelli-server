@@ -1,0 +1,1981 @@
+{
+  "info": {
+    "name": "SCRUM-117 Lender dashboard: composed GET /api/dashboards/lender",
+    "description": "Manual checks for GET /api/dashboards/lender. See docs/lender-dashboard.md. Run the folders in order with the Collection Runner. Needs a running service (baseUrl), a Keycloak realm (keycloakUrl, clientIdKc) and three users: A and B have the lender realm role, A creates a new organization and its applications, B is not a member and creates its own organization; C is signed in without the lender role (folder 5 only). Users must have logged in to GeoZentra once. idFull is an existing property id (the SCRUM-127 property with every source, see docs/location-intelligence-risk.md). Every run creates new organizations, so the collection can be repeated. Passwords are left empty: set them in your local environment and never commit them. A failing card (PARTIAL, 503) cannot be caused from Postman: see the doc's manual checks.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": ""
+    },
+    {
+      "key": "clientIdKc",
+      "value": ""
+    },
+    {
+      "key": "userA",
+      "value": ""
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": ""
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "userC",
+      "value": ""
+    },
+    {
+      "key": "passwordC",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    },
+    {
+      "key": "tokenC",
+      "value": ""
+    },
+    {
+      "key": "idFull",
+      "value": "1"
+    },
+    {
+      "key": "organizationId",
+      "value": ""
+    },
+    {
+      "key": "organizationIdB",
+      "value": ""
+    },
+    {
+      "key": "unknownOrganizationId",
+      "value": "999999999"
+    },
+    {
+      "key": "fundedId",
+      "value": ""
+    },
+    {
+      "key": "approvedId",
+      "value": ""
+    },
+    {
+      "key": "draftId",
+      "value": ""
+    },
+    {
+      "key": "dashboard",
+      "value": ""
+    },
+    {
+      "key": "dashboardMortgage",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Tokens",
+      "item": [
+        {
+          "name": "Token for user A (lender)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userA}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordA}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Token for user B (lender, not a member)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userB}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordB}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Token for user C (no lender role)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('tokenC', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "url": {
+              "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloakUrl}}"
+              ],
+              "path": [
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "client_id",
+                  "value": "{{clientIdKc}}"
+                },
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "username",
+                  "value": "{{userC}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{passwordC}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Empty data",
+      "item": [
+        {
+          "name": "A creates a new organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('organizationId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/organizations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "organizations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"SCRUM-117 Postman organization\"}"
+            }
+          }
+        },
+        {
+          "name": "Organization without applications: 200 EMPTY, every card EMPTY, mortgage UNAVAILABLE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('the four cards are present', () => ['applicationPipeline', 'approvedFunded', 'collateralExposure', 'mortgageContext'].forEach(k => pm.expect(j[k], k).to.be.an('object')));",
+                  "pm.test('dashboard EMPTY, nothing failed', () => { pm.expect(j.status).to.eql('EMPTY'); pm.expect(j.failedCards).to.eql([]); });",
+                  "pm.test('scope', () => { pm.expect(j.organizationId).to.eql(Number(pm.collectionVariables.get('organizationId'))); pm.expect(j.organizationName).to.eql('SCRUM-117 Postman organization'); });",
+                  "pm.test('pipeline EMPTY with 0 applications', () => { pm.expect(j.applicationPipeline.status).to.eql('EMPTY'); pm.expect(j.applicationPipeline.totalApplications).to.eql(0); });",
+                  "pm.test('approved and funded EMPTY', () => pm.expect(j.approvedFunded.status).to.eql('EMPTY'));",
+                  "pm.test('collateral EMPTY, LTV null', () => { pm.expect(j.collateralExposure.status).to.eql('EMPTY'); pm.expect(j.collateralExposure.collateral.aggregateLtvPercent).to.eql(null); });",
+                  "pm.test('mortgage UNAVAILABLE without inputs', () => pm.expect(j.mortgageContext.status).to.eql('UNAVAILABLE'));",
+                  "pm.test('period: current UTC month, the same in the card', () => { const now = new Date(); const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10); const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10); pm.expect(j.period).to.eql({ fromDate: first, toDate: last, timeZone: 'UTC' }); pm.expect(j.approvedFunded.period).to.eql(j.period); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Setup: applications of A and of B",
+      "item": [
+        {
+          "name": "A: funded application, property with every source (300000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('fundedId', pm.response.json().id);",
+                  "pm.test('DRAFT', () => pm.expect(pm.response.json().stage).to.eql('DRAFT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-117 funded application, property with every source\",\"requestedAmount\":300000,\"currency\":\"USD\",\"loanType\":\"CONVENTIONAL\",\"propertyId\":{{idFull}}}"
+            }
+          }
+        },
+        {
+          "name": "A: submit the funded one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('SUBMITTED', () => pm.expect(pm.response.json().stage).to.eql('SUBMITTED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{fundedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{fundedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"SUBMITTED\"}"
+            }
+          }
+        },
+        {
+          "name": "A: review the funded one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('UNDER_REVIEW', () => pm.expect(pm.response.json().stage).to.eql('UNDER_REVIEW'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{fundedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{fundedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"UNDER_REVIEW\"}"
+            }
+          }
+        },
+        {
+          "name": "A: approve the funded one (280000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('APPROVED', () => pm.expect(pm.response.json().stage).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{fundedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{fundedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"APPROVED\",\"approvedAmount\":280000}"
+            }
+          }
+        },
+        {
+          "name": "A: fund it (270000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('FUNDED', () => pm.expect(pm.response.json().stage).to.eql('FUNDED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{fundedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{fundedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"FUNDED\",\"fundedAmount\":270000}"
+            }
+          }
+        },
+        {
+          "name": "A: approved application, no property (100000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('approvedId', pm.response.json().id);",
+                  "pm.test('DRAFT', () => pm.expect(pm.response.json().stage).to.eql('DRAFT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-117 approved application, no property\",\"requestedAmount\":100000,\"currency\":\"USD\",\"loanType\":\"FHA\"}"
+            }
+          }
+        },
+        {
+          "name": "A: submit the approved one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('SUBMITTED', () => pm.expect(pm.response.json().stage).to.eql('SUBMITTED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{approvedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{approvedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"SUBMITTED\"}"
+            }
+          }
+        },
+        {
+          "name": "A: review the approved one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('UNDER_REVIEW', () => pm.expect(pm.response.json().stage).to.eql('UNDER_REVIEW'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{approvedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{approvedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"UNDER_REVIEW\"}"
+            }
+          }
+        },
+        {
+          "name": "A: approve it (90000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('APPROVED', () => pm.expect(pm.response.json().stage).to.eql('APPROVED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications/{{approvedId}}?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications",
+                "{{approvedId}}"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"stage\":\"APPROVED\",\"approvedAmount\":90000}"
+            }
+          }
+        },
+        {
+          "name": "A: draft application (50000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('draftId', pm.response.json().id);",
+                  "pm.test('DRAFT', () => pm.expect(pm.response.json().stage).to.eql('DRAFT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-117 draft application\",\"requestedAmount\":50000,\"currency\":\"USD\",\"loanType\":\"VA\"}"
+            }
+          }
+        },
+        {
+          "name": "B creates its own organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('organizationIdB', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/organizations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "organizations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"name\":\"SCRUM-117 Postman organization B\"}"
+            }
+          }
+        },
+        {
+          "name": "B: one application in B's organization (999000)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/applications?organizationId={{organizationIdB}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "applications"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationIdB}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"applicantName\":\"SCRUM-117 B application\",\"requestedAmount\":999000,\"currency\":\"USD\",\"loanType\":\"USDA\"}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Success",
+      "item": [
+        {
+          "name": "A's organization: 200 OK, the four cards for the same organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('the four cards are present', () => ['applicationPipeline', 'approvedFunded', 'collateralExposure', 'mortgageContext'].forEach(k => pm.expect(j[k], k).to.be.an('object')));",
+                  "pm.collectionVariables.set('dashboard', pm.response.text());",
+                  "pm.test('dashboard OK, nothing failed', () => { pm.expect(j.status).to.eql('OK'); pm.expect(j.failedCards).to.eql([]); });",
+                  "const org = Number(pm.collectionVariables.get('organizationId'));",
+                  "pm.test('every organization card has the same organizationId', () => ['applicationPipeline', 'approvedFunded', 'collateralExposure'].forEach(k => pm.expect(j[k].organizationId, k).to.eql(org)));",
+                  "pm.test('pipeline: 3 applications, DRAFT 1, APPROVED 1, FUNDED 1', () => { const s = {}; j.applicationPipeline.stages.forEach(x => s[x.stage] = x.count); pm.expect(j.applicationPipeline.totalApplications).to.eql(3); pm.expect([s.DRAFT, s.APPROVED, s.FUNDED]).to.eql([1, 1, 1]); });",
+                  "pm.test('approved 2 for 370000.00, funded 1 for 270000.00 (CONVENTIONAL)', () => { pm.expect(j.approvedFunded.approved).to.eql({ count: 2, totalAmount: 370000.00 }); pm.expect(j.approvedFunded.funded).to.eql({ count: 1, totalAmount: 270000.00 }); pm.expect(j.approvedFunded.fundedLoanMix.find(e => e.loanType === 'CONVENTIONAL').count).to.eql(1); });",
+                  "pm.test('collateral: the 3 applications in progress or funded, with the disclaimer', () => { pm.expect(j.collateralExposure.totalApplications).to.eql(3); pm.expect(j.collateralExposure.disclaimer).to.include('not a credit decision'); });",
+                  "pm.test(\"B's application is in no card\", () => pm.expect(pm.response.text()).to.not.include('999000'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pipeline card alone: identical to the dashboard card",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = JSON.parse(pm.collectionVariables.get('dashboard')).applicationPipeline, c = pm.response.json();",
+                  "pm.test('same status, total and stages', () => { pm.expect(c.status).to.eql(d.status); pm.expect(c.totalApplications).to.eql(d.totalApplications); pm.expect(c.stages).to.eql(d.stages); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/application-pipeline?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "application-pipeline"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Approved and funded card alone: identical to the dashboard card",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = JSON.parse(pm.collectionVariables.get('dashboard')).approvedFunded, c = pm.response.json();",
+                  "pm.test('same period, approved, funded and loan mix', () => { pm.expect(c.period).to.eql(d.period); pm.expect(c.approved).to.eql(d.approved); pm.expect(c.funded).to.eql(d.funded); pm.expect(c.fundedLoanMix).to.eql(d.fundedLoanMix); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/approved-funded?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "approved-funded"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Collateral card alone: identical to the dashboard card",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const d = JSON.parse(pm.collectionVariables.get('dashboard')).collateralExposure, c = pm.response.json();",
+                  "pm.test('same counts, collateral, geography and risk summary', () => { ['status', 'totalApplications', 'analyzedApplications', 'failedApplications', 'truncated', 'collateral', 'geography', 'riskSummary'].forEach(k => pm.expect(c[k], k).to.eql(d[k])); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/collateral-exposure?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "collateral-exposure"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "With mortgage inputs: mortgageContext OK, the same as /mortgage-context",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('mortgage OK, loan 320000.00', () => { pm.expect(j.mortgageContext.status).to.eql('OK'); pm.expect(j.mortgageContext.mortgage.loanAmount).to.eql(320000.00); });",
+                  "pm.collectionVariables.set('dashboardMortgage', JSON.stringify(j.mortgageContext.mortgage));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&price=400000&downPayment=80000&annualInterestRate=6.5&loanTermYears=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "price",
+                  "value": "400000"
+                },
+                {
+                  "key": "downPayment",
+                  "value": "80000"
+                },
+                {
+                  "key": "annualInterestRate",
+                  "value": "6.5"
+                },
+                {
+                  "key": "loanTermYears",
+                  "value": "30"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mortgage card alone with the same inputs: same calculation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('same mortgage', () => pm.expect(pm.response.json().mortgage).to.eql(JSON.parse(pm.collectionVariables.get('dashboardMortgage'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender/mortgage-context?price=400000&downPayment=80000&annualInterestRate=6.5&loanTermYears=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender",
+                "mortgage-context"
+              ],
+              "query": [
+                {
+                  "key": "price",
+                  "value": "400000"
+                },
+                {
+                  "key": "downPayment",
+                  "value": "80000"
+                },
+                {
+                  "key": "annualInterestRate",
+                  "value": "6.5"
+                },
+                {
+                  "key": "loanTermYears",
+                  "value": "30"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Period without approvals (January 2020): approvedFunded EMPTY, the other cards unchanged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('period echoed in the dashboard and the card', () => { pm.expect(j.period).to.eql({ fromDate: '2020-01-01', toDate: '2020-01-31', timeZone: 'UTC' }); pm.expect(j.approvedFunded.period).to.eql(j.period); });",
+                  "pm.test('approvedFunded EMPTY, counts 0 (a real empty result, not an error)', () => { pm.expect(j.approvedFunded.status).to.eql('EMPTY'); pm.expect(j.approvedFunded.approved.count).to.eql(0); });",
+                  "pm.test('pipeline still 3: it does not use the period', () => pm.expect(j.applicationPipeline.totalApplications).to.eql(3));",
+                  "pm.test('dashboard OK', () => pm.expect(j.status).to.eql('OK'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=2020-01-01&toDate=2020-01-31",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "2020-01-01"
+                },
+                {
+                  "key": "toDate",
+                  "value": "2020-01-31"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Invalid input",
+      "item": [
+        {
+          "name": "organizationId missing: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));",
+                  "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('organizationId is required'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ]
+            }
+          }
+        },
+        {
+          "name": "organizationId 0: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));",
+                  "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('organizationId must be positive'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "organizationId not a number: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId=abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "abc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "only fromDate: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));",
+                  "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('fromDate and toDate must be given together'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=2026-01-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "2026-01-01"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "fromDate after toDate: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));",
+                  "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('fromDate must not be after toDate'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=2026-02-01&toDate=2026-01-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "2026-02-01"
+                },
+                {
+                  "key": "toDate",
+                  "value": "2026-01-01"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "date before 1900: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=1899-12-31&toDate=1900-01-31",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "1899-12-31"
+                },
+                {
+                  "key": "toDate",
+                  "value": "1900-01-31"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "date not yyyy-MM-dd: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=2026-13-01&toDate=2026-13-31",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "2026-13-01"
+                },
+                {
+                  "key": "toDate",
+                  "value": "2026-13-31"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "partial mortgage inputs (price only): 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&price=400000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "price",
+                  "value": "400000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "down payment above the price: 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "pm.test('ApiError body', () => pm.expect(pm.response.json().status).to.eql(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&price=100000&downPayment=200000&annualInterestRate=6&loanTermYears=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "price",
+                  "value": "100000"
+                },
+                {
+                  "key": "downPayment",
+                  "value": "200000"
+                },
+                {
+                  "key": "annualInterestRate",
+                  "value": "6"
+                },
+                {
+                  "key": "loanTermYears",
+                  "value": "30"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Invalid period on another organization: 400 before 404 (input checked first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}&fromDate=2026-01-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                },
+                {
+                  "key": "fromDate",
+                  "value": "2026-01-01"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Ownership and roles",
+      "item": [
+        {
+          "name": "No token: 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "User C without the lender role: 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenC}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "User B is not a member of A's organization: 404, no card returned",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('no card and no figure in the body', () => { const t = pm.response.text(); ['applicationPipeline', 'approvedFunded', 'collateralExposure', 'totalApplications'].forEach(k => pm.expect(t).to.not.include(k)); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown organization: 404, the same body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));",
+                  "pm.test('no card and no figure in the body', () => { const t = pm.response.text(); ['applicationPipeline', 'approvedFunded', 'collateralExposure', 'totalApplications'].forEach(k => pm.expect(t).to.not.include(k)); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{unknownOrganizationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{unknownOrganizationId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "B's own organization: only B's application",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('pipeline: 1 application (DRAFT)', () => pm.expect(j.applicationPipeline.totalApplications).to.eql(1));",
+                  "pm.test('nothing approved or funded', () => pm.expect(j.approvedFunded.status).to.eql('EMPTY'));",
+                  "pm.test('scope: organization of B', () => pm.expect(j.organizationId).to.eql(Number(pm.collectionVariables.get('organizationIdB'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenB}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/dashboards/lender?organizationId={{organizationIdB}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "dashboards",
+                "lender"
+              ],
+              "query": [
+                {
+                  "key": "organizationId",
+                  "value": "{{organizationIdB}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

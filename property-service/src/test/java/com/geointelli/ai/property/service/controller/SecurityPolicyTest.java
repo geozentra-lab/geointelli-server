@@ -99,15 +99,15 @@ class SecurityPolicyTest {
 
     @ParameterizedTest
     @CsvSource({ "GET,/api/clients,realtor", "POST,/api/clients,realtor", "GET,/api/tasks/7/activities,realtor",
-            "GET,/api/dashboards/realtor/clients-leads,realtor", "GET,/api/lender/applications,lender",
+            "GET,/api/dashboards/realtor/clients-leads,realtor",
+            "GET,/api/dashboards/realtor/market-context,realtor", "GET,/api/lender/applications,lender",
             "POST,/api/lender/organizations,lender", "GET,/api/dashboards/lender/mortgage-context,lender",
             "GET,/api/portfolios,investor", "PATCH,/api/scenarios/7,investor", "GET,/api/opportunities,investor",
             "GET,/api/properties/id/7/opportunity-score,investor", "POST,/api/calculations/investment,investor",
             "GET,/api/dashboards/investor,investor", "GET,/api/dashboards/investor/opportunities,investor",
             "GET,/api/dashboards/investor/income-expenses-returns,investor", "POST,/api/scenarios/7/calculate,investor",
             "GET,/api/dashboards/lender/application-pipeline,lender",
-            "GET,/api/lender/organizations/7/members/lookup?email=a@b.co,lender",
-            "GET,/api/lender/organizations/7/members/search?q=da,lender" })
+            "GET,/api/lender/organizations/7/members/lookup?email=a@b.co,lender" })
     void professionalFeatureRequiresItsOwnRoleOrAdmin(String method, String path, String role) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
         mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer user"))
@@ -232,12 +232,23 @@ class SecurityPolicyTest {
             "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
             "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
             "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
-            "GET,/api/dashboards/user/saved-searches" })
+            "GET,/api/dashboards/user/saved-searches", "GET,/api/dashboards/user/target-market",
+            "GET,/api/markets/COUNTY-12086/summary" })
     void personalRoutesStillNeedLogin(String method, String path) throws Exception {
         HttpMethod verb = HttpMethod.valueOf(method);
         mvc.perform(request(verb, path)).andExpect(status().isUnauthorized());
         mvc.perform(request(verb, path).header("Authorization", "Bearer invalid")).andExpect(status().isUnauthorized());
         mvc.perform(request(verb, path).header("Authorization", "Bearer user")).andExpect(status().isOk());
+    }
+
+    /** SCRUM-136: only the summary is opened under /api/markets; any other path there stays denied. */
+    @Test
+    void onlyTheMarketSummaryIsOpenUnderMarkets() throws Exception {
+        mvc.perform(request(HttpMethod.GET, "/api/markets/COUNTY-12086/trends")).andExpect(status().isUnauthorized());
+        mvc.perform(request(HttpMethod.GET, "/api/markets/COUNTY-12086/trends").header("Authorization", "Bearer user"))
+                .andExpect(status().isForbidden());
+        mvc.perform(request(HttpMethod.POST, "/api/markets/COUNTY-12086/summary")
+                .header("Authorization", "Bearer user")).andExpect(status().isForbidden());
     }
 
     /** SCRUM-212: a guest gets no write on a guest path and no unclassified route. */

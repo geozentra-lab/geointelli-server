@@ -26,4 +26,17 @@ public interface LenderApprovedFundedService {
      *         is not a member
      */
     LenderApprovedFundedCardDTO getCard(Long actor, Long organizationId, LocalDate fromDate, LocalDate toDate);
+
+    /**
+     * Checks the period of the card and fills in the default, without reading anything. {@link #getCard} applies the
+     * same rules; the composed lender dashboard (SCRUM-117) calls this first, so an invalid period fails the whole
+     * request before any card is loaded.
+     *
+     * @param fromDate first day of the period (UTC, included); with toDate, or both null for the current month
+     * @param toDate   last day of the period (UTC, included); with fromDate, or both null for the current month
+     * @return the period the card covers
+     * @throws IllegalArgumentException if only one date is given, fromDate is after toDate, or a date is outside
+     *         1900-01-01 to 9999-12-31
+     */
+    LenderApprovedFundedCardDTO.Period resolvePeriod(LocalDate fromDate, LocalDate toDate);
 }

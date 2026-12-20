@@ -1,0 +1,821 @@
+{
+  "info": {
+    "name": "SCRUM-136 Market summary: GET /api/markets/{marketId}/summary",
+    "description": "Manual checks for GET /api/markets/{marketId}/summary. See docs/market-summary.md. Same local set-up and test rows as the SCRUM-134 collection: docs/postman/samples/market-price-statistics/test_data.sql (local test databases only), a normal user and an admin in Keycloak. Run in order with the Collection Runner. Passwords are left empty: set them in your local environment and never commit them. A market describes no user, so there is no ownership check; every signed-in account reads the same summary.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "availableZip",
+      "value": "33139"
+    },
+    {
+      "key": "insufficientZip",
+      "value": "33140"
+    },
+    {
+      "key": "emptyZip",
+      "value": "33499"
+    },
+    {
+      "key": "countyFips",
+      "value": "12086"
+    },
+    {
+      "key": "rentZip",
+      "value": "33141"
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Token for a normal user (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{user}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 Token for an admin",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{adminUser}}"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Success: ZIP with data, default period (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('marketId', () => pm.expect(j.marketId).to.eql('ZIP-' + pm.collectionVariables.get('availableZip')));",
+              "pm.test('six sections in order', () => pm.expect(j.sections.map(x => x.section)).to.eql(['SALES', 'LISTINGS', 'ASKING_RENTS', 'ACHIEVED_RENTS', 'INVENTORY', 'DEMAND']));",
+              "pm.test('prices and inventoryDemand details are included', () => { pm.expect(j.prices).to.be.an('object'); pm.expect(j.inventoryDemand).to.be.an('object'); });",
+              "pm.test('sections copy the services: status, source, months', () => { pm.expect(s('SALES').status).to.eql(j.prices.sales.status); pm.expect(s('SALES').source).to.eql(j.prices.sales.source); pm.expect(s('SALES').monthsWithData).to.eql(j.prices.sales.months); pm.expect(s('LISTINGS').status).to.eql(j.prices.listings.status); pm.expect(s('ASKING_RENTS').status).to.eql(j.prices.rents.asking.status); pm.expect(s('INVENTORY').totalIndicators).to.eql(j.inventoryDemand.inventory.length); pm.expect(s('DEMAND').totalIndicators).to.eql(j.inventoryDemand.demand.length); });",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });",
+              "pm.test('every section that is not AVAILABLE says why', () => j.sections.filter(x => x.status !== 'AVAILABLE').forEach(x => pm.expect(x.statusReason, x.section).to.be.a('string').and.not.empty));",
+              "pm.test('default period: requestedFrom and requestedTo are null', () => { pm.expect(j.requestedFrom).to.eql(null); pm.expect(j.requestedTo).to.eql(null); });",
+              "pm.test('sales AVAILABLE with freshness and coverage', () => { const x = s('SALES'); pm.expect(x.status).to.eql('AVAILABLE'); pm.expect(x.latestDataDate).to.be.a('string'); pm.expect(x.monthsWithData).to.be.above(0); pm.expect(x.monthsInPeriod).to.eql(12); });",
+              "pm.test('generatedAt and note', () => { pm.expect(j.generatedAt).to.be.a('string'); pm.expect(j.note).to.include('never combined'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Success: documented period from and to (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('requested period echoed', () => { pm.expect(j.requestedFrom).to.eql('2026-01-01'); pm.expect(j.requestedTo).to.eql('2026-06-30'); });",
+              "pm.test('sales coverage over 6 months', () => { pm.expect(s('SALES').periodFrom).to.eql('2026-01-01'); pm.expect(s('SALES').monthsInPeriod).to.eql(6); });",
+              "pm.test('sections copy the services: status, source, months', () => { pm.expect(s('SALES').status).to.eql(j.prices.sales.status); pm.expect(s('SALES').source).to.eql(j.prices.sales.source); pm.expect(s('SALES').monthsWithData).to.eql(j.prices.sales.months); pm.expect(s('LISTINGS').status).to.eql(j.prices.listings.status); pm.expect(s('ASKING_RENTS').status).to.eql(j.prices.rents.asking.status); pm.expect(s('INVENTORY').totalIndicators).to.eql(j.inventoryDemand.inventory.length); pm.expect(s('DEMAND').totalIndicators).to.eql(j.inventoryDemand.demand.length); });",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary?from=2026-01-01&to=2026-06-30",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ],
+          "query": [
+            {
+              "key": "from",
+              "value": "2026-01-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-06-30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "05 Success: level written in lowercase (200, normalised id)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('marketId upper case', () => pm.expect(j.marketId).to.eql('ZIP-' + pm.collectionVariables.get('availableZip')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/zip-{{availableZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "zip-{{availableZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06 Partial data: too few months, sections say why (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('six sections in order', () => pm.expect(j.sections.map(x => x.section)).to.eql(['SALES', 'LISTINGS', 'ASKING_RENTS', 'ACHIEVED_RENTS', 'INVENTORY', 'DEMAND']));",
+              "pm.test('sections copy the services: status, source, months', () => { pm.expect(s('SALES').status).to.eql(j.prices.sales.status); pm.expect(s('SALES').source).to.eql(j.prices.sales.source); pm.expect(s('SALES').monthsWithData).to.eql(j.prices.sales.months); pm.expect(s('LISTINGS').status).to.eql(j.prices.listings.status); pm.expect(s('ASKING_RENTS').status).to.eql(j.prices.rents.asking.status); pm.expect(s('INVENTORY').totalIndicators).to.eql(j.inventoryDemand.inventory.length); pm.expect(s('DEMAND').totalIndicators).to.eql(j.inventoryDemand.demand.length); });",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });",
+              "pm.test('every section that is not AVAILABLE says why', () => j.sections.filter(x => x.status !== 'AVAILABLE').forEach(x => pm.expect(x.statusReason, x.section).to.be.a('string').and.not.empty));",
+              "pm.test('not COMPLETE', () => pm.expect(j.status).to.not.eql('COMPLETE'));",
+              "pm.test('no invented figure for a section that is not AVAILABLE', () => { if (j.prices.sales.status !== 'AVAILABLE') pm.expect(j.prices.sales.latestMedianSalePrice).to.eql(null); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{insufficientZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{insufficientZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "07 Empty data: market without observations (200, NO_DATA)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('six sections in order', () => pm.expect(j.sections.map(x => x.section)).to.eql(['SALES', 'LISTINGS', 'ASKING_RENTS', 'ACHIEVED_RENTS', 'INVENTORY', 'DEMAND']));",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });",
+              "pm.test('every section that is not AVAILABLE says why', () => j.sections.filter(x => x.status !== 'AVAILABLE').forEach(x => pm.expect(x.statusReason, x.section).to.be.a('string').and.not.empty));",
+              "pm.test('status NO_DATA', () => pm.expect(j.status).to.eql('NO_DATA'));",
+              "pm.test('coverage never zero months of data', () => ['SALES', 'LISTINGS'].forEach(n => pm.expect(s(n).monthsWithData === null || s(n).monthsWithData === 0, n).to.be.true));",
+              "pm.test('no section AVAILABLE', () => j.sections.forEach(x => pm.expect(x.status).to.not.eql('AVAILABLE')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{emptyZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{emptyZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "08 Rents: asking and achieved are separate sections (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('asking rent section copies its block', () => { pm.expect(s('ASKING_RENTS').status).to.eql(j.prices.rents.asking.status); pm.expect(s('ASKING_RENTS').latestDataDate).to.eql(j.prices.rents.asking.periodEnd); });",
+              "pm.test('achieved rent section copies its block', () => pm.expect(s('ACHIEVED_RENTS').status).to.eql(j.prices.rents.achieved.status));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{rentZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{rentZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "09 Any role: the admin reads a county (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('marketId', () => pm.expect(j.marketId).to.eql('COUNTY-' + pm.collectionVariables.get('countyFips')));",
+              "pm.test('six sections in order', () => pm.expect(j.sections.map(x => x.section)).to.eql(['SALES', 'LISTINGS', 'ASKING_RENTS', 'ACHIEVED_RENTS', 'INVENTORY', 'DEMAND']));",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });",
+              "pm.test('every section that is not AVAILABLE says why', () => j.sections.filter(x => x.status !== 'AVAILABLE').forEach(x => pm.expect(x.statusReason, x.section).to.be.a('string').and.not.empty));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/COUNTY-{{countyFips}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "COUNTY-{{countyFips}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10 Any level: a state (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const s = n => j.sections.find(x => x.section === n);",
+              "pm.test('marketId STATE-FL', () => pm.expect(j.marketId).to.eql('STATE-FL'));",
+              "pm.test('six sections in order', () => pm.expect(j.sections.map(x => x.section)).to.eql(['SALES', 'LISTINGS', 'ASKING_RENTS', 'ACHIEVED_RENTS', 'INVENTORY', 'DEMAND']));",
+              "pm.test('status follows the sections', () => { const v = j.sections.map(x => x.status); const want = v.every(x => x === 'AVAILABLE') ? 'COMPLETE' : v.some(x => x === 'AVAILABLE' || x === 'PARTIAL') ? 'PARTIAL' : v.some(x => x === 'INSUFFICIENT_DATA') ? 'INSUFFICIENT_DATA' : 'NO_DATA'; pm.expect(j.status).to.eql(want); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/STATE-fl/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "STATE-fl",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "11 Invalid input: no level in the id (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));",
+              "pm.test('message names the format', () => pm.expect(pm.response.json().message).to.include('COUNTY-12086'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/{{countyFips}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "{{countyFips}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "12 Invalid input: unknown level (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/TOWN-{{availableZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "TOWN-{{availableZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "13 Invalid input: code does not fit the level (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));",
+              "pm.test('message from the statistic service', () => pm.expect(pm.response.json().message).to.include('ZIP'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-3313/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-3313",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "14 Invalid input: only from (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary?from=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ],
+          "query": [
+            {
+              "key": "from",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "15 Invalid input: to before from (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary?from=2026-06-01&to=2026-01-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ],
+          "query": [
+            {
+              "key": "from",
+              "value": "2026-06-01"
+            },
+            {
+              "key": "to",
+              "value": "2026-01-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "16 Invalid input: date not yyyy-MM-dd (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('ApiError 400', () => pm.expect(pm.response.json().status).to.eql(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary?from=01/01/2026&to=2026-06-30",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ],
+          "query": [
+            {
+              "key": "from",
+              "value": "01/01/2026"
+            },
+            {
+              "key": "to",
+              "value": "2026-06-30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "17 No token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "18 Only the summary is open under /api/markets: trends (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 403', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/ZIP-{{availableZip}}/trends",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "ZIP-{{availableZip}}",
+            "trends"
+          ]
+        }
+      }
+    }
+  ]
+}

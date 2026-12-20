@@ -3,12 +3,14 @@ package com.geointelli.ai.property.service.controller;
 import com.geointelli.ai.property.service.dto.LenderApplicationPipelineCardDTO;
 import com.geointelli.ai.property.service.dto.LenderApprovedFundedCardDTO;
 import com.geointelli.ai.property.service.dto.LenderCollateralExposureCardDTO;
+import com.geointelli.ai.property.service.dto.LenderDashboardDTO;
 import com.geointelli.ai.property.service.dto.MortgageContextCardDTO;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.LenderApplicationPipelineCardService;
 import com.geointelli.ai.property.service.service.LenderApprovedFundedService;
 import com.geointelli.ai.property.service.service.LenderCollateralExposureCardService;
 import com.geointelli.ai.property.service.service.LenderDashboardMortgageContextService;
+import com.geointelli.ai.property.service.service.LenderDashboardService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,7 +28,7 @@ import java.time.LocalDate;
 
 /**
  * Bank or lender dashboard (SCRUM-87). Each card has its own endpoint so it can be verified alone;
- * the composed lender dashboard is added by SCRUM-117.
+ * {@code GET /api/dashboards/lender} returns the four cards together (SCRUM-117).
  */
 @RestController
 @RequestMapping("/api/dashboards/lender")
@@ -38,6 +40,7 @@ public class LenderDashboardController {
     private final LenderApprovedFundedService approvedFundedService;
     private final LenderApplicationPipelineCardService applicationPipelineService;
     private final LenderCollateralExposureCardService collateralExposureService;
+    private final LenderDashboardService dashboardService;
     private final CurrentUserService currentUser;
 
     /**
@@ -124,5 +127,37 @@ public class LenderDashboardController {
     public ResponseEntity<LenderCollateralExposureCardDTO> collateralExposure(@RequestParam Long organizationId) {
         Long actor = currentUser.getCurrentUserEntity().getId();
         return ResponseEntity.ok(collateralExposureService.getCard(actor, organizationId));
+    }
+
+    /**
+     * Composed lender dashboard: the four cards of one organization in one response.
+     *
+     * @param organizationId organization the current user belongs to
+     * @param fromDate       first day of the approved and funded card (UTC, included); both dates or none for the
+     *                       current month
+     * @param toDate         last day of the approved and funded card (UTC, included)
+     * @param mortgageInputs optional inputs of the mortgage context card, as for /mortgage-context
+     * @return 200 with the dashboard (OK, EMPTY or PARTIAL); 400 if organizationId is missing, not a number or not
+     *         positive, the period is invalid or the mortgage inputs are partial or out of range; 401 without a
+     *         bearer token; 403 without the lender role; 404 if the organization is missing or the user is not a
+     *         member; 503 if none of the three organization cards could be loaded
+     */
+    @GetMapping
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Composed lender dashboard", description = "The four lender cards for organizationId "
+            + "(membership required), each as returned by its own endpoint: applicationPipeline, approvedFunded "
+            + "(over fromDate..toDate, the current UTC month without dates), collateralExposure and mortgageContext "
+            + "(for the mortgage inputs given, UNAVAILABLE without any). The input and the membership are checked "
+            + "before any card is loaded. A card that cannot be loaded has status ERROR and null figures, never 0, "
+            + "and is listed in failedCards; the dashboard is then PARTIAL and the other cards are kept. 503 when "
+            + "none of the three organization cards can be loaded.")
+    public ResponseEntity<LenderDashboardDTO> dashboard(
+            @RequestParam Long organizationId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @ParameterObject MortgageCalculationRequest mortgageInputs) {
+        Long actor = currentUser.getCurrentUserEntity().getId();
+        return ResponseEntity.ok(dashboardService.getDashboard(actor, organizationId, fromDate, toDate,
+                mortgageInputs));
     }
 }

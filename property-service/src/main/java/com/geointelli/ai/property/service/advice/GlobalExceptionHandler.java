@@ -101,6 +101,31 @@ public class GlobalExceptionHandler {
                 .build());
     }
 
+    /** A path that no endpoint serves (for example an unknown sub-path under an allowed prefix): 404, not 500. */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleNoRoute(org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiError.builder()
+                .status(404)
+                .error("Not Found")
+                .message("No endpoint for this path")
+                .timestamp(Instant.now())
+                .build());
+    }
+
+    /** An existing path called with a method it does not support: 405 with the Allow header, not 500. */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiError> handleMethodNotAllowed(
+            org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .headers(ex.getHeaders())
+                .body(ApiError.builder()
+                        .status(405)
+                        .error("Method Not Allowed")
+                        .message(ex.getMethod() + " is not supported for this path")
+                        .timestamp(Instant.now())
+                        .build());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleGeneric(Exception ex, HttpServletRequest request) {
         return internalError("Internal Server Error", ex, request);

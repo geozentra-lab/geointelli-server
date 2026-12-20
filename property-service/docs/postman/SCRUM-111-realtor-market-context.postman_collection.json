@@ -1,0 +1,1417 @@
+{
+  "info": {
+    "name": "SCRUM-111 Realtor dashboard: market and comparable context card",
+    "description": "Manual checks for GET /api/dashboards/realtor/market-context. See docs/realtor-market-context-card.md. Local test databases only. Before running, set propertyId (a property of the county dataFips, which must have market evidence, for example the SCRUM-135 test rows of Palm Beach 12099) and leadPropertyId (any other property); neither may be in an open deal or lead of user A. Users A and B need the realtor role and B must have no open deal or lead; user C must not have that role. Run in order with the Collection Runner: a client, a deal and two leads are created, then cancelled or closed; they cannot be deleted through the API. Passwords are empty: set them in your local environment and never commit them.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "userA",
+      "value": "dash_user_a"
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": "dash_user_b"
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "userC",
+      "value": ""
+    },
+    {
+      "key": "passwordC",
+      "value": ""
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "leadPropertyId",
+      "value": ""
+    },
+    {
+      "key": "dataFips",
+      "value": "12099"
+    },
+    {
+      "key": "crmClientId",
+      "value": ""
+    },
+    {
+      "key": "dealId",
+      "value": ""
+    },
+    {
+      "key": "leadOther",
+      "value": ""
+    },
+    {
+      "key": "leadSame",
+      "value": ""
+    },
+    {
+      "key": "cardSections",
+      "value": ""
+    },
+    {
+      "key": "cardComparables",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    },
+    {
+      "key": "tokenC",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Token for user A, realtor (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userA}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordA}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 Token for user B, realtor without open records",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userB}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordB}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Token for a user without the realtor role",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenC', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userC}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordC}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Empty data: user B has no open deal or lead (200, UNAVAILABLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('UNAVAILABLE, NO_ACTIVE_PROPERTY', () => { pm.expect(j.status).to.eql('UNAVAILABLE'); pm.expect(j.unavailableReason).to.eql('NO_ACTIVE_PROPERTY'); pm.expect(j.error).to.be.a('string').and.not.empty; pm.expect(j.activePropertyCount).to.eql(0); pm.expect(j.properties).to.eql([]); pm.expect(j.markets).to.eql([]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ]
+        }
+      }
+    },
+    {
+      "name": "05 The property is in no open record of user A yet (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found in your open deals and leads'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{propertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{propertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "06 Setup: create a client",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('crmClientId', pm.response.json().id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/clients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "clients"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\": \"SCRUM-111 client\", \"phone\": \"305-555-0111\"}"
+        }
+      }
+    },
+    {
+      "name": "07 Setup: create a lead on leadPropertyId",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('leadOther', pm.response.json().id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/leads",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "leads"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientId\": {{crmClientId}}, \"propertyId\": {{leadPropertyId}}, \"title\": \"SCRUM-111 lead\", \"source\": \"MANUAL\"}"
+        }
+      }
+    },
+    {
+      "name": "08 Success: the property of a lead (200, OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('comes from the lead', () => { const p = j.properties[0]; pm.expect(j.properties.length).to.eql(1); pm.expect(p.source).to.eql('LEAD'); pm.expect(String(p.recordId)).to.eql(String(v('leadOther'))); pm.expect(p.stage).to.eql('NEW'); pm.expect(p.recordLink).to.eql('/api/leads/' + v('leadOther')); });",
+              "pm.test('every property has its market or the reason why not', () => j.properties.forEach(p => { const m = j.markets.find(x => x.countyId === p.countyId); if (p.countyId === null) pm.expect(p.marketUnavailableReason).to.eql('NO_COUNTY'); else { pm.expect(m, 'market').to.be.an('object'); pm.expect(p.marketUnavailableReason).to.eql(m.unavailableReason); pm.expect(m.summary === null).to.eql(m.status === 'UNAVAILABLE'); } }));",
+              "pm.test('every property has its comparables status, dates and link', () => j.properties.forEach(p => { const c = p.comparables; pm.expect(c.link).to.eql('/api/properties/id/' + p.propertyId + '/comparables'); pm.expect(c.status).to.be.oneOf(['COMPARABLES_FOUND', 'INSUFFICIENT_DATA']); pm.expect(c.saleDateFrom).to.be.a('string'); pm.expect(c.saleDateTo).to.be.a('string'); }));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{leadPropertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{leadPropertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "09 Setup: create a deal on propertyId",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('dealId', pm.response.json().id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transactions",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transactions"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"SCRUM-111 deal\", \"clientId\": {{crmClientId}}, \"propertyId\": {{propertyId}}}"
+        }
+      }
+    },
+    {
+      "name": "10 Setup: create a lead on the same property",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('leadSame', pm.response.json().id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/leads",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "leads"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"clientId\": {{crmClientId}}, \"propertyId\": {{propertyId}}, \"title\": \"SCRUM-111 lead\", \"source\": \"MANUAL\"}"
+        }
+      }
+    },
+    {
+      "name": "11 Success: the deal wins over the lead; market with its period (200, OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('comes from the deal', () => { const p = j.properties[0]; pm.expect(j.properties.length).to.eql(1); pm.expect(p.source).to.eql('DEAL'); pm.expect(String(p.recordId)).to.eql(String(v('dealId'))); pm.expect(p.stage).to.eql('PROSPECT'); pm.expect(p.recordLink).to.eql('/api/transactions/' + v('dealId')); });",
+              "pm.test('every property has its market or the reason why not', () => j.properties.forEach(p => { const m = j.markets.find(x => x.countyId === p.countyId); if (p.countyId === null) pm.expect(p.marketUnavailableReason).to.eql('NO_COUNTY'); else { pm.expect(m, 'market').to.be.an('object'); pm.expect(p.marketUnavailableReason).to.eql(m.unavailableReason); pm.expect(m.summary === null).to.eql(m.status === 'UNAVAILABLE'); } }));",
+              "pm.test('every property has its comparables status, dates and link', () => j.properties.forEach(p => { const c = p.comparables; pm.expect(c.link).to.eql('/api/properties/id/' + p.propertyId + '/comparables'); pm.expect(c.status).to.be.oneOf(['COMPARABLES_FOUND', 'INSUFFICIENT_DATA']); pm.expect(c.saleDateFrom).to.be.a('string'); pm.expect(c.saleDateTo).to.be.a('string'); }));",
+              "pm.test('market of the county', () => { const m = j.markets[0]; pm.expect(j.markets.length).to.eql(1); pm.expect(m.marketId).to.eql('COUNTY-' + v('dataFips')); pm.expect(m.status).to.eql('OK'); pm.expect(m.periodFrom).to.be.a('string'); pm.expect(m.periodTo).to.be.a('string'); const d = m.summary.sections.map(s => s.latestDataDate).filter(Boolean).sort(); pm.expect(m.latestDataDate).to.eql(d[d.length - 1]); });",
+              "pm.collectionVariables.set('cardSections', JSON.stringify(j.markets[0].summary.sections));",
+              "pm.collectionVariables.set('cardComparables', JSON.stringify(j.properties[0].comparables));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{propertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{propertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "12 Same sections as the market summary endpoint (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('sections identical to the card', () => pm.expect(j.sections).to.eql(JSON.parse(v('cardSections'))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/markets/COUNTY-{{dataFips}}/summary",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "markets",
+            "COUNTY-{{dataFips}}",
+            "summary"
+          ]
+        }
+      }
+    },
+    {
+      "name": "13 Same status, count and dates as the comparables endpoint (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('identical to the card', () => { const c = JSON.parse(v('cardComparables')); pm.expect(c.status).to.eql(j.status); pm.expect(c.foundCount).to.eql(j.consideredCandidates); pm.expect(c.minimumCount).to.eql(j.minimumCandidates); pm.expect(c.saleDateFrom).to.eql(j.saleDateFrom); pm.expect(c.saleDateTo).to.eql(j.asOfDate); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{propertyId}}/comparables",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{propertyId}}",
+            "comparables"
+          ]
+        }
+      }
+    },
+    {
+      "name": "14 Success: my properties, deals first, each once (200, OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('scope and count', () => { pm.expect(j.scope).to.eql('CURRENT_USER'); pm.expect(j.generatedAt).to.be.a('string'); pm.expect(j.status).to.eql('OK'); pm.expect(j.activePropertyCount).to.be.at.least(2); pm.expect(j.properties.length).to.eql(Math.min(5, j.activePropertyCount)); });",
+              "pm.test('the newest deal is first, deals before leads', () => { const s = j.properties.map(p => p.source); pm.expect(String(j.properties[0].recordId)).to.eql(String(v('dealId'))); pm.expect(s).to.eql([...s].sort()); });",
+              "pm.test('no property and no county twice', () => { const p = j.properties.map(x => x.propertyId), m = j.markets.map(x => x.countyId); pm.expect(new Set(p).size).to.eql(p.length); pm.expect(new Set(m).size).to.eql(m.length); });",
+              "pm.test('every property has its market or the reason why not', () => j.properties.forEach(p => { const m = j.markets.find(x => x.countyId === p.countyId); if (p.countyId === null) pm.expect(p.marketUnavailableReason).to.eql('NO_COUNTY'); else { pm.expect(m, 'market').to.be.an('object'); pm.expect(p.marketUnavailableReason).to.eql(m.unavailableReason); pm.expect(m.summary === null).to.eql(m.status === 'UNAVAILABLE'); } }));",
+              "pm.test('every property has its comparables status, dates and link', () => j.properties.forEach(p => { const c = p.comparables; pm.expect(c.link).to.eql('/api/properties/id/' + p.propertyId + '/comparables'); pm.expect(c.status).to.be.oneOf(['COMPARABLES_FOUND', 'INSUFFICIENT_DATA']); pm.expect(c.saleDateFrom).to.be.a('string'); pm.expect(c.saleDateTo).to.be.a('string'); }));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?limit=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "15 limit=1 keeps the first property (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('one property, total kept', () => { pm.expect(j.properties.length).to.eql(1); pm.expect(j.activePropertyCount).to.be.at.least(2); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?limit=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "16 Ownership: user B asks for a property of user A (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found in your open deals and leads'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{propertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{propertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "17 Ownership: user B still gets an empty card (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('nothing of user A', () => pm.expect(j.properties).to.eql([]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ]
+        }
+      }
+    },
+    {
+      "name": "18 Unknown property: same answer (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found in your open deals and leads'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId=999999999",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "999999999"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "19 Invalid input: limit=0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('limit must be between 1 and 5, got 0'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?limit=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "20 Invalid input: limit=6 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('limit must be between 1 and 5, got 6'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?limit=6",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "21 Invalid input: propertyId=0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('propertyId must be positive, got 0'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "22 Invalid input: propertyId=abc (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId=abc",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "abc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "23 User without the realtor role (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 403', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenC}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ]
+        }
+      }
+    },
+    {
+      "name": "24 No token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ]
+        }
+      }
+    },
+    {
+      "name": "25 Invalid token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer invalid"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ]
+        }
+      }
+    },
+    {
+      "name": "26 Cancel the deal",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/transactions/{{dealId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "transactions",
+            "{{dealId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"stage\": \"CANCELLED\"}"
+        }
+      }
+    },
+    {
+      "name": "27 The property now comes from its lead (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json(); const v = k => pm.collectionVariables.get(k);",
+              "pm.test('comes from the lead', () => { const p = j.properties[0]; pm.expect(j.properties.length).to.eql(1); pm.expect(p.source).to.eql('LEAD'); pm.expect(String(p.recordId)).to.eql(String(v('leadSame'))); pm.expect(p.stage).to.eql('NEW'); pm.expect(p.recordLink).to.eql('/api/leads/' + v('leadSame')); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{propertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{propertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "28 Close the lead on the same property",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/leads/{{leadSame}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "leads",
+            "{{leadSame}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"stage\": \"LOST\"}"
+        }
+      }
+    },
+    {
+      "name": "29 Without an open record the property is gone (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found in your open deals and leads'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{propertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{propertyId}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "30 Cleanup: close the lead on leadPropertyId",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/leads/{{leadOther}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "leads",
+            "{{leadOther}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"stage\": \"LOST\"}"
+        }
+      }
+    },
+    {
+      "name": "31 Cleanup checked: that property is gone too (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found in your open deals and leads'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/realtor/market-context?propertyId={{leadPropertyId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "realtor",
+            "market-context"
+          ],
+          "query": [
+            {
+              "key": "propertyId",
+              "value": "{{leadPropertyId}}"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

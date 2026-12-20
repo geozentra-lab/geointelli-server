@@ -26,7 +26,7 @@ public record LenderApplicationPipelineCardDTO(
         @Schema(description = "Period the counts cover")
         ReportingPeriod reportingPeriod,
         @Schema(description = "Number of applications, the sum of every stage", example = "9")
-        long totalApplications,
+        Long totalApplications,
         @Schema(description = "Every supported stage in pipeline order, 0 included")
         List<StageCount> stages,
         @Schema(description = "How the figures are built")

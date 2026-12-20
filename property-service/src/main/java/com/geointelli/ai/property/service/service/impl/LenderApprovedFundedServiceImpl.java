@@ -57,25 +57,9 @@ public class LenderApprovedFundedServiceImpl implements LenderApprovedFundedServ
         // Membership first: a foreign organization is the same 404 as a missing one
         organizations.requireAccess(actor, organizationId, false);
         Instant generatedAt = clock.instant();
-
-        // Period: both dates or none (current UTC month)
-        if ((fromDate == null) != (toDate == null)) {
-            throw new IllegalArgumentException("fromDate and toDate must be given together");
-        }
-        if (fromDate == null) {
-            LocalDate today = generatedAt.atZone(ZoneOffset.UTC).toLocalDate();
-            fromDate = today.withDayOfMonth(1);
-            toDate = today.withDayOfMonth(today.lengthOfMonth());
-        }
-        if (fromDate.isAfter(toDate)) {
-            throw new IllegalArgumentException("fromDate must not be after toDate");
-        }
-        if (fromDate.isBefore(MIN_DATE) || toDate.isAfter(MAX_DATE)) {
-            throw new IllegalArgumentException("fromDate and toDate must be between " + MIN_DATE + " and " + MAX_DATE);
-        }
-        Instant from = fromDate.atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant to = toDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
-
+        Period period = resolvePeriod(fromDate, toDate, generatedAt);
+        Instant from = period.fromDate().atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant to = period.toDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
         // Approved: one count and amount over all loan types
         long approvedCount = 0;
@@ -104,11 +88,35 @@ public class LenderApprovedFundedServiceImpl implements LenderApprovedFundedServ
         }
         String status = approvedCount == 0 && fundedCount == 0
                 ? LenderApprovedFundedCardDTO.STATUS_EMPTY : LenderApprovedFundedCardDTO.STATUS_OK;
-        return new LenderApprovedFundedCardDTO(organizationId, "USD", status, null, generatedAt,
-                new Period(fromDate, toDate, LenderApprovedFundedCardDTO.TIME_ZONE),
+
+        return new LenderApprovedFundedCardDTO(organizationId, "USD", status, null, generatedAt, period,
                 new LenderApprovedFundedCardDTO.AmountTotal(approvedCount, money(approvedAmount)),
                 new LenderApprovedFundedCardDTO.AmountTotal(fundedCount, money(fundedAmount)),
                 List.copyOf(mix), NOTE);
+    }
+
+    @Override
+    public Period resolvePeriod(LocalDate fromDate, LocalDate toDate) {
+        return resolvePeriod(fromDate, toDate, clock.instant());
+    }
+
+    /** Period: both dates or none (the UTC month of now), in order, within 1900-01-01 to 9999-12-31. */
+    private static Period resolvePeriod(LocalDate fromDate, LocalDate toDate, Instant now) {
+        if ((fromDate == null) != (toDate == null)) {
+            throw new IllegalArgumentException("fromDate and toDate must be given together");
+        }
+        if (fromDate == null) {
+            LocalDate today = now.atZone(ZoneOffset.UTC).toLocalDate();
+            fromDate = today.withDayOfMonth(1);
+            toDate = today.withDayOfMonth(today.lengthOfMonth());
+        }
+        if (fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("fromDate must not be after toDate");
+        }
+        if (fromDate.isBefore(MIN_DATE) || toDate.isAfter(MAX_DATE)) {
+            throw new IllegalArgumentException("fromDate and toDate must be between " + MIN_DATE + " and " + MAX_DATE);
+        }
+        return new Period(fromDate, toDate, LenderApprovedFundedCardDTO.TIME_ZONE);
     }
 
     private static BigDecimal zeroIfNull(BigDecimal value) {
