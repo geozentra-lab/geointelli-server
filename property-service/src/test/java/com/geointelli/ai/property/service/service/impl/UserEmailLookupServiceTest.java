@@ -21,6 +21,7 @@ import com.geointelli.ai.property.service.mapper.UserMapper;
 import com.geointelli.ai.property.service.repository.LenderOrganizationMemberRepository;
 import com.geointelli.ai.property.service.repository.LenderOrganizationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.KeycloakRoleService;
 
 /** Finding an account by email: for the admin, and for the owner of a lender organization who adds a member. */
 class UserEmailLookupServiceTest {
@@ -30,7 +31,7 @@ class UserEmailLookupServiceTest {
     private final LenderOrganizationMemberRepository members = mock(LenderOrganizationMemberRepository.class);
     private final UserServiceImpl userService = new UserServiceImpl(users, mapper);
     private final LenderOrganizationServiceImpl organizationService =
-        new LenderOrganizationServiceImpl(organizations, members, users);
+        new LenderOrganizationServiceImpl(organizations, members, users, mock(KeycloakRoleService.class));
     private final User colleague = new User();
 
     @BeforeEach

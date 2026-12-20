@@ -1,12 +1,18 @@
 package com.geointelli.ai.property.service.service.impl;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.time.Instant;
 import java.util.List;
 import java.util.Collections;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -21,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
@@ -34,8 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.*;
 import com.geointelli.ai.property.service.entity.LenderApplicationStage;
+import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.mapper.LenderApplicationMapper;
 import com.geointelli.ai.property.service.service.LenderApplicationImportService;
+import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import com.geointelli.ai.property.service.service.LenderApplicationService;
 import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import jakarta.validation.Validation;
@@ -66,6 +75,7 @@ class LenderApplicationServiceImplTest {
     @Autowired private LenderApplicationImportService imports;
     @Autowired private LenderOrganizationService organizations;
     @Autowired private JdbcTemplate jdbc;
+    @MockBean private KeycloakRoleService keycloak;
     private Long org;
 
     @BeforeAll
@@ -75,7 +85,10 @@ class LenderApplicationServiceImplTest {
             assertTrue(url.startsWith("jdbc:h2:mem:lender-test") ||
                 (url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/lender_test")),
                 "Only a disposable loopback lender_test database is allowed");
-            jdbc.execute("CREATE TABLE users(id BIGINT PRIMARY KEY)");
+            jdbc.execute("CREATE TABLE users(id BIGINT PRIMARY KEY, keycloak_user_id VARCHAR(255), "
+                + "username VARCHAR(255), email VARCHAR(255), first_name VARCHAR(255), last_name VARCHAR(255), "
+                + "persona VARCHAR(40), onboarding_completed_at TIMESTAMP WITH TIME ZONE, created_at TIMESTAMP, "
+                + "updated_at TIMESTAMP)");
             jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY)");
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V24__add_lender_applications.sql"));
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V36__add_lender_application_loan_type.sql"));
@@ -89,7 +102,10 @@ class LenderApplicationServiceImplTest {
         jdbc.update("DELETE FROM lender_organizations");
         jdbc.update("DELETE FROM properties");
         jdbc.update("DELETE FROM users");
-        jdbc.update("INSERT INTO users VALUES(7),(8),(9)");
+        jdbc.update("INSERT INTO users(id, keycloak_user_id, email, first_name, last_name) VALUES "
+            + "(7, 'kc-7', 'owner@bank.example', 'Olga', 'Owner'), (8, 'kc-8', 'colleague@bank.example', 'Cleo', "
+            + "'Banks'), (9, 'kc-9', 'investor@example.com', 'Ivan', 'Vest')");
+        when(keycloak.realmRoles(anyString())).thenReturn(Set.of("lender", "default-roles-geozentra"));
         jdbc.update("INSERT INTO properties VALUES(100)");
         org = organizations.create(7L, " Test lender ").id();
     }
@@ -140,13 +156,34 @@ class LenderApplicationServiceImplTest {
         status(HttpStatus.NOT_FOUND, () -> applications.get(8L, org, value.id()));
         organizations.addMember(7L, org, 8L);
         organizations.addMember(7L, org, 8L);
-        assertEquals(List.of(7L, 8L), organizations.members(8L, org));
+        verify(keycloak, times(1)).realmRoles("kc-8");
+        assertEquals(List.of(new LenderMemberDTO(7L, "owner@bank.example", "Olga", "Owner", true),
+            new LenderMemberDTO(8L, "colleague@bank.example", "Cleo", "Banks", false)), organizations.members(8L, org));
         assertEquals(value.id(), applications.get(8L, org, value.id()).id());
         status(HttpStatus.FORBIDDEN, () -> organizations.addMember(8L, org, 9L));
         organizations.removeMember(7L, org, 8L);
         status(HttpStatus.NOT_FOUND, () -> applications.list(8L, org, 0, 20, null));
         assertEquals(value.id(), applications.get(7L, org, value.id()).id());
         status(HttpStatus.CONFLICT, () -> organizations.removeMember(7L, org, 7L));
+    }
+
+    @Test
+    void accountWithoutTheLenderRoleOrWithKeycloakDownIsNotAdded() {
+        when(keycloak.realmRoles("kc-9")).thenReturn(Set.of("investor", "default-roles-geozentra"));
+        var refused = assertThrows(ResponseStatusException.class, () -> organizations.addMember(7L, org, 9L));
+        assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
+        assertEquals("This account is not a lender account.", refused.getReason());
+
+        when(keycloak.realmRoles("kc-8")).thenThrow(KeycloakRoleException.unavailable("Keycloak could not be reached"));
+        status(HttpStatus.SERVICE_UNAVAILABLE, () -> organizations.addMember(7L, org, 8L));
+
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM lender_organization_members", Integer.class));
+        assertEquals(List.of(new LenderMemberDTO(7L, "owner@bank.example", "Olga", "Owner", true)),
+            organizations.members(7L, org));
+        status(HttpStatus.NOT_FOUND, () -> applications.list(9L, org, 0, 20, null));
+        status(HttpStatus.NOT_FOUND, () -> organizations.addMember(7L, org, 404L));
+        organizations.addMember(7L, org, 7L);
+        verify(keycloak, never()).realmRoles("kc-7");
     }
 
     @Test
