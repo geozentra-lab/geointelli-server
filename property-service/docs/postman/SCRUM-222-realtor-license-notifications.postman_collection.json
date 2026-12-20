@@ -1,0 +1,479 @@
+{
+  "info": {
+    "name": "SCRUM-222 Realtor license verified notification",
+    "description": "The applicant is notified in the app and by email when an admin approves their realtor license. Variables: baseUrl (property-service), notificationsUrl (notification-service), admin_token (Keycloak realm role admin), realtor_token (a signed-in user with no pending or verified submission). Run in order. The RabbitMQ-stopped check and the email check are in docs/realtor-license-notifications.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Realtor submits a license (setup, SCRUM-200)",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/realtor-license",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "realtor-license"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{realtor_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"licenseHolderName\": \"Jane Doe\",\n  \"licensingState\": \"FL\",\n  \"licenseNumber\": \"SL3456789\",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Creates the pending submission. The realtor account must have no pending or verified submission."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('submissionId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Inbox before approval: no license notification",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{realtor_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_VERIFIED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('nothing about this submission yet', () => pm.expect(notices.length).to.eql(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Admin approves the submission",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/realtor-license-verifications/{{submissionId}}/approve",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "realtor-license-verifications",
+            "{{submissionId}}",
+            "approve"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"registrySource\": \"Florida DBPR licensee search\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('VERIFIED', () => pm.expect(pm.response.json().status).to.eql('VERIFIED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Inbox shows exactly one license notification",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{realtor_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Waits 10 s first. Then check the email: the realtor's mailbox, or notification_email_deliveries (cadence ACCOUNT, status ACCEPTED). See docs/realtor-license-notifications.md."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the approval and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_VERIFIED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('exactly one notification', () => pm.expect(notices.length).to.eql(1));",
+              "const n = notices[0];",
+              "pm.test('title and message', () => {",
+              "  pm.expect(n.title).to.eql('Your realtor license is verified');",
+              "  pm.expect(n.message).to.include('FL realtor license SL3456789 was verified on');",
+              "  pm.expect(n.read).to.eql(false);",
+              "});",
+              "pm.test('no alert rule, saved search or property', () => {",
+              "  pm.expect(n.alertRuleId).to.eql(null); pm.expect(n.savedSearchId).to.eql(null); pm.expect(n.propertyId).to.eql(null);",
+              "});",
+              "pm.test('payload has the license, not the reviewer', () => {",
+              "  pm.expect(n.payload.licensingState).to.eql('FL');",
+              "  pm.expect(n.payload.licenseNumber).to.eql('SL3456789');",
+              "  pm.expect(n.payload.decidedAt).to.be.a('string');",
+              "  const text = JSON.stringify(n.payload);",
+              "  pm.expect(text).to.not.include('registrySource'); pm.expect(text).to.not.include('reviewedBy');",
+              "});",
+              "pm.collectionVariables.set('licenseNotificationId', n.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Realtor marks it read",
+      "request": {
+        "method": "PATCH",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications/{{licenseNotificationId}}",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications",
+            "{{licenseNotificationId}}"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{realtor_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"read\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('read', () => pm.expect(pm.response.json().read).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Admin approves again (409, nothing sent)",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/realtor-license-verifications/{{submissionId}}/approve",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "realtor-license-verifications",
+            "{{submissionId}}",
+            "approve"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"registrySource\": \"Florida DBPR licensee search\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));",
+              "pm.test('says already decided', () => pm.expect(JSON.stringify(pm.response.json())).to.include('already decided'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Inbox still shows one license notification",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{realtor_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the approval and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_VERIFIED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('still exactly one', () => pm.expect(notices.length).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "notificationsUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "admin_token",
+      "value": ""
+    },
+    {
+      "key": "realtor_token",
+      "value": ""
+    },
+    {
+      "key": "submissionId",
+      "value": ""
+    },
+    {
+      "key": "licenseNotificationId",
+      "value": ""
+    }
+  ]
+}
