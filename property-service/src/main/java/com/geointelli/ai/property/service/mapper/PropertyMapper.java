@@ -23,8 +23,9 @@ import com.geointelli.ai.property.service.entity.Property;
         LandMapper.class,
         SaleMapper.class,
         TaxMapper.class,
-        ParcelMapper.class
-    }, 
+        ParcelMapper.class,
+        QualifiedSaleHistoryMapper.class
+    },
     config = IgnoreUnmappedMapperConfig.class
 )
 public interface PropertyMapper {
@@ -35,6 +36,8 @@ public interface PropertyMapper {
     @Mapping(target = "stateCode", source = "county.state.code")
     @Mapping(target = "stateName", source = "county.state.name")
     @Mapping(target = "parentPropertyId", source = "parentProperty.id")
+    // SCRUM-228: the sale history holds the qualified market sales only, newest first.
+    @Mapping(target = "sales", source = "property", qualifiedByName = QualifiedSaleHistoryMapper.QUALIFIED_SALES)
     PropertyDTO toDTO(Property property);
     
     @Mapping(target = "county", ignore = true)

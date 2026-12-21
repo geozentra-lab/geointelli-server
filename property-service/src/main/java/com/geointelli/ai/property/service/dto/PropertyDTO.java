@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 @Data
@@ -79,6 +80,11 @@ public class PropertyDTO {
 
     private List<LandDTO> lands;
 
+    @Schema(description = "Sale history: qualified (real, arm's-length market) sales only, newest first. Transfers "
+        + "between relatives, deeds under $10,000, foreclosures, corrective deeds, multi-parcel sales and sales with a "
+        + "blank or unknown qualification code are left out, by the reviewed per-county rules of "
+        + "market/sale-qualification-codes.csv. Empty when the county has no qualification rules. See "
+        + "docs/property-sale-history.md.")
     private List<SaleDTO> sales;
 
     private List<TaxDTO> taxes;
