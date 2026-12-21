@@ -105,6 +105,31 @@ public class ListingJdbcRepository {
             WHERE id IN (:ids)
             """;
 
+    /**
+     * Adds an observation (V72, SCRUM-122) for each listing the import wrote whose status or asking price differs from
+     * its latest observation, or that has none yet (a new listing). Rows the import only confirmed or marked as seen
+     * keep their {@code last_import_id}, so they are not read here. The values are those stored after the import: an
+     * asking price kept from an earlier record (the UPDATE keeps it when the new record has none) is not a change.
+     */
+    private static final String OBSERVE = """
+            INSERT INTO listing_observations (listing_id, import_id, listing_status, asking_price, source_updated_at,
+                                              collected_at, created_at)
+            SELECT l.id, l.last_import_id, l.listing_status, l.asking_price, l.source_updated_at, l.collected_at, :now
+            FROM listings l
+            LEFT JOIN LATERAL (
+                SELECT o.listing_status, o.asking_price
+                FROM listing_observations o
+                WHERE o.listing_id = l.id
+                ORDER BY o.id DESC
+                LIMIT 1
+            ) last ON TRUE
+            WHERE l.last_import_id = :importId
+              AND (last.listing_status IS NULL
+                   OR last.listing_status <> l.listing_status
+                   OR last.asking_price IS DISTINCT FROM l.asking_price)
+            ORDER BY l.id
+            """;
+
     private static final String STORED = """
             SELECT id, source_property_id, source_listing_id, source_updated_at, collected_at, content_hash
             FROM listings
@@ -207,6 +232,19 @@ public class ListingJdbcRepository {
     /** Updates stored listings (by id), in batches. */
     public void update(String sourceCode, List<Write> listings, Instant collectedAt, long importId, Instant now) {
         write(UPDATE, sourceCode, listings, collectedAt, importId, now);
+    }
+
+    /**
+     * Records the price and status changes written by one import in {@code listing_observations} (V72). Call it after
+     * {@link #insert} and {@link #update}, in the same transaction, so an import and its observations are stored
+     * together or not at all.
+     *
+     * @param importId the import that wrote the listings
+     * @param now      creation time of the observations
+     * @return the number of observations added
+     */
+    public int observe(long importId, Instant now) {
+        return jdbc.update(OBSERVE, new MapSqlParameterSource("importId", importId).addValue("now", utc(now)));
     }
 
     /**
