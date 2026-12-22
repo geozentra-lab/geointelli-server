@@ -25,9 +25,15 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
 
+/**
+ * A property. Its parcel number ({@code folio}) is unique per county and town: {@code uq_properties_county_folio}
+ * (V69) is a unique index on {@code (county_id, folio, subdivision_id) NULLS NOT DISTINCT WHERE folio IS NOT NULL}.
+ * Where a county has no towns (Florida, Arizona), {@code subdivision_id} is empty and the folio stays unique per
+ * county; in Connecticut two towns of a region may use the same folio (SCRUM-224, SCRUM-226).
+ */
 @Entity
 @Table(name = "properties", uniqueConstraints = @UniqueConstraint(
-    name = "uq_properties_county_folio", columnNames = {"county_id", "folio"}))
+    name = "uq_properties_county_folio", columnNames = {"county_id", "folio", "subdivision_id"}))
 @Getter
 @Setter
 @ToString
@@ -46,6 +52,15 @@ public class Property extends AuditableEntity {
     @JoinColumn(name = "county_id")
     @ToString.Exclude
     private County county;
+
+    /**
+     * The town that assesses the property, where its county has towns (Connecticut); null elsewhere. Not the plat
+     * {@link #subdivision} below.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "subdivision_id")
+    @ToString.Exclude
+    private CountySubdivision countySubdivision;
 
     private String parentFolio;
 

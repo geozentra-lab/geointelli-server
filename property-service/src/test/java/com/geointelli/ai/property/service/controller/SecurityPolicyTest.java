@@ -83,7 +83,8 @@ class SecurityPolicyTest {
                 .andExpect(status().isOk());
         // property reads added after SCRUM-94 branched: forecast, price divergence, risk section, market evidence
         for (String path : List.of("/api/properties/id/1/forecast", "/api/properties/id/1/price-divergence",
-                "/api/properties/id/1/location-intelligence/risk", "/api/market-evidence")) {
+                "/api/properties/id/1/location-intelligence/risk", "/api/market-evidence",
+                "/api/properties/id/1/listings")) {
             mvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(status().isOk());
         }
         // SCRUM-204: any account may request a role and follow its own requests
@@ -230,10 +231,11 @@ class SecurityPolicyTest {
             "PATCH,/api/saved-searches/7", "DELETE,/api/saved-searches/7", "GET,/api/alerts", "POST,/api/alerts",
             "GET,/api/alerts/7/monitoring", "POST,/api/alerts/7/evaluate", "GET,/api/contact-requests/professionals",
             "POST,/api/contact-requests", "GET,/api/contact-requests/7", "GET,/api/recommendations",
+            "GET,/api/dashboards/user",
             "GET,/api/dashboards/user/favorites", "GET,/api/dashboards/user/activity",
             "GET,/api/dashboards/user/affordability", "GET,/api/dashboards/user/alerts",
             "GET,/api/dashboards/user/saved-searches", "GET,/api/dashboards/user/target-market",
-            "GET,/api/markets/COUNTY-12086/summary" })
+            "GET,/api/markets/COUNTY-12086/summary", "GET,/api/properties/id/7/listings" })
     void personalRoutesStillNeedLogin(String method, String path) throws Exception {
         HttpMethod verb = HttpMethod.valueOf(method);
         mvc.perform(request(verb, path)).andExpect(status().isUnauthorized());

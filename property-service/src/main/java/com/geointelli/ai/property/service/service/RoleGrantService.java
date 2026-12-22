@@ -29,7 +29,10 @@ public interface RoleGrantService {
                          Long decidedByUserId);
 
     /**
-     * Revokes a realm role in Keycloak, then records it. Same parameters and failures as {@link #grant}.
+     * Revokes a realm role in Keycloak, records it, then ends all of the user's Keycloak sessions so their refresh
+     * token is refused; an access token issued before keeps working until it expires. Same parameters and failures as
+     * {@link #grant}. Ending the sessions comes after the role is removed and recorded: when it fails the revocation
+     * still succeeds and the failure is only logged.
      *
      * @return the recorded event
      */
@@ -47,7 +50,8 @@ public interface RoleGrantService {
 
     /**
      * Revokes a realm role on an admin's decision; the admin is the user behind the bearer token. The newest
-     * approved role request of that user and role, if any, becomes REVOKED.
+     * approved role request of that user and role, if any, becomes REVOKED. The user's Keycloak sessions are ended as
+     * in {@link #revoke}.
      *
      * @param userId the user losing the role
      * @param role   investor, realtor or lender
@@ -60,7 +64,8 @@ public interface RoleGrantService {
 
     /**
      * Revokes the realtor role GeoZentra granted to users who no longer have a verified license valid today (UTC).
-     * Each user is handled in its own transaction: one Keycloak failure does not stop the others.
+     * Each user is handled in its own transaction: one Keycloak failure does not stop the others. Each revoked user's
+     * Keycloak sessions are ended as in {@link #revoke}; a user whose sessions could not be ended counts as revoked.
      *
      * @return how many users were checked, revoked and failed
      */

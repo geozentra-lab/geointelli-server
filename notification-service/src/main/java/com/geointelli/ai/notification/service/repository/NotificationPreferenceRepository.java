@@ -27,7 +27,7 @@ public interface NotificationPreferenceRepository extends JpaRepository<Notifica
             + "((p.next_email_at<=:now AND EXISTS(SELECT 1 FROM notification_email_queue q JOIN notifications n ON n.id=q.notification_id "
             + "WHERE q.recipient_keycloak_id=p.recipient_keycloak_id AND q.status='PENDING' AND "
             + "((n.event_type='NEW_MATCH' AND p.new_match_enabled) OR (n.event_type='CONTACT_REQUEST' AND p.contact_request_enabled) OR (n.event_type='VALUATION_CHANGED' AND p.valuation_changed_enabled)))) "
-            + "OR EXISTS(SELECT 1 FROM notification_email_deliveries d WHERE d.recipient_keycloak_id=p.recipient_keycloak_id AND d.status='RETRY' AND d.next_attempt_at<=:now)) "
+            + "OR EXISTS(SELECT 1 FROM notification_email_deliveries d WHERE d.recipient_keycloak_id=p.recipient_keycloak_id AND d.status='RETRY' AND d.next_attempt_at<=:now AND d.cadence<>'ACCOUNT')) "
             + "ORDER BY p.next_email_at,p.recipient_keycloak_id LIMIT 1 FOR UPDATE OF p SKIP LOCKED", nativeQuery = true)
     Optional<NotificationPreference> lockNextDue(@Param("now") Instant now);
 }
