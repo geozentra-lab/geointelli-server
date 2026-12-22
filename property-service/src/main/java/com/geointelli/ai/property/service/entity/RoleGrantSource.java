@@ -4,7 +4,10 @@ package com.geointelli.ai.property.service.entity;
 public enum RoleGrantSource {
     /** Admin approval of a role request (source_id: role_requests.id). */
     ROLE_REQUEST,
-    /** Granted at once on request: the role is in onboarding.self-service-roles (source_id: role_requests.id). */
+    /**
+     * Granted at once on request: the role is in onboarding.self-service-roles and the token's e-mail was verified
+     * (source_id: role_requests.id).
+     */
     SELF_SERVICE,
     /** Admin approval of a realtor license (source_id: realtor_license_verifications.id). */
     REALTOR_LICENSE,
