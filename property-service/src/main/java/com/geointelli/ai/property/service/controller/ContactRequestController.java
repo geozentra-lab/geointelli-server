@@ -17,6 +17,7 @@ import com.geointelli.ai.property.service.dto.PropertyContactRequest;
 import com.geointelli.ai.property.service.service.ContactRequestService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,8 @@ public class ContactRequestController {
         + "An existing professional-owned client with the same email is reused without overwriting their details; "
         + "phone-only submissions do not infer client identity. First submission returns 201, identical requester/key/input "
         + "returns 200 with the same request and lead. Different input with the same key returns 409. "
+        + "The professional must hold a verified, unexpired license in the property's state (SCRUM-250); otherwise, "
+        + "or when the property has no county, 404 Professional not found, the same answer as for an inactive realtor. "
         + "Request, consent, lead/activity and delivery event commit together. No email is sent by this endpoint. "
         + "status SUBMITTED means saved; deliveryStatus PENDING/SENT/FAILED describes broker publication. SENT does not "
         + "prove consumer storage or email delivery. Publisher is opt-in through CONTACT_REQUEST_PUBLISHER_ENABLED.")
@@ -57,11 +60,17 @@ public class ContactRequestController {
     @Operation(summary = "List selectable registered professionals", description = "Authenticated, paginated active "
         + "realtors, newest ID first: a VERIFIED license valid today and a realtor role GeoZentra has not revoked "
         + "since (SCRUM-204); page >=0, size 1-100. Returns only local user ID and display name; no private "
-        + "email, phone or Keycloak subject.")
-    public CrmPageDTO<ContactProfessionalDTO> professionals(@RequestParam(defaultValue = "0") int page,
+        + "email, phone or Keycloak subject. With propertyId (SCRUM-250), only realtors whose verified, unexpired "
+        + "license is in the property's state (county, then state code); 400 for a propertyId that is not positive, "
+        + "404 for an unknown property, and an empty page for a property without a county. Without propertyId, "
+        + "every active realtor.")
+    public CrmPageDTO<ContactProfessionalDTO> professionals(
+            @Parameter(description = "Optional property the user wants to contact a realtor about (SCRUM-250)")
+            @RequestParam(required = false) Long propertyId,
+            @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         currentUser.getCurrentUserEntity();
-        return contacts.professionals(page, size);
+        return contacts.professionals(propertyId, page, size);
     }
 
     @GetMapping("/{id}")

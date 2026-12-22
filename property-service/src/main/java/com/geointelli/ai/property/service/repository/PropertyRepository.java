@@ -43,6 +43,20 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
      */
     Optional<Property> findByFolioAndCounty_Id(String folio, Long countyId);
 
+    /**
+     * Two-letter code of the state the property lies in, through its county (SCRUM-250).
+     *
+     * @param id property ID
+     * @return the state code, or empty when the property does not exist or has no county
+     */
+    @Query(value = """
+        SELECT s.code FROM properties p
+        JOIN counties c ON c.id = p.county_id
+        JOIN states s ON s.id = c.state_id
+        WHERE p.id = :id
+        """, nativeQuery = true)
+    Optional<String> findStateCode(@Param("id") Long id);
+
     /** Every property of the county with this folio, whatever its town: several only where the county has towns. */
     List<Property> findAllByFolioAndCounty_Id(String folio, Long countyId);
 

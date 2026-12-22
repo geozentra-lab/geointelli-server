@@ -2,7 +2,7 @@
   "info": {
     "name": "SCRUM-204 Onboarding role grants",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 6 revokes the lender role again (200, or 503 with role management off), so the collection can be re-run with the same account after refreshing access_token.\n\nData created: role requests and grant history of the ordinary account, kept as history."
+    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 6 revokes the lender role again (200, or 503 with role management off), so the collection can be re-run with the same account after refreshing access_token.\n\nData created: role requests and grant history of the ordinary account, kept as history.\n\nFolder 8 (SCRUM-250) checks the realtor directory and contact requests by the property's state; its variables are listed in the folder description."
   },
   "auth": {
     "type": "bearer",
@@ -45,6 +45,30 @@
     },
     {
       "key": "onboarded_at",
+      "value": ""
+    },
+    {
+      "key": "fl_property_id",
+      "value": ""
+    },
+    {
+      "key": "other_property_id",
+      "value": ""
+    },
+    {
+      "key": "no_county_property_id",
+      "value": ""
+    },
+    {
+      "key": "fl_only_realtor_id",
+      "value": ""
+    },
+    {
+      "key": "other_state_only_realtor_id",
+      "value": ""
+    },
+    {
+      "key": "two_state_realtor_id",
       "value": ""
     }
   ],
@@ -911,6 +935,335 @@
             "method": "GET",
             "header": [],
             "url": "{{base_url}}/api/admin/role-requests",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Licensed in the property's state (SCRUM-250)",
+      "description": "GET /api/contact-requests/professionals?propertyId= lists only active realtors whose verified, unexpired license is in the property's state (county, then state code); POST /api/contact-requests refuses others with the same 404 'Professional not found' as an inactive realtor. Needs: access_token (any signed-in account that is not one of the realtors below), fl_property_id (a Florida property), other_property_id (a property in another state), no_county_property_id (a property without a county), fl_only_realtor_id, other_state_only_realtor_id and two_state_realtor_id (active realtors licensed in Florida only, in the other state only, and in both). Runs on its own: newman run ... --folder \"8. Licensed in the property's state (SCRUM-250)\".",
+      "item": [
+        {
+          "name": "Florida property: Florida-licensed realtors only",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId={{fl_property_id}}&page=0&size=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ids = pm.response.json().content.map(x => x.id);",
+                  "pm.test('the two-state realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('two_state_realtor_id'))));",
+                  "pm.test('the Florida-only realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('fl_only_realtor_id'))));",
+                  "pm.test('the other-state-only realtor is not listed', () => pm.expect(ids).to.not.include(Number(pm.variables.get('other_state_only_realtor_id'))));",
+                  "pm.test('newest first', () => pm.expect(ids).to.eql([...ids].sort((a, b) => b - a)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Other-state property: that state's realtors only",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId={{other_property_id}}&page=0&size=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ids = pm.response.json().content.map(x => x.id);",
+                  "pm.test('the two-state realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('two_state_realtor_id'))));",
+                  "pm.test('the other-state-only realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('other_state_only_realtor_id'))));",
+                  "pm.test('the Florida-only realtor is not listed', () => pm.expect(ids).to.not.include(Number(pm.variables.get('fl_only_realtor_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Without propertyId: every active realtor, as before",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?page=0&size=100"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const ids = pm.response.json().content.map(x => x.id);",
+                  "pm.test('realtors of both states are listed', () => { pm.expect(ids).to.include(Number(pm.variables.get('fl_only_realtor_id'))); pm.expect(ids).to.include(Number(pm.variables.get('other_state_only_realtor_id'))); pm.expect(ids).to.include(Number(pm.variables.get('two_state_realtor_id'))); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Paging and shape unchanged",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId={{other_property_id}}&page=0&size=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('same page fields', () => pm.expect(Object.keys(r).sort()).to.eql(['content', 'page', 'size', 'totalElements', 'totalPages']));",
+                  "pm.test('one item of a larger total', () => { pm.expect(r.content.length).to.eql(1); pm.expect(r.totalElements).to.be.at.least(2); pm.expect(r.totalPages).to.eql(r.totalElements); });",
+                  "pm.test('only id and name', () => pm.expect(Object.keys(r.content[0]).sort()).to.eql(['id', 'name']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Property without a county: empty page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId={{no_county_property_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('no realtor', () => { pm.expect(r.content).to.eql([]); pm.expect(r.totalElements).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown property: 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId=999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Property not found', () => pm.expect(pm.response.text()).to.include('Property not found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "propertyId 0: 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId=0"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "propertyId not a number: 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId=abc"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact an other-state-only realtor about a Florida property: 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "scrum250-other-state-realtor"
+              }
+            ],
+            "url": "{{base_url}}/api/contact-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propertyId\": {{fl_property_id}},\n  \"professionalUserId\": {{other_state_only_realtor_id}},\n  \"contactName\": \"Postman Buyer\",\n  \"contactEmail\": \"buyer@example.com\",\n  \"message\": \"SCRUM-250 check\",\n  \"consent\": true,\n  \"consentVersion\": \"property-contact-v1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('same answer as an inactive realtor', () => pm.expect(pm.response.text()).to.include('Professional not found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact a Florida-only realtor about the other-state property: 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "scrum250-fl-only-realtor"
+              }
+            ],
+            "url": "{{base_url}}/api/contact-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propertyId\": {{other_property_id}},\n  \"professionalUserId\": {{fl_only_realtor_id}},\n  \"contactName\": \"Postman Buyer\",\n  \"contactEmail\": \"buyer@example.com\",\n  \"message\": \"SCRUM-250 check\",\n  \"consent\": true,\n  \"consentVersion\": \"property-contact-v1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Professional not found', () => pm.expect(pm.response.text()).to.include('Professional not found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact any realtor about a property without a county: 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "scrum250-no-county"
+              }
+            ],
+            "url": "{{base_url}}/api/contact-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propertyId\": {{no_county_property_id}},\n  \"professionalUserId\": {{two_state_realtor_id}},\n  \"contactName\": \"Postman Buyer\",\n  \"contactEmail\": \"buyer@example.com\",\n  \"message\": \"SCRUM-250 check\",\n  \"consent\": true,\n  \"consentVersion\": \"property-contact-v1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Professional not found', () => pm.expect(pm.response.text()).to.include('Professional not found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact the two-state realtor about the other-state property: 201, or 200 on a re-run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "scrum250-two-state-realtor"
+              }
+            ],
+            "url": "{{base_url}}/api/contact-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propertyId\": {{other_property_id}},\n  \"professionalUserId\": {{two_state_realtor_id}},\n  \"contactName\": \"Postman Buyer\",\n  \"contactEmail\": \"buyer@example.com\",\n  \"message\": \"SCRUM-250 check\",\n  \"consent\": true,\n  \"consentVersion\": \"property-contact-v1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201 or 200 (same key replayed)', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Anonymous: 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/contact-requests/professionals?propertyId={{fl_property_id}}",
             "auth": {
               "type": "noauth"
             }
