@@ -459,7 +459,7 @@
               }
             ],
             "url": "{{baseUrl}}/api/lender/applications/import?organizationId={{organizationId}}",
-            "description": "200. Good row commits (or is UNCHANGED on retry); row 2 is REJECTED/INVALID_ROW.",
+            "description": "200. Good row commits (or is UNCHANGED on retry); row 2 is REJECTED/INVALID_ROW with a message naming the field and the amount rule.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"source\": \"POSTMAN_PARTNER\",\n  \"rows\": [\n    {\n      \"externalId\": \"demo-good\",\n      \"applicantName\": \"Valid\",\n      \"requestedAmount\": 100000,\n      \"currency\": \"USD\",\n      \"stage\": \"DRAFT\"\n    },\n    {\n      \"externalId\": \"demo-invalid\",\n      \"applicantName\": \"Invalid\",\n      \"requestedAmount\": -5,\n      \"currency\": \"USD\",\n      \"stage\": \"DRAFT\"\n    }\n  ]\n}",
@@ -477,7 +477,43 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Bad row reported safely\", () => { const v=pm.response.json(); pm.expect(v.rejected).to.eql(1); pm.expect(v.rows[1].errorCode).to.eql(\"INVALID_ROW\"); });"
+                  "pm.test(\"Bad row reported safely\", () => { const v=pm.response.json(); pm.expect(v.rejected).to.eql(1); pm.expect(v.rows[1].errorCode).to.eql(\"INVALID_ROW\"); });",
+                  "pm.test(\"Rejection says why\", () => { const v=pm.response.json(); pm.expect(v.rows[1].message).to.eql(\"requestedAmount: must be positive, at most 100,000,000, with at most two decimals\"); pm.expect(v.rows[0].message).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Row above the amount limit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/lender/applications/import?organizationId={{organizationId}}",
+            "description": "200, not 400: only the row with requestedAmount 99,999,999,999,999 (above the 100,000,000 limit) is REJECTED/INVALID_ROW with the reason; the good row commits (or is UNCHANGED on retry).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source\": \"POSTMAN_PARTNER\",\n  \"rows\": [\n    {\n      \"externalId\": \"demo-good\",\n      \"applicantName\": \"Valid\",\n      \"requestedAmount\": 100000,\n      \"currency\": \"USD\",\n      \"stage\": \"DRAFT\"\n    },\n    {\n      \"externalId\": \"demo-above-limit\",\n      \"applicantName\": \"Above the limit\",\n      \"requestedAmount\": 99999999999999,\n      \"currency\": \"USD\",\n      \"stage\": \"DRAFT\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Only the row above the limit is rejected, with the reason\", () => { const v=pm.response.json(); pm.expect(v.rejected).to.eql(1); pm.expect(v.rows[0].status).to.not.eql(\"REJECTED\"); pm.expect(v.rows[1].status).to.eql(\"REJECTED\"); pm.expect(v.rows[1].errorCode).to.eql(\"INVALID_ROW\"); pm.expect(v.rows[1].message).to.eql(\"requestedAmount: must be positive, at most 100,000,000, with at most two decimals\"); pm.expect(v.rows[1].applicationId).to.eql(null); });"
                 ]
               }
             }
@@ -550,7 +586,113 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Names the field and the rule\", () => pm.expect(pm.response.json().message).to.eql(\"requestedAmount: must be positive, at most 100,000,000, with at most two decimals\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Amount above the limit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/lender/applications?organizationId={{organizationId}}",
+            "description": "400; no row created. The limit is 100,000,000 USD (inclusive).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"applicantName\": \"Above the limit\",\n  \"requestedAmount\": 99999999999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Names the field and the limit\", () => pm.expect(pm.response.json().message).to.eql(\"requestedAmount: must be positive, at most 100,000,000, with at most two decimals\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update amount above the limit",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/lender/applications/{{applicationId}}?organizationId={{organizationId}}",
+            "description": "400 before any other check (also on the funded workflow application); nothing changes. Omitted amounts are not checked.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestedAmount\": 99999999999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Names the field and the limit\", () => pm.expect(pm.response.json().message).to.eql(\"requestedAmount: must be positive, at most 100,000,000, with at most two decimals\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approved amount above the limit",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/lender/applications/{{applicationId}}?organizationId={{organizationId}}",
+            "description": "400; a status change that records an amount follows the same rule.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stage\": \"APPROVED\",\n  \"approvedAmount\": 100000000.01\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Names the field and the limit\", () => pm.expect(pm.response.json().message).to.eql(\"approvedAmount: must be positive, at most 100,000,000, with at most two decimals\"));"
                 ]
               }
             }
