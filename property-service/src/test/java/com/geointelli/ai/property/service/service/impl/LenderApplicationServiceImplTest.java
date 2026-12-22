@@ -6,11 +6,13 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Collections;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.hibernate.validator.HibernateValidator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +61,11 @@ import jakarta.validation.ValidatorFactory;
 class LenderApplicationServiceImplTest {
     @TestConfiguration
     static class Beans {
-        @Bean(destroyMethod = "close") ValidatorFactory validatorFactory() { return Validation.buildDefaultValidatorFactory(); }
+        // English, so the limit in amount messages has comma separators on every machine
+        @Bean(destroyMethod = "close") ValidatorFactory validatorFactory() {
+            return Validation.byProvider(HibernateValidator.class).configure().defaultLocale(Locale.ENGLISH)
+                .buildValidatorFactory();
+        }
         @Bean Validator validator(ValidatorFactory factory) { return factory.getValidator(); }
     }
     @Autowired private LenderApplicationService applications;
@@ -291,6 +297,89 @@ class LenderApplicationServiceImplTest {
         assertNull(result.rows().get(1).applicationId());
         assertEquals(2, applications.pipeline(7L, org).total());
         assertEquals(2, batch(row("A", LenderApplicationStage.DRAFT), row("C", LenderApplicationStage.SUBMITTED)).unchanged());
+    }
+
+    private static final String AMOUNT_RULE = "must be positive, at most 100,000,000, with at most two decimals";
+    private static final BigDecimal ABOVE_LIMIT = new BigDecimal("99999999999999");
+
+    private LenderApplicationImportRequest.Row draft(String id, BigDecimal requestedAmount) {
+        return new LenderApplicationImportRequest.Row(id, "Applicant", null, null, requestedAmount, "USD",
+            LenderApplicationStage.DRAFT, null, null, null, null, null, null);
+    }
+
+    @Test
+    void importRejectsOnlyTheRowWithAnAmountAboveTheLimitAndSaysWhy() {
+        var result = batch(row("A", LenderApplicationStage.DRAFT), draft("B", ABOVE_LIMIT),
+            draft("C", new BigDecimal("100000000")));
+        assertEquals(2, result.created());
+        assertEquals(1, result.rejected());
+        var rejected = result.rows().get(1);
+        assertEquals(2, rejected.row());
+        assertEquals("REJECTED", rejected.status());
+        assertEquals("INVALID_ROW", rejected.errorCode());
+        assertEquals("requestedAmount: " + AMOUNT_RULE, rejected.message());
+        assertNull(rejected.applicationId());
+        assertNull(result.rows().get(0).errorCode());
+        assertNull(result.rows().get(0).message());
+        // The limit itself is accepted
+        assertEquals(new BigDecimal("100000000.00"),
+            applications.get(7L, org, result.rows().get(2).applicationId()).requestedAmount());
+        assertEquals(2, applications.pipeline(7L, org).total());
+    }
+
+    @Test
+    void importNamesEveryAmountOfARowAboveTheLimit() {
+        var row = new LenderApplicationImportRequest.Row("F", "Applicant", null, null, ABOVE_LIMIT, "USD",
+            LenderApplicationStage.FUNDED, ABOVE_LIMIT, ABOVE_LIMIT, Instant.parse("2020-01-01T00:00:00Z"),
+            Instant.parse("2020-01-02T00:00:00Z"), null, null);
+        var result = batch(row);
+        assertEquals(1, result.rejected());
+        assertEquals("approvedAmount: " + AMOUNT_RULE + "; fundedAmount: " + AMOUNT_RULE + "; requestedAmount: "
+            + AMOUNT_RULE, result.rows().get(0).message());
+        assertEquals(0, applications.pipeline(7L, org).total());
+    }
+
+    @Test
+    void otherRejectedImportRowsSayWhyToo() {
+        var result = batch(row("A", LenderApplicationStage.SUBMITTED), row("A", LenderApplicationStage.DRAFT));
+        assertEquals("INVALID_TRANSITION", result.rows().get(1).errorCode());
+        assertEquals("Unsupported application transition: SUBMITTED -> DRAFT", result.rows().get(1).message());
+        assertEquals("Approval requires approvedAmount and approvedAt",
+            batch(row("B", LenderApplicationStage.APPROVED)).rows().get(0).message());
+    }
+
+    @Test
+    void storedAmountAboveTheLimitStaysReadableAndEditable() {
+        // Like an application saved before the limit existed
+        var value = create();
+        jdbc.update("UPDATE lender_applications SET requested_amount=? WHERE id=?", ABOVE_LIMIT, value.id());
+        assertEquals(new BigDecimal("99999999999999.00"), applications.get(7L, org, value.id()).requestedAmount());
+        assertEquals(new BigDecimal("99999999999999.00"),
+            applications.pipeline(7L, org).stages().get(LenderApplicationStage.DRAFT).requestedAmount());
+
+        // Updates that do not send an amount still work; the stored amount is not checked against the limit
+        var notes = new LenderApplicationUpdateRequest();
+        notes.setNotes("Amount to be corrected");
+        assertEquals("Amount to be corrected", applications.update(7L, org, value.id(), notes).notes());
+        assertEquals(LenderApplicationStage.SUBMITTED,
+            applications.update(7L, org, value.id(), stage(LenderApplicationStage.SUBMITTED)).stage());
+
+        // Sending an amount within the limit corrects it
+        var fix = new LenderApplicationUpdateRequest();
+        fix.setRequestedAmount(new BigDecimal("250000"));
+        assertEquals(new BigDecimal("250000.00"), applications.update(7L, org, value.id(), fix).requestedAmount());
+    }
+
+    @Test
+    void importedSnapshotAboveTheLimitIsRejectedUntilThePartnerCorrectsIt() {
+        Long id = batch(row("A", LenderApplicationStage.DRAFT)).rows().get(0).applicationId();
+        jdbc.update("UPDATE lender_applications SET requested_amount=? WHERE id=?", ABOVE_LIMIT, id);
+        var resent = batch(draft("A", ABOVE_LIMIT));
+        assertEquals(1, resent.rejected());
+        assertEquals("requestedAmount: " + AMOUNT_RULE, resent.rows().get(0).message());
+        assertEquals(new BigDecimal("99999999999999.00"), applications.get(7L, org, id).requestedAmount());
+        assertEquals(1, batch(row("A", LenderApplicationStage.DRAFT)).updated());
+        assertEquals(new BigDecimal("300000.00"), applications.get(7L, org, id).requestedAmount());
     }
 
     @Test
