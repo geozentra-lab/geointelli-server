@@ -2,6 +2,7 @@ package com.geointelli.ai.property.service.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -9,6 +10,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
+import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
 import com.geointelli.ai.property.service.entity.RoleGrantEvent;
 import com.geointelli.ai.property.service.entity.RoleGrantSource;
@@ -42,6 +45,7 @@ class RoleGrantServiceImplTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private RoleGrantServiceImpl service;
     private User user;
+    private User admin;
 
     @BeforeEach
     void setUp() {
@@ -50,8 +54,9 @@ class RoleGrantServiceImplTest {
         user = new User();
         user.setId(7L);
         user.setKeycloakUserId("kc-7");
-        User admin = new User();
+        admin = new User();
         admin.setId(1L);
+        admin.setEmail("admin@test.invalid");
         when(currentUser.getCurrentUserEntity()).thenReturn(admin);
         when(users.findById(7L)).thenReturn(Optional.of(user));
         when(events.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -99,7 +104,55 @@ class RoleGrantServiceImplTest {
         assertThat(event.sourceId()).isEqualTo(50L);
         assertThat(event.reason()).isEqualTo("Organization closed");
         assertThat(event.decidedByUserId()).isEqualTo(1L);
+        // SCRUM-239: the deciding admin is the current user, so their e-mail needs no lookup
+        assertThat(event.decidedByEmail()).isEqualTo("admin@test.invalid");
+        verify(users, never()).findAllById(any());
         assertThat(approved.getStatus()).isEqualTo(RoleRequestStatus.REVOKED);
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: the history names each deciding admin by e-mail in one query; automatic rows have none")
+    void historyNamesDecidersByEmail() {
+        User otherAdmin = new User();
+        otherAdmin.setId(2L);
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(
+            event(13L, RoleGrantAction.REVOKE, RoleGrantSource.LICENSE_EXPIRY, null),
+            event(12L, RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION, 2L),
+            event(11L, RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST, 1L),
+            event(10L, RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST, 1L)));
+        when(users.findAllById(any())).thenReturn(List.of(admin, otherAdmin));
+
+        List<RoleGrantEventDTO> history = service.history(7L);
+
+        verify(users).findAllById(Set.of(1L, 2L));
+        assertThat(history).extracting(RoleGrantEventDTO::id, RoleGrantEventDTO::decidedByUserId,
+                RoleGrantEventDTO::decidedByEmail)
+            .containsExactly(
+                tuple(13L, null, null),
+                tuple(12L, 2L, null),
+                tuple(11L, 1L, "admin@test.invalid"),
+                tuple(10L, 1L, "admin@test.invalid"));
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: a history of automatic decisions only does not query users for e-mails")
+    void historyWithoutDecidersSkipsLookup() {
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(
+            event(13L, RoleGrantAction.REVOKE, RoleGrantSource.LICENSE_EXPIRY, null)));
+
+        assertThat(service.history(7L)).extracting(RoleGrantEventDTO::decidedByEmail).containsExactly((String) null);
+        verify(users, never()).findAllById(any());
+    }
+
+    private static RoleGrantEvent event(long id, RoleGrantAction action, RoleGrantSource source, Long decidedBy) {
+        RoleGrantEvent event = new RoleGrantEvent();
+        event.setId(id);
+        event.setUserId(7L);
+        event.setRole("realtor");
+        event.setAction(action);
+        event.setSource(source);
+        event.setDecidedByUserId(decidedBy);
+        return event;
     }
 
     @Test

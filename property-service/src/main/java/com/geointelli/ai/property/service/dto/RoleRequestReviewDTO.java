@@ -18,11 +18,13 @@ import com.geointelli.ai.property.service.entity.RoleRequestStatus;
  * @param decisionReason   the admin's reason
  * @param decidedByUserId  deciding admin (the applicant for a cancellation); null while PENDING or for an automatic
  *                         investor grant
+ * @param decidedByEmail   account e-mail of the user in decidedByUserId (SCRUM-239); null when decidedByUserId is
+ *                         null or the account has none
  * @param createdAt        when it was requested
  * @param decidedAt        when it was decided; null while PENDING
  */
 @Schema(description = "A role request in the admin review queue")
 public record RoleRequestReviewDTO(Long id, Long userId, String applicantEmail, String role, RoleRequestStatus status,
                                    String organizationName, String note, String decisionReason, Long decidedByUserId,
-                                   Instant createdAt, Instant decidedAt) {
+                                   String decidedByEmail, Instant createdAt, Instant decidedAt) {
 }

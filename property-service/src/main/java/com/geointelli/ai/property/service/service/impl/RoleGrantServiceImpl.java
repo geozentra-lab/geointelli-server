@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -75,7 +76,13 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     @Transactional(readOnly = true)
     public List<RoleGrantEventDTO> history(Long userId) {
         requireUser(userId);
-        return events.findByUserIdOrderByIdDesc(userId).stream().map(RoleGrantServiceImpl::toDTO).toList();
+        List<RoleGrantEvent> rows = events.findByUserIdOrderByIdDesc(userId);
+        // SCRUM-239: one query for the e-mails of every deciding admin in the history
+        Map<Long, String> emails = EmailsByUserId.byId(users,
+            rows.stream().map(RoleGrantEvent::getDecidedByUserId).toList());
+        return rows.stream()
+            .map(event -> toDTO(event, EmailsByUserId.of(emails, event.getDecidedByUserId())))
+            .toList();
     }
 
     @Override
@@ -88,7 +95,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("reason is required");
         }
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         User user = requireUser(userId);
         // the role request that gave the role, if it came from one (realtor roles come from a license)
         var approved = requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
@@ -99,7 +107,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             request.setStatus(RoleRequestStatus.REVOKED);
             requests.save(request);
         });
-        return toDTO(event);
+        // the deciding admin is the current user: their e-mail is already loaded
+        return toDTO(event, admin.getEmail());
     }
 
     @Override
@@ -150,9 +159,9 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User " + userId + " not found"));
     }
 
-    static RoleGrantEventDTO toDTO(RoleGrantEvent event) {
+    static RoleGrantEventDTO toDTO(RoleGrantEvent event, String decidedByEmail) {
         return new RoleGrantEventDTO(event.getId(), event.getUserId(), event.getRole(), event.getAction(),
-            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(),
+            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(), decidedByEmail,
             event.getCreatedAt());
     }
 }

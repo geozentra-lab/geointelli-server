@@ -168,6 +168,24 @@ The current user's requests, newest first; one of them (404 when missing or anot
 
 All routes are under `/api/users/me/**` and `/api/admin/**`, so the SCRUM-94 route rules cover them unchanged.
 
+### Who decided (SCRUM-239)
+
+A role request in the admin routes carries `decidedByEmail` next to `decidedByUserId`, and a role grant
+history row carries `decidedByEmail` next to its `decidedByUserId`: the account e-mail of that user, so the
+admin pages can show who decided. It is null when `decidedByUserId` is null (a PENDING request, an automatic
+grant, a license expiry revocation) or when that account has no e-mail. For a cancelled request it is the
+applicant's own e-mail. The fields were added; nothing was removed.
+
+```json
+{ "id": 50, "userId": 7, "applicantEmail": "jane@example.test", "role": "lender", "status": "APPROVED",
+  "organizationName": "Acme Mortgage", "note": null, "decisionReason": "Checked NMLS",
+  "decidedByUserId": 1, "decidedByEmail": "admin@example.test",
+  "createdAt": "2026-11-25T10:00:00Z", "decidedAt": "2026-11-25T10:05:00Z" }
+```
+
+The e-mails are read without one query per row: a page of requests and a user's whole history each read
+them in one query, and an approve, reject or revoke response uses the e-mail of the signed-in admin.
+
 ## Adding a lender organization member
 
 The owner of an organization finds the colleague by exact email first, then adds them by id:

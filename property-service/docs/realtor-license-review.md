@@ -116,6 +116,7 @@ again; the rejected row stays as history and appears in this list with its decis
   "status": "VERIFIED",
   "decisionMethod": "MANUAL",
   "reviewedByUserId": 3,
+  "reviewedByEmail": "admin@example.test",
   "decidedAt": "2026-11-16T10:15:30.123456Z",
   "registrySource": "Florida DBPR licensee search",
   "rejectionReason": null,
@@ -128,7 +129,10 @@ again; the rejected row stays as history and appears in this list with its decis
 ```
 
 `applicantEmail` is the account e-mail of the applicant (null if the account has none), distinct from
-the submitted `workEmail`. The `autoCheck*` fields are always null today; they are reserved for a future
+the submitted `workEmail`. `reviewedByEmail` (SCRUM-239) is the account e-mail of the admin in
+`reviewedByUserId`, so the admin pages can show who decided; it is null while pending, for an automatic
+decision or when that account has no e-mail. The list reads the e-mails of applicants and reviewers of a
+whole page in one query. The `autoCheck*` fields are always null today; they are reserved for a future
 automatic registry check and shown so an admin would see its finding when it exists.
 
 ## Review checklist for the admin

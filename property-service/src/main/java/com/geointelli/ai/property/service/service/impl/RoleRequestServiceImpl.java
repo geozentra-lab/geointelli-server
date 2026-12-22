@@ -2,11 +2,12 @@ package com.geointelli.ai.property.service.service.impl;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -170,24 +171,23 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         } else {
             rows = requests.findAllByOrderByIdDesc(pageable);
         }
-        // one query for the applicant e-mails of the whole page instead of one per row
-        Map<Long, String> emails = users.findAllById(
-                rows.getContent().stream().map(RoleRequest::getUserId).collect(Collectors.toSet()))
-            .stream().filter(u -> u.getEmail() != null)
-            .collect(Collectors.toMap(User::getId, User::getEmail, (a, b) -> a));
-        return PageResponse.from(rows.map(row -> toReviewDTO(row, emails.get(row.getUserId()))));
+        // one query for the e-mails of the whole page (applicants and, SCRUM-239, deciders) instead of one per row
+        Map<Long, String> emails = EmailsByUserId.byId(users, rows.getContent().stream()
+            .flatMap(row -> Stream.of(row.getUserId(), row.getDecidedByUserId())).toList());
+        return PageResponse.from(rows.map(row -> toReviewDTO(row, emails)));
     }
 
     @Override
     @Transactional(readOnly = true)
     public RoleRequestReviewDTO get(Long id) {
         RoleRequest row = requests.findById(requirePositive(id)).orElseThrow(() -> notFound(id));
-        return toReviewDTO(row, applicantEmail(row));
+        return toReviewDTO(row, EmailsByUserId.byId(users, Arrays.asList(row.getUserId(), row.getDecidedByUserId())));
     }
 
     @Override
     public RoleRequestReviewDTO approve(Long id, String reason) {
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         RoleRequest row = requests.findByIdForUpdate(requirePositive(id)).orElseThrow(() -> notFound(id));
         requirePending(row);
         User applicant = users.findById(row.getUserId())
@@ -202,7 +202,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         row.setDecidedByUserId(adminId);
         row.setDecidedAt(now());
         RoleRequest saved = requests.saveAndFlush(row);
-        return toReviewDTO(saved, applicant.getEmail());
+        // the deciding admin is the current user: their e-mail is already loaded
+        return toReviewDTO(saved, applicant.getEmail(), admin.getEmail());
     }
 
     @Override
@@ -211,7 +212,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         if (decisionReason == null) {
             throw new IllegalArgumentException("reason is required when rejecting; the applicant will read it");
         }
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         RoleRequest row = requests.findByIdForUpdate(requirePositive(id)).orElseThrow(() -> notFound(id));
         requirePending(row);
         row.setStatus(RoleRequestStatus.REJECTED);
@@ -219,7 +221,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         row.setDecidedByUserId(adminId);
         row.setDecidedAt(now());
         RoleRequest saved = requests.saveAndFlush(row);
-        return toReviewDTO(saved, applicantEmail(saved));
+        return toReviewDTO(saved, applicantEmail(saved), admin.getEmail());
     }
 
     private static void requirePending(RoleRequest row) {
@@ -269,9 +271,14 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             row.getNote(), row.getDecisionReason(), row.getCreatedAt(), row.getDecidedAt());
     }
 
-    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, String applicantEmail) {
+    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, Map<Long, String> emails) {
+        return toReviewDTO(row, EmailsByUserId.of(emails, row.getUserId()),
+            EmailsByUserId.of(emails, row.getDecidedByUserId()));
+    }
+
+    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, String applicantEmail, String decidedByEmail) {
         return new RoleRequestReviewDTO(row.getId(), row.getUserId(), applicantEmail, row.getRequestedRole(),
             row.getStatus(), row.getOrganizationName(), row.getNote(), row.getDecisionReason(),
-            row.getDecidedByUserId(), row.getCreatedAt(), row.getDecidedAt());
+            row.getDecidedByUserId(), decidedByEmail, row.getCreatedAt(), row.getDecidedAt());
     }
 }

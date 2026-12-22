@@ -4,8 +4,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -64,12 +65,10 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
         Page<RealtorLicenseVerification> rows = status == null
             ? repository.findAllByOrderByIdDesc(pageable)
             : repository.findByStatusOrderByIdDesc(status, pageable);
-        // one query for the applicant e-mails of the whole page instead of one per row
-        Map<Long, String> emails = userRepository.findAllById(
-                rows.getContent().stream().map(RealtorLicenseVerification::getUserId).collect(Collectors.toSet()))
-            .stream().filter(u -> u.getEmail() != null)
-            .collect(Collectors.toMap(User::getId, User::getEmail, (a, b) -> a));
-        return PageResponse.from(rows.map(row -> toDTO(row, emails.get(row.getUserId()))));
+        // one query for the e-mails of the whole page (applicants and, SCRUM-239, reviewers) instead of one per row
+        Map<Long, String> emails = EmailsByUserId.byId(userRepository, rows.getContent().stream()
+            .flatMap(row -> Stream.of(row.getUserId(), row.getReviewedByUserId())).toList());
+        return PageResponse.from(rows.map(row -> toDTO(row, emails)));
     }
 
     @Override
@@ -77,7 +76,8 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
     public RealtorLicenseReviewDTO get(Long id) {
         RealtorLicenseVerification row = repository.findById(id)
             .orElseThrow(() -> new RealtorLicenseNotFoundException("Realtor license submission " + id + " not found"));
-        return toDTO(row, applicantEmail(row));
+        return toDTO(row,
+            EmailsByUserId.byId(userRepository, Arrays.asList(row.getUserId(), row.getReviewedByUserId())));
     }
 
     @Override
@@ -105,7 +105,8 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
      */
     private RealtorLicenseReviewDTO decide(Long id, RealtorLicenseVerificationStatus outcome, String registrySource,
                                            String rejectionReason) {
-        Long reviewerId = currentUserService.getCurrentUserEntity().getId();
+        User reviewer = currentUserService.getCurrentUserEntity();
+        Long reviewerId = reviewer.getId();
         RealtorLicenseVerification row = repository.findByIdForUpdate(id)
             .orElseThrow(() -> new RealtorLicenseNotFoundException("Realtor license submission " + id + " not found"));
         if (row.getStatus() != RealtorLicenseVerificationStatus.PENDING_REVIEW) {
@@ -141,7 +142,8 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
             // SCRUM-222: the applicant's notification and email, in this transaction; sent only after it commits
             notifications.recordVerified(saved, applicant);
         }
-        return toDTO(saved, applicantEmail(saved));
+        // the reviewer is the current user: their e-mail is already loaded
+        return toDTO(saved, applicantEmail(saved), reviewer.getEmail());
     }
 
     private static void requireRequest(RealtorLicenseDecisionRequest request) {
@@ -154,11 +156,17 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
         return userRepository.findById(row.getUserId()).map(User::getEmail).orElse(null);
     }
 
-    private static RealtorLicenseReviewDTO toDTO(RealtorLicenseVerification row, String applicantEmail) {
+    private static RealtorLicenseReviewDTO toDTO(RealtorLicenseVerification row, Map<Long, String> emails) {
+        return toDTO(row, EmailsByUserId.of(emails, row.getUserId()),
+            EmailsByUserId.of(emails, row.getReviewedByUserId()));
+    }
+
+    private static RealtorLicenseReviewDTO toDTO(RealtorLicenseVerification row, String applicantEmail,
+                                                 String reviewedByEmail) {
         return new RealtorLicenseReviewDTO(row.getId(), row.getUserId(), applicantEmail, row.getLicenseHolderName(),
             row.getLicensingState(), row.getLicenseNumber(), row.getLicenseExpirationDate(), row.getBrokerageName(),
-            row.getWorkEmail(), row.getStatus(), row.getDecisionMethod(), row.getReviewedByUserId(), row.getDecidedAt(),
-            row.getRegistrySource(), row.getRejectionReason(), row.getAutoCheckResult(), row.getAutoCheckedAt(),
-            row.getAutoCheckSource(), row.getAutoCheckNote(), row.getSubmittedAt());
+            row.getWorkEmail(), row.getStatus(), row.getDecisionMethod(), row.getReviewedByUserId(), reviewedByEmail,
+            row.getDecidedAt(), row.getRegistrySource(), row.getRejectionReason(), row.getAutoCheckResult(),
+            row.getAutoCheckedAt(), row.getAutoCheckSource(), row.getAutoCheckNote(), row.getSubmittedAt());
     }
 }
