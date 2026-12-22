@@ -75,6 +75,41 @@ public class KeycloakRoleServiceImpl implements KeycloakRoleService {
         changeMapping(HttpMethod.DELETE, keycloakUserId, role);
     }
 
+    /**
+     * {@code POST /admin/realms/{realm}/users/{id}/logout} with the role-management client's token, no body (Keycloak
+     * answers 204). Keycloak removes the user's sessions and sets a not-before time for the user, which refuses every
+     * refresh and offline token issued before; the service account's manage-users role covers it.
+     */
+    @Override
+    public void logoutUserSessions(String keycloakUserId) {
+        if (keycloakUserId == null || keycloakUserId.isBlank()) {
+            throw new IllegalArgumentException("The user has no Keycloak id");
+        }
+        requireConfigured();
+        try {
+            withToken(token -> rest.post()
+                .uri(serverUrl + "/admin/realms/{realm}/users/{id}/logout", realm, keycloakUserId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve().toBodilessEntity());
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            log.warn("Keycloak session logout failed for user {}: HTTP {}", keycloakUserId, status);
+            if (status == 404) {
+                throw new KeycloakRoleException(HttpStatus.CONFLICT, "The user no longer exists in Keycloak");
+            }
+            if (status == 401 || status == 403) {
+                throw KeycloakRoleException.unavailable("Keycloak refused to end the user's sessions; the "
+                    + "role-management client needs the realm-management role manage-users");
+            }
+            throw KeycloakRoleException.unavailable("Keycloak answered HTTP " + status + " to the session logout");
+        } catch (RestClientException e) {
+            log.warn("Keycloak could not be reached to end the sessions of user {}: {}", keycloakUserId,
+                e.getClass().getSimpleName());
+            throw KeycloakRoleException.unavailable("Keycloak could not be reached to end the user's sessions");
+        }
+        log.info("Keycloak sessions ended for user {}", keycloakUserId);
+    }
+
     private void changeMapping(HttpMethod method, String keycloakUserId, String role) {
         if (role == null || !MANAGED_ROLES.contains(role)) {
             throw new IllegalArgumentException("Role " + role + " is not managed by GeoZentra");
