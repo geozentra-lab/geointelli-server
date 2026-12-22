@@ -36,16 +36,6 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
         String getStateCode();
     }
 
-    /** Street address and city named in a contact request; empty when no property has this ID. */
-    @Query("SELECT a.address AS address, a.city AS city FROM Property p LEFT JOIN p.address a WHERE p.id = :id")
-    Optional<ContactAddressView> findContactAddress(@Param("id") Long id);
-
-    /** Columns of {@link #findContactAddress}; both are null when the property has no address. */
-    interface ContactAddressView {
-        String getAddress();
-        String getCity();
-    }
-
     Optional<Property> findByFolioAndCounty_Id(String folio, Long countyId);
 
     @Query("SELECT p.folio FROM Property p WHERE p.county.id = :countyId")
@@ -85,4 +75,14 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
         """,
             countQuery = "SELECT COUNT(p) FROM Property p WHERE p.parentProperty.id = :parentId")
     Page<Property> findChildPropertiesByParentId(@Param("parentId") Long parentId, Pageable pageable);
+
+    /** Street address and city named in a contact request; empty when no property has this ID. */
+    @Query("SELECT a.address AS address, a.city AS city FROM Property p LEFT JOIN p.address a WHERE p.id = :id")
+    Optional<ContactAddressView> findContactAddress(@Param("id") Long id);
+
+    /** Columns of {@link #findContactAddress}; both are null when the property has no address. */
+    interface ContactAddressView {
+        String getAddress();
+        String getCity();
+    }
 }
