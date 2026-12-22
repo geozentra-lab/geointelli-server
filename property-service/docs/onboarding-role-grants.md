@@ -61,7 +61,8 @@ person's login and never the Keycloak admin account:
 
 1. Realm `geozentra` → Clients → Create: client id `geozentra-role-admin`, client authentication on, only "Service
    accounts roles" enabled (no standard or direct-access flow).
-2. Service account roles → assign from client `realm-management`: `view-users`, `manage-users`, `view-realm`.
+2. Service account roles → assign from client `realm-management`: `view-users`, `manage-users`, `view-realm`
+   (`manage-users` also covers ending a user's sessions after a revocation).
 3. Credentials → copy the client secret into the environment (below). The realm roles `investor`, `realtor` and
    `lender` must exist (SCRUM-94).
 
@@ -77,7 +78,8 @@ person's login and never the Keycloak admin account:
 The calls are the ones the official admin client wraps, made with Spring's RestClient (no Keycloak or RESTEasy
 library): a client-credentials token (cached until 30 s before expiry, renewed once on 401),
 `GET /admin/realms/{realm}/roles/{role}`, then `POST` or `DELETE /admin/realms/{realm}/users/{id}/role-mappings/realm`.
-Both mapping calls are idempotent. Secrets and tokens are never logged or returned.
+After every revocation `POST /admin/realms/{realm}/users/{id}/logout` (no body, 204) ends the user's sessions.
+All these calls are idempotent. Secrets and tokens are never logged or returned.
 
 ## Consistency rules
 
@@ -86,8 +88,26 @@ Both mapping calls are idempotent. Secrets and tokens are never logged or return
   `PENDING_REVIEW`. If the database write fails after Keycloak accepted, retrying the decision is safe (idempotent).
 - **Self-service** (only for roles listed in `onboarding.self-service-roles`) **with Keycloak down** (or role
   management off): the request is kept `PENDING` (201) so an admin can approve it later.
-- **Tokens**: a new or removed role reaches the user with their next access token (5 minutes at most). The frontend
-  refreshes the token after a grant, then reads the entitlements again.
+- **Tokens**: a new or removed role reaches the user with their next access token. The frontend refreshes the token
+  after a grant, then reads the entitlements again.
+- **A revocation ends the user's sessions.** Once the role is removed in Keycloak and recorded, GeoZentra ends all of
+  the user's Keycloak sessions (every device and client; Keycloak also refuses the refresh and offline tokens issued
+  before). The user's next token refresh fails with `invalid_grant`, so the frontend has to send them to the sign-in
+  page; the new token has no revoked role. This holds for the admin revocation and the realtor expiry run. Revoking a
+  role the user does not have ends the sessions too, and an admin who revokes a role of their own account signs
+  themselves out.
+- **Access tokens already issued keep working until they expire.** This service checks them by signature and does not
+  ask Keycloak, so the realm's access token lifespan bounds how long a revoked role keeps working (plus up to 60 s of
+  clock skew in Spring's expiry check). It must be 5 minutes or less: Keycloak admin console, realm `geozentra` →
+  Realm settings → Tokens → Access Token Lifespan, and no longer value in Clients → (the frontend's client) → Advanced
+  → Advanced settings → Access Token Lifespan. The repository holds no realm export; `accessTokenLifespan=3600` in the
+  local Keycloak commands of the dashboard card docs is only for a throwaway local realm.
+- **Ending the sessions fails** (Keycloak unreachable or refusing, user deleted): the role is already removed and
+  recorded, so the revocation is neither failed nor rolled back. The endpoint answers `200` with the recorded event as
+  usual, the expiry run counts the user as revoked, and a warning is logged:
+  `Role <role> of user <id> revoked, but their Keycloak sessions were not ended: <reason>` (no token or secret). The
+  user keeps the session and loses the role when the current access token expires, since a refreshed token never
+  carries a removed role. Revoking again retries the logout and adds a second `REVOKE` row.
 - **Realtor expiry**: the realtor role is held while the user has a VERIFIED license valid today (no expiration date,
   or expiring today or later, UTC). The daily run (or `POST /api/admin/role-grants/realtor-license-expiry`) revokes
   it otherwise; an expired verified license no longer blocks a new submission, so the renewed one can be sent.
@@ -184,8 +204,8 @@ The current user's requests, newest first; one of them (404 when missing or anot
 | `GET /api/admin/users?email=` | finds the account by exact email (case ignored): `id`, `keycloakUserId`, `username`, `email`, names, `realtorLicenseStatus`; the `id` goes into the two routes below. When old rows share the email (a Keycloak account deleted and signed up again), the newest one is returned | 400 missing or malformed email, 404 no account uses it |
 | `GET /api/admin/users/search?q=&size=10` | suggestions while typing: accounts whose email, full name ("first last") or last name starts with `q`, case ignored, as `[{"id", "email", "firstName", "lastName"}]` by email (no email last), at most `size` (default 10, max 25), `[]` when none; newest row of each email only. See [Admin user search](#admin-user-search) | 400 `q` missing, under 2 or over 254 characters, `size` outside 1-25 |
 | `GET /api/admin/users/{userId}/role-grants` | grant history of a user, newest first | 404 unknown user |
-| `POST /api/admin/users/{userId}/roles/{role}/revoke` `{"reason": "..."}` | Keycloak revocation, history row, the user's approved request for that role `REVOKED`; the way to change an account type | 400 role not investor/realtor/lender or no reason, 404, 503 |
-| `POST /api/admin/role-grants/realtor-license-expiry` | runs the expiry check now: `{"checkedOn", "candidates", "revoked", "failed"}` | failed revocations are retried by the next run |
+| `POST /api/admin/users/{userId}/roles/{role}/revoke` `{"reason": "..."}` | Keycloak revocation, history row, the user's approved request for that role `REVOKED`, then all of the user's Keycloak sessions ended (the user signs in again; a failure there is logged and still answers 200, see [Consistency rules](#consistency-rules)); the way to change an account type | 400 role not investor/realtor/lender or no reason, 404, 503 (nothing changed) |
+| `POST /api/admin/role-grants/realtor-license-expiry` | runs the expiry check now: `{"checkedOn", "candidates", "revoked", "failed"}`; each revoked user's sessions are ended | failed revocations are retried by the next run |
 
 All routes are under `/api/users/me/**` and `/api/admin/**`, so the SCRUM-94 route rules cover them unchanged.
 
@@ -357,3 +377,18 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
   the admin queue; the admin's approval answers 200 `APPROVED` with the admin as decider and the next token carries
   the role; the history source is `ROLE_REQUEST`. Account change investor to lender: revoke, request, approval. The
   tester's roles are unchanged; the test rows and V50 were removed from the scratch database.
+
+### 2026-12-20: a revocation ends the user's Keycloak sessions
+
+- **Change:** `KeycloakRoleService.logoutUserSessions` calls `POST /admin/realms/{realm}/users/{id}/logout` with the
+  role-management client's token; `RoleGrantServiceImpl.revoke` (admin revocation and realtor expiry run, the only
+  paths that remove a role) calls it after the role is removed and recorded. A failed logout is logged and keeps the
+  revocation (200, event recorded, expiry run counts it as revoked). No response shape changed and no migration.
+- **Unit:** `KeycloakRoleServiceImplTest` (18; new: logout URL, method, bearer token of the revocation and empty body;
+  401 renewal; 404 → 409; 403 → 503 naming manage-users without secret or token; unreachable and HTTP 500 → 503; no
+  call without an id or with role management off), `RoleGrantServiceImplTest` (10; new: logout after the removal and
+  the history row, a failed or unexpected logout error keeps the admin revocation and logs one warning, a failed
+  removal ends no session, grants never log out, expiry run logs out only the revoked users and counts a failed logout
+  as revoked). Full suite offline 2,577 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests).
+- **Not checked live:** no Keycloak was called. The realm's access token lifespan is not in the repository; read it in
+  the Keycloak admin console as described in [Consistency rules](#consistency-rules).
