@@ -17,10 +17,13 @@ import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.impl.PropertySearchServiceImpl;
+import com.geointelli.ai.property.service.service.impl.RecordedStatements;
 
 /** Executes the real Criteria ID query across more than one user-facing result page. */
 @DataJpaTest(showSql=false,properties={"spring.datasource.url=jdbc:h2:mem:alert-property-scan;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
-    "spring.jpa.hibernate.ddl-auto=none","spring.flyway.enabled=false"})
+    "spring.jpa.hibernate.ddl-auto=none","spring.flyway.enabled=false",
+    "spring.jpa.properties.hibernate.session_factory.statement_inspector="
+        +"com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Import(PropertySearchServiceImpl.class)
@@ -39,6 +42,7 @@ class AlertPropertyScanTest {
         jdbc.update("INSERT INTO counties VALUES(31,'Miami-Dade',1)");
         StateDTO florida = new StateDTO(); florida.setId(1L); florida.setCode("FL"); florida.setName("Florida");
         org.mockito.Mockito.when(locationService.requireState("fl")).thenReturn(florida);
+        org.mockito.Mockito.when(places.countyIdsOfState(1L)).thenReturn(List.of(31L));
         for(long id=1;id<=205;id++) {
             jdbc.update("INSERT INTO properties VALUES(?,31,?)",id,id%2==0 ? 3 : 1);
             jdbc.update("INSERT INTO addresses VALUES(?,?,'Miami')",id,id);
@@ -66,8 +70,21 @@ class AlertPropertyScanTest {
         PropertySearchRequest everyState=new PropertySearchRequest();
         PropertySearchRequest florida=new PropertySearchRequest(); florida.setState("fl");
         assertEquals(206,search.findMatchingIds(everyState,0,1000).size());
+        RecordedStatements.SQL.clear();
         List<Long> floridaIds=search.findMatchingIds(florida,0,1000);
         assertEquals(205,floridaIds.size()); assertFalse(floridaIds.contains(900L));
+        // SCRUM-227: a state is compared with properties.county_id itself, so PostgreSQL estimates its share from
+        // that column; through the joined states or counties row it read the whole table for Florida
+        assertEquals(1,RecordedStatements.SQL.size());
+        assertTrue(RecordedStatements.SQL.get(0).matches("(?s).*\\bp1_0\\.county_id in ?\\(.*"),
+            RecordedStatements.SQL.get(0));
+    }
+    @Test void stateWithoutCountiesMatchesNothing() {
+        StateDTO wyoming = new StateDTO(); wyoming.setId(3L); wyoming.setCode("WY"); wyoming.setName("Wyoming");
+        org.mockito.Mockito.when(locationService.requireState("wy")).thenReturn(wyoming);
+        org.mockito.Mockito.when(places.countyIdsOfState(3L)).thenReturn(List.of());
+        PropertySearchRequest request=new PropertySearchRequest(); request.setState("wy");
+        assertEquals(List.of(),search.findMatchingIds(request,0,100));
     }
     @Test void unknownStateIsRefusedBySearchButMatchesNothingInBackgroundRuns() {
         org.mockito.Mockito.when(locationService.requireState("ZZ"))

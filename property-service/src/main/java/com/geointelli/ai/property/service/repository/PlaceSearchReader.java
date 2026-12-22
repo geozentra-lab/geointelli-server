@@ -85,6 +85,9 @@ public interface PlaceSearchReader {
     /** Id of the county with this five-digit FIPS code. */
     Optional<Long> countyId(String fips);
 
+    /** Ids of the state's counties, in id order; empty when it has none (SCRUM-227). */
+    List<Long> countyIdsOfState(long stateId);
+
     /**
      * Outline of a city, ZIP code area or neighborhood in WGS 84 (SRID 4326), exact as stored.
      *

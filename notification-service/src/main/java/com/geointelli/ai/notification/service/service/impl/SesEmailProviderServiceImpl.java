@@ -69,6 +69,14 @@ public class SesEmailProviderServiceImpl implements EmailProviderService {
         String body = HtmlUtils.htmlEscape(dispatch.body()).replace("\r\n", "\n")
                 .replace("\r", "\n").replace("\n", "<br>");
         String url = HtmlUtils.htmlEscape(settings.getInboxUrl());
+        // An account notice (SCRUM-222) is sent whatever the email preferences, so it must not say they were enabled
+        String label = dispatch.accountNotice() ? "YOUR ACCOUNT" : "YOUR PROPERTY UPDATES";
+        String button = dispatch.accountNotice() ? "Open GeoZentra" : "View notifications";
+        String footer = dispatch.accountNotice()
+                ? "You received this email because a GeoZentra administrator verified the realtor license you "
+                        + "submitted. Account notices like this one are sent even when email notifications are off."
+                : "You received this email because you enabled GeoZentra email notifications.\n"
+                        + "        You can change your email preferences in the app.";
         return """
                 <!doctype html>
                 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -80,22 +88,21 @@ public class SesEmailProviderServiceImpl implements EmailProviderService {
                         <strong style="font-size:30px;letter-spacing:-1px;color:#29241f;"><span style="color:#8b5e3c;">G</span>eo<span style="color:#8b5e3c;">Z</span>entra</strong>
                       </td></tr>
                       <tr><td style="padding:32px;">
-                        <p style="margin:0 0 12px;color:#8b5e3c;font-size:12px;font-weight:bold;letter-spacing:2px;">YOUR PROPERTY UPDATES</p>
+                        <p style="margin:0 0 12px;color:#8b5e3c;font-size:12px;font-weight:bold;letter-spacing:2px;">%s</p>
                         <h1 style="margin:0 0 20px;font-size:24px;line-height:1.3;">%s</h1>
                         <p style="margin:0 0 28px;font-size:16px;line-height:1.7;color:#51483f;">%s</p>
                         <table role="presentation" cellspacing="0" cellpadding="0"><tr><td bgcolor="#8b5e3c" style="border-radius:6px;">
-                          <a href="%s" style="display:inline-block;padding:15px 24px;border:1px solid #8b5e3c;border-radius:6px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;">View notifications &rarr;</a>
+                          <a href="%s" style="display:inline-block;padding:15px 24px;border:1px solid #8b5e3c;border-radius:6px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;">%s &rarr;</a>
                         </td></tr></table>
                         <p style="margin:24px 0 0;font-size:12px;line-height:1.6;color:#756a60;">If the button does not work, open:<br><a href="%s" style="color:#8b5e3c;word-break:break-all;">%s</a></p>
                       </td></tr>
                       <tr><td style="padding:24px 32px;border-top:1px solid #eee7df;font-size:12px;line-height:1.6;color:#756a60;">
-                        You received this email because you enabled GeoZentra email notifications.
-                        You can change your email preferences in the app.
+                        %s
                       </td></tr>
                     </table>
                   </td></tr>
                 </table></body></html>
-                """.formatted(subject, body, url, url, url);
+                """.formatted(label, subject, body, url, button, url, url, footer);
     }
 
     /** Logs AWS diagnostics; provider messages may include identity ARNs and email addresses. */

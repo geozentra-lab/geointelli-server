@@ -22,7 +22,8 @@ first login ──> GET /api/users/me/entitlements: onboardingCompleted=false �
   role). It is answered `201` with status `PENDING` and listed in `pendingRoles`; the admin approves it
   (`/api/admin/role-requests`), which grants the role in Keycloak. `organizationName` is optional; the lender then
   creates or joins the organization (`/api/lender/organizations`). Listing a role in `onboarding.self-service-roles`
-  grants it at once instead (`201` `APPROVED`, no admin).
+  grants it at once instead (`201` `APPROVED`, no admin), but only when the token's `email_verified` claim is `true`;
+  without a verified e-mail the request stays `PENDING` for an admin (see [Self-service](#self-service)).
 - **Realtor**: the license submission (SCRUM-199/200). The admin's approval grants the realtor role; until then
   `pendingRoles` contains `realtor`. Realtor is never self-service.
 - **admin** is never granted or revoked by the application and is not an account type.
@@ -71,7 +72,7 @@ person's login and never the Keycloak admin account:
 | `keycloak.role-admin.client-id` / `client-secret` | `KEYCLOAK_ROLE_ADMIN_CLIENT_ID` / `KEYCLOAK_ROLE_ADMIN_CLIENT_SECRET` | none |
 | `keycloak.role-admin.server-url` / `realm` | `KEYCLOAK_ROLE_ADMIN_SERVER_URL` / `KEYCLOAK_ROLE_ADMIN_REALM` | taken from `KEYCLOAK_ISSUER_URI` (`http://host:port/realms/geozentra`) |
 | `keycloak.role-admin.timeout-seconds` | `KEYCLOAK_ROLE_ADMIN_TIMEOUT_SECONDS` | 5 |
-| `onboarding.self-service-roles` | `ONBOARDING_SELF_SERVICE_ROLES` | empty: every investor and lender request waits for an admin. `investor`, `lender` or `investor,lender` grants those at once; startup fails on realtor, admin or an unknown role |
+| `onboarding.self-service-roles` | `ONBOARDING_SELF_SERVICE_ROLES` | empty: every investor and lender request waits for an admin. `investor`, `lender` or `investor,lender` grants those at once to a verified e-mail; startup fails on realtor, admin or an unknown role. Empty, blank and comma-only values all mean no role; the startup log line `Onboarding self-service roles:` shows the effective list |
 | `role-grants.realtor-license-expiry.enabled` / `cron` | `ROLE_GRANTS_REALTOR_EXPIRY_ENABLED` / `ROLE_GRANTS_REALTOR_EXPIRY_CRON` | `false` / `0 15 3 * * *` (UTC) |
 
 The calls are the ones the official admin client wraps, made with Spring's RestClient (no Keycloak or RESTEasy
@@ -111,6 +112,26 @@ All these calls are idempotent. Secrets and tokens are never logged or returned.
   or expiring today or later, UTC). The daily run (or `POST /api/admin/role-grants/realtor-license-expiry`) revokes
   it otherwise; an expired verified license no longer blocks a new submission, so the renewed one can be sent.
   A rejected license never removes a role: a pending submission never granted one.
+
+## Self-service
+
+The product decision of 2026-11-25 is that an admin approves every investor and lender request, so
+`onboarding.self-service-roles` is empty by default. A role listed there is granted at once only to a token whose
+`email_verified` claim is the boolean `true` (Keycloak's default `email` client scope adds it). A missing claim,
+`false` or a string counts as not verified: the request is saved `PENDING` with `decisionReason`
+`"Waiting for an admin's approval: the e-mail address of this account is not verified"`, Keycloak is not called and
+the request is listed in `GET /api/admin/role-requests` like any other. The admin's approval (with or without a
+reason) or rejection replaces that text; a cancellation clears it. The request stays `PENDING` after the user
+verifies the address: they can wait for the admin, or cancel and request again.
+
+The variable is read twice, with the same result: through the placeholder `${ONBOARDING_SELF_SERVICE_ROLES:}` in
+`application.yml`, and by Spring's relaxed binding of the environment (which also accepts
+`ONBOARDING_SELFSERVICEROLES`). Set to empty (`ONBOARDING_SELF_SERVICE_ROLES=`), blank, or only commas, it binds to
+no role. Do not quote it: with `docker run --env-file`, `""` is kept as two quote characters and the startup fails.
+
+A grant made this way is recorded as `role_grant_events.source = 'SELF_SERVICE'` (`source_id` = the request,
+`decided_by_user_id` null, reason `Granted on request: self-service role`), and the request is `APPROVED` with the
+same `decision_reason` and no deciding admin.
 
 ## Realtor directory
 
@@ -157,7 +178,7 @@ role is only in the next token.
 
 | Response | When |
 |---|---|
-| 201 | `PENDING` (the default); `APPROVED` at once when the role is listed in `onboarding.self-service-roles` and Keycloak accepted |
+| 201 | `PENDING` (the default); `APPROVED` at once when the role is listed in `onboarding.self-service-roles`, the token's `email_verified` is `true` and Keycloak accepted. A listed role without a verified e-mail is `PENDING` with `decisionReason` `"Waiting for an admin's approval: the e-mail address of this account is not verified"` |
 | 400 | `role` missing or not investor/lender (`realtor` points to the license submission); field too long |
 | 409 | the account already has the role (admin included), a request for that role is pending, or the account has or waits for another professional role |
 
@@ -175,7 +196,7 @@ The current user's requests, newest first; one of them (404 when missing or anot
 
 | Endpoint | Effect | Errors |
 |---|---|---|
-| `GET /api/admin/role-requests?status=&role=&page=0&size=20` | review queue, newest first, with applicant id and e-mail | 400 bad page, size (1-100) or role |
+| `GET /api/admin/role-requests?status=&role=&page=0&size=20` | review queue, newest first, with applicant id and e-mail; a `PENDING` item's `decisionReason` says when a self-service role was not granted because the e-mail is not verified | 400 bad page, size (1-100) or role |
 | `GET /api/admin/role-requests/{id}` | one request | 404 |
 | `POST /api/admin/role-requests/{id}/approve` body optional `{"reason": "..."}` | Keycloak grant, history row, request `APPROVED` with the admin | 404, 409 decided, 503 Keycloak (stays PENDING) |
 | `POST /api/admin/role-requests/{id}/reject` `{"reason": "..."}` | request `REJECTED`; Keycloak not called | 400 no reason, 404, 409 decided |
@@ -243,10 +264,27 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
 | DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona) |
 | Config | `KeycloakRoleAdminProperties`, `OnboardingProperties`, `RealtorLicenseExpiryScheduler`; `application.yml`, `.env.example` |
-| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest` |
+| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest` |
 | Postman | `docs/postman/SCRUM-204-onboarding-working-pipeline.postman_collection.json`: success path only, home buyer, investor, lender, realtor and an admin account change, with its own Keycloak logins (an admin and four fresh accounts per run); `docs/postman/SCRUM-204-onboarding-role-grants.postman_collection.json`: full checks with the error cases, one account |
 
 ## Verification log
+
+### 2026-12-20: self-service needs a verified e-mail
+
+- **Change:** a role listed in `onboarding.self-service-roles` is granted at once only when the token's
+  `email_verified` claim is `true`; otherwise the request is `PENDING` with a `decisionReason` saying the e-mail is
+  not verified, and appears in the admin queue. Cancelling a request clears that reason. The startup log shows the
+  effective self-service list. No migration, no new field.
+- **Unit:** `RoleRequestServiceImplTest` (unverified, missing and string claims stay PENDING with the reason and never
+  call Keycloak; a role that is not self-service has no reason; the queue shows the reason and an approval replaces
+  it; a cancellation clears it), `OnboardingPropertiesTest` (empty, blank and comma-only environment values bind to
+  no role; a quoted or unknown value stops the startup), new `RoleRequestAdminApprovalTest` (real filter chain,
+  controllers and service: with the setting blank an investor request is 201 PENDING and listed in
+  `GET /api/admin/role-requests`; with it set, an unverified or missing claim is PENDING and queued, a verified one
+  APPROVED). Full suite 2,582 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests, no test
+  database configured).
+- **Server:** the instant grants seen live came from `ONBOARDING_SELF_SERVICE_ROLES` being set in the server's
+  environment; clearing it (`ONBOARDING_SELF_SERVICE_ROLES=`) and recreating the container restores admin approval.
 
 ### 2026-11-25
 

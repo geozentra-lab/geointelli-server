@@ -1,0 +1,511 @@
+{
+  "info": {
+    "name": "SCRUM-121 Property listing: current listing",
+    "description": "Manual checks for GET /api/properties/id/{id}/listings. See docs/property-listings.md. Local test databases only, with V66 and V70 applied, listings imported (SCRUM-119) and a matching run done (SCRUM-120). Before running, set listedPropertyId and noListingPropertyId with the SQL of the doc, and the usernames and passwords of two users A and B (any role). Run in order with the Collection Runner. Passwords stay empty in the file: never commit them.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for user A (any role)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userA}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordA}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 Token for user B (any role)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userB}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordB}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Listed property: 200 LISTED with the current listing",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('property and status', () => { pm.expect(String(body.propertyId)).to.eql(pm.collectionVariables.get('listedPropertyId')); pm.expect(body.status).to.eql('LISTED'); });",
+              "const c = body.current;",
+              "pm.test('current listing', () => { pm.expect(c).to.be.an('object'); pm.expect(c.listingId).to.be.a('number'); pm.expect(['FOR_SALE','PENDING','SOLD','OFF_MARKET','OTHER']).to.include(c.listingStatus); });",
+              "pm.test('asking price is a number or null, never negative', () => { if (c.askingPrice !== null) { pm.expect(c.askingPrice).to.be.at.least(0); } });",
+              "pm.test('source', () => { pm.expect(c.source.code).to.be.a('string').and.not.empty; pm.expect(c.source.name).to.be.a('string').and.not.empty; });",
+              "pm.test('source url is absolute or null, never a bare path', () => { if (c.source.url !== null) { pm.expect(c.source.url).to.match(/^https?:\\/\\//); } });",
+              "pm.test('freshness', () => { pm.expect(c.freshness).to.have.all.keys('sourceUpdatedAt', 'lastSeenAt'); pm.expect(c.freshness.lastSeenAt).to.be.a('string'); });",
+              "pm.test('only the short contract', () => pm.expect(c).to.have.all.keys('listingId','listingStatus','askingPrice','hoaFeeMonthly','listedAt','statusChangedAt','source','freshness'));",
+              "pm.collectionVariables.set('listedBody', JSON.stringify(body));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{listedPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{listedPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Same property as user B: the same body (no ownership)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('same body as user A', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('listedBody'))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{listedPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{listedPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "05 Property without a listing: 200 NO_LISTING",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('NO_LISTING with current null', () => { pm.expect(body.status).to.eql('NO_LISTING'); pm.expect(body.current).to.eql(null); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{noListingPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{noListingPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06 Unknown property: 404",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Property not found: ' + pm.collectionVariables.get('unknownPropertyId')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{unknownPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{unknownPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "07 id 0: 400",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('id must be positive, got 0'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/0/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "0",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "08 id -5: 400",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('id must be positive, got -5'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/-5/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "-5",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "09 id abc: 400",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('id: invalid value'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/abc/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "abc",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10 No token: 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{listedPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{listedPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    },
+    {
+      "name": "11 Invalid token: 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer not-a-valid-token"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/properties/id/{{listedPropertyId}}/listings",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "properties",
+            "id",
+            "{{listedPropertyId}}",
+            "listings"
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "userA",
+      "value": "dash_user_a"
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": "dash_user_b"
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "listedPropertyId",
+      "value": ""
+    },
+    {
+      "key": "noListingPropertyId",
+      "value": ""
+    },
+    {
+      "key": "unknownPropertyId",
+      "value": "999999999"
+    },
+    {
+      "key": "listedBody",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    }
+  ]
+}
