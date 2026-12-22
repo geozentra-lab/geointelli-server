@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 
 import com.geointelli.ai.property.service.dto.ParcelDTO;
 import com.geointelli.ai.property.service.entity.Parcel;
+import com.geointelli.ai.property.service.exception.AmbiguousFolioException;
+import com.geointelli.ai.property.service.repository.FolioTown;
 import com.geointelli.ai.property.service.mapper.ParcelMapper;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.service.LocationService;
@@ -45,10 +47,24 @@ public class ParcelServiceImpl implements ParcelService {
     }
 
     @Override
-    public List<ParcelDTO> getByFolio(String folio, Long countyId) {
+    public List<ParcelDTO> getByFolio(String folio, Long countyId, Long subdivisionId) {
         if (countyId == null) {
             throw new IllegalArgumentException("countyId is required for folio lookup");
         }
-        return parcelRepository.findByFolioAndProperty_County_Id(folio, countyId).stream().map(parcel -> parcelMapper.toDTO(parcel)).toList();
+        if (subdivisionId != null && subdivisionId < 1) {
+            throw new IllegalArgumentException("subdivisionId must be positive, got " + subdivisionId);
+        }
+        List<Parcel> parcels = subdivisionId != null
+            ? parcelRepository.findByFolioAndProperty_County_IdAndProperty_CountySubdivision_Id(folio, countyId,
+                subdivisionId)
+            : parcelRepository.findByFolioAndProperty_County_Id(folio, countyId);
+        // Without a town, two parcels or more may come from different towns (Connecticut): never mix them.
+        if (subdivisionId == null && parcels.size() > 1) {
+            List<FolioTown> towns = parcelRepository.findTownsOfFolio(folio, countyId);
+            if (towns.size() > 1) {
+                throw new AmbiguousFolioException(folio, countyId, towns);
+            }
+        }
+        return parcels.stream().map(parcel -> parcelMapper.toDTO(parcel)).toList();
     }
 }
