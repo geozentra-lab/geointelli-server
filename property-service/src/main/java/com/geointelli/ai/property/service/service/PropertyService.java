@@ -10,7 +10,19 @@ import com.geointelli.ai.property.service.entity.Property;
 public interface PropertyService {
     Property saveProperty(Property property);
     PropertyDTO getByFolioAPI(String folio);
-    PropertyDTO getByFolio(String folio, Long countyId);
+    /**
+     * The property with this parcel number (folio) in the county (SCRUM-226).
+     *
+     * @param folio parcel number
+     * @param countyId county; required
+     * @param subdivisionId town, where the county has towns (Connecticut); null to match any town
+     * @return the property of that town; without a town, the only property of the county with this folio
+     * @throws IllegalArgumentException (400) when countyId is missing or subdivisionId is not positive
+     * @throws com.geointelli.ai.property.service.exception.PropertyNotFoundException (404) when nothing matches
+     * @throws com.geointelli.ai.property.service.exception.AmbiguousFolioException (409) when, without a town, the
+     *         folio exists in several towns of the county
+     */
+    PropertyDTO getByFolio(String folio, Long countyId, Long subdivisionId);
     List<String> getAllFolios(Long countyId);
     List<Long> getAllIds();
     List<String> getAllFoliosForPropertyWithoutExtraFeatures(Long countyId);

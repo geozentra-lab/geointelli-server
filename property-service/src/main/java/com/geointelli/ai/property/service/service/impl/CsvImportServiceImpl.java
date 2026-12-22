@@ -41,8 +41,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.geointelli.ai.property.service.entity.Address;
 import com.geointelli.ai.property.service.entity.Assessment;
 import com.geointelli.ai.property.service.entity.Building;
+import com.geointelli.ai.property.service.entity.CountySubdivision;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.PropertyImportMapping;
+import com.geointelli.ai.property.service.repository.CountySubdivisionRepository;
 import com.geointelli.ai.property.service.repository.PropertyImportMappingRepository;
 import com.geointelli.ai.property.service.service.CsvImportService;
 
@@ -88,6 +90,7 @@ public class CsvImportServiceImpl implements CsvImportService {
         private PlatformTransactionManager transactionManager;
         private CountyService countyService;
         private PropertyImageService propertyImageService;
+        private CountySubdivisionRepository countySubdivisionRepository;
 
         @Override
         @Transactional(rollbackOn = IOException.class)
@@ -98,6 +101,9 @@ public class CsvImportServiceImpl implements CsvImportService {
 
         @Override
         public Consumer<CSVRecord> propertyRowImporter(String sourceCounty, String sourceState) {
+                // Where the county has towns (Connecticut) each row names its town; a row without a known town is
+                // rejected before anything is written for it (SCRUM-226).
+                CsvTownResolver towns = new CsvTownResolver(countySubdivisionRepository);
                 return record -> {
                         Long sourcePropertyId = Long.valueOf(record.get("id").trim());
                         countyService.ensureExists(sourceCounty, sourceState);
@@ -105,6 +111,10 @@ public class CsvImportServiceImpl implements CsvImportService {
                                 sourceCounty, sourceState, sourcePropertyId);
                         Property property = new Property();
                         assignCounty(property, sourceCounty, sourceState);
+                        Long townId = towns.townId(record, property.getCounty().getId());
+                        if (townId != null) {
+                                property.setCountySubdivision(entityManager.getReference(CountySubdivision.class, townId));
+                        }
                         property.setBathroomCount(parseBigDecimal(record.get("bathroom_count")));
                         property.setBedroomCount(parseBigDecimal(record.get("bedroom_count")));
                         property.setBuildingActualArea(parseBigDecimal(record.get("building_actual_area")));

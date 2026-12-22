@@ -1,0 +1,813 @@
+{
+  "info": {
+    "name": "SCRUM-102 User dashboard",
+    "description": "Manual checks for GET /api/dashboards/user. See docs/user-dashboard.md. Local test databases only. Set the passwords of two test users A and B in Postman; they stay empty in this file, never commit them. Run in order with the Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for user A (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenA', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userA}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordA}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "02 Token for user B (Keycloak password grant)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('tokenB', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{userB}}"
+            },
+            {
+              "key": "password",
+              "value": "{{passwordB}}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "03 Dashboard of user B, kept for the ownership check (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
+              "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
+              "pm.test('an empty card has an empty list', () => [d.favorites, d.savedSearches, d.alerts].forEach(c => { if (c.count === 0) { pm.expect(c.recent).to.eql([]); } }));",
+              "pm.collectionVariables.set('savedSearchesB', JSON.stringify([d.savedSearches.count, d.savedSearches.recent]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04 Setup: user A saves a search (existing endpoint)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('created', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+              "pm.collectionVariables.set('ssId', pm.response.json().id);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/saved-searches",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "saved-searches"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Dashboard check\",\n  \"filters\": {\n    \"city\": \"Miami\"\n  }\n}"
+        }
+      }
+    },
+    {
+      "name": "05 Dashboard of user A (200, seven cards)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
+              "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
+              "pm.test('at most 5 items per list', () => { pm.expect(d.limit).to.eql(5); [d.favorites.recent, d.savedSearches.recent, d.alerts.recent, d.recommendations.content, d.activity.recent].forEach(l => pm.expect(l.length).to.be.at.most(5)); });",
+              "pm.test('the new saved search is first', () => { pm.expect(String(d.savedSearches.recent[0].id)).to.eql(String(pm.collectionVariables.get('ssId'))); pm.expect(d.savedSearches.recent[0].name).to.eql('Dashboard check'); });",
+              "pm.test('no affordability input is assumed', () => { pm.expect(d.affordability.status).to.eql('INCOMPLETE'); pm.expect(d.affordability.missingInputs).to.have.lengthOf(5); pm.expect(d.affordability.affordability).to.eql(null); });",
+              "const strip = c => { const copy = Object.assign({}, c); delete copy.generatedAt; return copy; };",
+              "pm.collectionVariables.set('savedSearchesA', JSON.stringify(strip(d.savedSearches)));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06 The saved-search card alone is the same card (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const strip = c => { const copy = Object.assign({}, c); delete copy.generatedAt; return copy; };",
+              "pm.test('same card', () => pm.expect(strip(pm.response.json())).to.eql(JSON.parse(pm.collectionVariables.get('savedSearchesA'))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user/saved-searches",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user",
+            "saved-searches"
+          ]
+        }
+      }
+    },
+    {
+      "name": "07 limit=1 (200, lists bounded, count unchanged)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
+              "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
+              "pm.test('at most 1 items per list', () => { pm.expect(d.limit).to.eql(1); [d.favorites.recent, d.savedSearches.recent, d.alerts.recent, d.recommendations.content, d.activity.recent].forEach(l => pm.expect(l.length).to.be.at.most(1)); });",
+              "pm.test('count is the real total', () => pm.expect(d.savedSearches.count).to.eql(JSON.parse(pm.collectionVariables.get('savedSearchesA')).count));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?limit=1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "08 Affordability inputs given (200, card OK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
+              "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
+              "pm.test('estimate', () => { pm.expect(d.affordability.status).to.eql('OK'); pm.expect(d.affordability.missingInputs).to.eql([]); pm.expect(d.affordability.affordability).to.be.an('object'); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?annualGrossIncome=96000&monthlyDebtPayments=500&downPayment=60000&annualInterestRate=6.5&loanTermYears=30",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "annualGrossIncome",
+              "value": "96000"
+            },
+            {
+              "key": "monthlyDebtPayments",
+              "value": "500"
+            },
+            {
+              "key": "downPayment",
+              "value": "60000"
+            },
+            {
+              "key": "annualInterestRate",
+              "value": "6.5"
+            },
+            {
+              "key": "loanTermYears",
+              "value": "30"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "09 Ownership: user B sees nothing of user A (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json();",
+              "pm.test('every card loaded (failedCards empty, no ERROR card)', () => { pm.expect(d.failedCards).to.eql([]); pm.expect(d.status).to.eql('OK'); pm.expect(d.scope).to.eql('CURRENT_USER'); ['favorites','savedSearches','alerts','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c].status, c).to.not.eql('ERROR')); });",
+              "pm.test('seven cards', () => ['favorites','savedSearches','alerts','recommendations','affordability','targetMarket','activity'].forEach(c => pm.expect(d[c], c).to.be.an('object')));",
+              "pm.test('saved searches of user B unchanged', () => pm.expect([d.savedSearches.count, d.savedSearches.recent]).to.eql(JSON.parse(pm.collectionVariables.get('savedSearchesB'))));",
+              "pm.test('no activity on the search of user A', () => d.activity.recent.filter(i => i.type.startsWith('SAVED_SEARCH')).forEach(i => pm.expect(String(i.entityId)).to.not.eql(String(pm.collectionVariables.get('ssId')))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenB}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10 countyId not in my preferences (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 404', () => pm.response.to.have.status(404));",
+              "pm.test('message', () => pm.expect(pm.response.json().message).to.eql('Target market not found'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?countyId=999999999",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "999999999"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "11 limit=0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?limit=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "12 limit=21 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?limit=21",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "21"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "13 limit=abc (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?limit=abc",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "abc"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "14 countyId=0 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?countyId=0",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "countyId",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "15 annualGrossIncome=-1 (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user?annualGrossIncome=-1",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ],
+          "query": [
+            {
+              "key": "annualGrossIncome",
+              "value": "-1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "16 No token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ]
+        }
+      }
+    },
+    {
+      "name": "17 Invalid token (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer not-a-valid-token"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboards/user",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboards",
+            "user"
+          ]
+        }
+      }
+    },
+    {
+      "name": "18 Cleanup: delete the saved search of user A",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('deleted', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenA}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/saved-searches/{{ssId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "saved-searches",
+            "{{ssId}}"
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "userA",
+      "value": "dash_user_a"
+    },
+    {
+      "key": "passwordA",
+      "value": ""
+    },
+    {
+      "key": "userB",
+      "value": "dash_user_b"
+    },
+    {
+      "key": "passwordB",
+      "value": ""
+    },
+    {
+      "key": "ssId",
+      "value": ""
+    },
+    {
+      "key": "savedSearchesA",
+      "value": ""
+    },
+    {
+      "key": "savedSearchesB",
+      "value": ""
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    }
+  ]
+}

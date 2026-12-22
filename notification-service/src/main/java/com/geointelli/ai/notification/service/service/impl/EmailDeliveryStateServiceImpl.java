@@ -1,6 +1,7 @@
 package com.geointelli.ai.notification.service.service.impl;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
@@ -55,6 +56,10 @@ public class EmailDeliveryStateServiceImpl implements EmailDeliveryStateService 
         if (!settings.isEnabled())
             return null;
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        // Account notices (SCRUM-222) first: they do not wait for the recipient's cadence and ignore preferences
+        EmailDelivery notice = deliveries.lockNextAccountNotice(now).orElse(null);
+        if (notice != null)
+            return prepareAccountNotice(notice, now);
         var preference = preferences.lockNextDue(now).orElse(null);
         if (preference == null)
             return null;
@@ -112,6 +117,23 @@ public class EmailDeliveryStateServiceImpl implements EmailDeliveryStateService 
         }
         return new EmailDispatchDTO(delivery.getId(), delivery.getAttempts(), delivery.getRecipientEmail(),
                 delivery.getSubject(), delivery.getBody());
+    }
+
+    /**
+     * Claims a QUEUED or RETRY account notice for one send attempt, to the address frozen when it was queued. A
+     * notice that already used every attempt becomes FAILED instead.
+     */
+    private EmailDispatchDTO prepareAccountNotice(EmailDelivery notice, Instant now) {
+        if (notice.getAttempts() >= settings.getMaxAttempts()) {
+            notice.setStatus("FAILED");
+            notice.setLastErrorCode("ATTEMPTS_EXHAUSTED");
+            return null;
+        }
+        notice.setStatus("SENDING");
+        notice.setAttempts(notice.getAttempts() + 1);
+        notice.setLeaseExpiresAt(now.plusSeconds(settings.getLeaseSeconds()));
+        return new EmailDispatchDTO(notice.getId(), notice.getAttempts(), notice.getRecipientEmail(),
+                notice.getSubject(), notice.getBody(), true);
     }
 
     @Override

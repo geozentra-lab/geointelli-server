@@ -6,7 +6,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.entity.Parcel;
+import com.geointelli.ai.property.service.exception.AmbiguousFolioException;
 import com.geointelli.ai.property.service.mapper.ParcelMapper;
+import com.geointelli.ai.property.service.repository.FolioTown;
 import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.service.LocationService;
 
@@ -18,10 +20,55 @@ class ParcelCountyTest {
 
     @Test
     void parcelLookupRequiresAndUsesCounty() {
-        service.getByFolio("00123", 20L);
+        service.getByFolio("00123", 20L, null);
         verify(repository).findByFolioAndProperty_County_Id("00123", 20L);
-        assertThrows(IllegalArgumentException.class, () -> service.getByFolio("00123", null));
+        assertThrows(IllegalArgumentException.class, () -> service.getByFolio("00123", null, null));
+        // no parcel or a single one cannot mix towns: no other query
         verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void parcelsOfOneTownAreReturnedWithoutTown() {
+        when(repository.findByFolioAndProperty_County_Id("00123", 20L)).thenReturn(List.of(parcel(1L), parcel(2L)));
+        when(repository.findTownsOfFolio("00123", 20L)).thenReturn(List.of(new FolioTown(null, null)));
+
+        assertEquals(2, service.getByFolio("00123", 20L, null).size());
+    }
+
+    @Test
+    void parcelsOfSeveralTownsAreNeverMixed() {
+        when(repository.findByFolioAndProperty_County_Id("00123", 8L)).thenReturn(List.of(parcel(1L), parcel(2L)));
+        when(repository.findTownsOfFolio("00123", 8L))
+                .thenReturn(List.of(new FolioTown(42L, "Hartford"), new FolioTown(43L, "West Hartford")));
+
+        AmbiguousFolioException error = assertThrows(AmbiguousFolioException.class,
+                () -> service.getByFolio("00123", 8L, null));
+        assertTrue(error.getMessage().contains("Hartford (subdivisionId 42), West Hartford (subdivisionId 43)"));
+    }
+
+    @Test
+    void townReadsOnlyTheParcelsOfThatTown() {
+        when(repository.findByFolioAndProperty_County_IdAndProperty_CountySubdivision_Id("00123", 8L, 43L))
+                .thenReturn(List.of(parcel(1L), parcel(2L)));
+
+        assertEquals(2, service.getByFolio("00123", 8L, 43L).size());
+        verify(repository).findByFolioAndProperty_County_IdAndProperty_CountySubdivision_Id("00123", 8L, 43L);
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void rejectsANonPositiveTown() {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.getByFolio("00123", 8L, -1L));
+        assertEquals("subdivisionId must be positive, got -1", error.getMessage());
+        verifyNoInteractions(repository);
+    }
+
+    private static Parcel parcel(Long id) {
+        Parcel parcel = new Parcel();
+        parcel.setId(id);
+        parcel.setFolio("00123");
+        return parcel;
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.geointelli.ai.property.service.dto.PropertyExtraFeaturesDTO;
 import com.geointelli.ai.property.service.service.ExtraFeatureService;
 import com.geointelli.ai.property.service.service.ValuationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 
@@ -70,8 +71,22 @@ public class PropertyController {
     }
 
     @GetMapping("/{folio}")
-    public ResponseEntity<PropertyDTO> getPropertyByFolio(@PathVariable String folio, @RequestParam Long countyId) {
-        PropertyDTO property = propertyService.getByFolio(folio, countyId);
+    @Operation(summary = "Read a property by parcel number (folio)", description = "A folio is unique per county, "
+        + "except where the county assesses property by town (Connecticut: the county is the planning region and "
+        + "two towns may use the same folio). There, give subdivisionId (the town). Without it, the property is "
+        + "returned when only one town uses the folio, otherwise 409 lists the towns to choose from. Counties "
+        + "without towns (Florida, Arizona) need no subdivisionId.")
+    @ApiResponse(responseCode = "200", description = "The property")
+    @ApiResponse(responseCode = "400", description = "countyId missing, or subdivisionId not a positive number")
+    @ApiResponse(responseCode = "404", description = "No property with this folio in the county (and town)")
+    @ApiResponse(responseCode = "409", description = "No subdivisionId, and the folio exists in several towns of "
+        + "the county; the message lists them with their subdivisionId")
+    public ResponseEntity<PropertyDTO> getPropertyByFolio(
+            @PathVariable String folio,
+            @RequestParam Long countyId,
+            @Parameter(description = "Town (county_subdivisions.id) where the county has towns (Connecticut); "
+                + "optional") @RequestParam(required = false) Long subdivisionId) {
+        PropertyDTO property = propertyService.getByFolio(folio, countyId, subdivisionId);
         return ResponseEntity.ok(property);
     }
   

@@ -71,6 +71,8 @@ public class JdbcPlaceSearchReader implements PlaceSearchReader {
 
     private static final String COUNTY_ID = "SELECT id FROM counties WHERE fips_code = ? ORDER BY id LIMIT 1";
 
+    private static final String STATE_COUNTY_IDS = "SELECT id FROM counties WHERE state_id = ? ORDER BY id";
+
     private static final Map<PlaceType, String> OUTLINES = Map.of(
             PlaceType.CITY, "SELECT ST_AsBinary(geom) FROM place_boundaries WHERE geoid = ?",
             PlaceType.ZIP, "SELECT ST_AsBinary(geom) FROM zcta_boundaries WHERE zcta = ?",
@@ -308,6 +310,11 @@ public class JdbcPlaceSearchReader implements PlaceSearchReader {
     @Override
     public Optional<Long> countyId(String fips) {
         return jdbc.query(COUNTY_ID, (rs, row) -> rs.getLong(1), fips).stream().findFirst();
+    }
+
+    @Override
+    public List<Long> countyIdsOfState(long stateId) {
+        return jdbc.queryForList(STATE_COUNTY_IDS, Long.class, stateId);
     }
 
     @Override
