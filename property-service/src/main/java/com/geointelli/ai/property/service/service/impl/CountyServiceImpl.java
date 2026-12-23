@@ -5,38 +5,13 @@ import org.springframework.transaction.annotation.Transactional;
 import com.geointelli.ai.property.service.entity.County;
 import com.geointelli.ai.property.service.repository.CountyRepository;
 import com.geointelli.ai.property.service.service.CountyService;
+import com.geointelli.ai.property.service.util.UsStates;
 import lombok.RequiredArgsConstructor;
 
 @Service
 @RequiredArgsConstructor
 public class CountyServiceImpl implements CountyService {
     private final CountyRepository countyRepository;
-
-    private static final String[][] US_STATES = {
-        {"AL", "Alabama"}, {"AK", "Alaska"}, {"AZ", "Arizona"}, {"AR", "Arkansas"},
-        {"CA", "California"}, {"CO", "Colorado"}, {"CT", "Connecticut"}, {"DE", "Delaware"},
-        {"FL", "Florida"}, {"GA", "Georgia"}, {"HI", "Hawaii"}, {"ID", "Idaho"},
-        {"IL", "Illinois"}, {"IN", "Indiana"}, {"IA", "Iowa"}, {"KS", "Kansas"},
-        {"KY", "Kentucky"}, {"LA", "Louisiana"}, {"ME", "Maine"}, {"MD", "Maryland"},
-        {"MA", "Massachusetts"}, {"MI", "Michigan"}, {"MN", "Minnesota"}, {"MS", "Mississippi"},
-        {"MO", "Missouri"}, {"MT", "Montana"}, {"NE", "Nebraska"}, {"NV", "Nevada"},
-        {"NH", "New Hampshire"}, {"NJ", "New Jersey"}, {"NM", "New Mexico"}, {"NY", "New York"},
-        {"NC", "North Carolina"}, {"ND", "North Dakota"}, {"OH", "Ohio"}, {"OK", "Oklahoma"},
-        {"OR", "Oregon"}, {"PA", "Pennsylvania"}, {"RI", "Rhode Island"}, {"SC", "South Carolina"},
-        {"SD", "South Dakota"}, {"TN", "Tennessee"}, {"TX", "Texas"}, {"UT", "Utah"},
-        {"VT", "Vermont"}, {"VA", "Virginia"}, {"WA", "Washington"}, {"WV", "West Virginia"},
-        {"WI", "Wisconsin"}, {"WY", "Wyoming"}, {"DC", "District of Columbia"},
-        {"AS", "American Samoa"}, {"GU", "Guam"}, {"MP", "Northern Mariana Islands"},
-        {"PR", "Puerto Rico"}, {"VI", "U.S. Virgin Islands"}
-    };
-
-    /** Whether the code is one of the two-letter state, district or territory codes above, in any case. */
-    static boolean isUsStateCode(String code) {
-        for (String[] entry : US_STATES) {
-            if (entry[0].equalsIgnoreCase(code)) return true;
-        }
-        return false;
-    }
 
     @Override
     @Transactional
@@ -52,15 +27,11 @@ public class CountyServiceImpl implements CountyService {
         if (countyRepository.findByCountyAndState(countyName, stateInput).isPresent()) {
             return;
         }
-        for (String[] entry : US_STATES) {
-            if (entry[0].equalsIgnoreCase(stateInput) || entry[1].equalsIgnoreCase(stateInput)) {
-                countyRepository.insertStateIfAbsent(entry[0], entry[1]);
-                countyRepository.insertCountyIfAbsent(countyName, entry[0]);
-                resolve(countyName, stateInput);
-                return;
-            }
-        }
-        throw new IllegalArgumentException("Unknown U.S. state: " + state);
+        UsStates.UsState entry = UsStates.byCodeOrName(stateInput)
+            .orElseThrow(() -> new IllegalArgumentException("Unknown U.S. state: " + state));
+        countyRepository.insertStateIfAbsent(entry.code(), entry.name());
+        countyRepository.insertCountyIfAbsent(countyName, entry.code());
+        resolve(countyName, stateInput);
     }
 
     @Override
