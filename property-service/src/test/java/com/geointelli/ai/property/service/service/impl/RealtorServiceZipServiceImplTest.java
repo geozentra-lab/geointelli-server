@@ -1,0 +1,168 @@
+package com.geointelli.ai.property.service.service.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
+import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.entity.User;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyRow;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyZipRow;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.ServiceZipRow;
+import com.geointelli.ai.property.service.service.CurrentUserService;
+
+/** SCRUM-251: the PUT rules of the service ZIPs, with the database replaced by a mock. */
+class RealtorServiceZipServiceImplTest {
+
+    private static final long ME = 7L;
+
+    private JdbcRealtorServiceZipRepository repository;
+    private RealtorServiceZipServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        repository = mock(JdbcRealtorServiceZipRepository.class);
+        CurrentUserService currentUser = mock(CurrentUserService.class);
+        User me = new User();
+        me.setId(ME);
+        when(currentUser.getCurrentUserEntity()).thenReturn(me);
+        service = new RealtorServiceZipServiceImpl(repository, currentUser);
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of("FL"));
+        when(repository.statesOfZips(anyCollection())).thenReturn(Map.of());
+        when(repository.counties(anyCollection())).thenReturn(Map.of());
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(List.of());
+        when(repository.findForUser(anyLong(), any())).thenReturn(List.of());
+    }
+
+    @Test
+    void aRealtorWithoutAValidLicenseGets409AndNothingIsWritten() {
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of());
+        var error = assertThrows(ResponseStatusException.class,
+                () -> service.replaceMine(new RealtorServiceZipsRequest(List.of("33101"), null)));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals(RealtorServiceZipServiceImpl.NO_LICENSE, error.getReason());
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    @Test
+    void aFloridaOnlyRealtorSavesFloridaZipsOnce() {
+        when(repository.statesOfZips(anyCollection())).thenReturn(Map.of("33101", "FL", "33130", "FL"));
+        service.replaceMine(new RealtorServiceZipsRequest(List.of("33130", "33101", "33130"), null));
+        assertEquals(List.of("33101", "33130"), stored());
+    }
+
+    @Test
+    void every400NamesAllInvalidEntriesAndWritesNothing() {
+        when(repository.statesOfZips(anyCollection())).thenReturn(Map.of("33101", "FL", "85004", "AZ"));
+        when(repository.counties(anyCollection())).thenReturn(Map.of(
+                20L, new CountyRow(20, "Maricopa", "AZ", "04013"),
+                30L, new CountyRow(30, "Nowhere", "FL", null)));
+        var error = assertThrows(IllegalArgumentException.class, () -> service.replaceMine(
+                new RealtorServiceZipsRequest(List.of("33101", "85004", "00000"), List.of(20L, 30L, 99L))));
+        String message = error.getMessage();
+        assertTrue(message.startsWith("Invalid service area: "), message);
+        assertTrue(message.contains("85004: in AZ, where you hold no verified, unexpired license"), message);
+        assertTrue(message.contains("00000: not a Census ZIP area"), message);
+        assertTrue(message.contains("county 20 (Maricopa): in AZ"), message);
+        assertTrue(message.contains("county 30 (Nowhere): has no FIPS code"), message);
+        assertTrue(message.contains("county 99: not found"), message);
+        assertTrue(!message.contains("33101"), message);
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    @Test
+    void aCountyAddsItsZipsOnceAndSkipsThoseOfUnlicensedStates() {
+        when(repository.counties(anyCollection())).thenReturn(Map.of(
+                1L, new CountyRow(1, "Hamilton", "FL", "12047"),
+                2L, new CountyRow(2, "Suwannee", "FL", "12121")));
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(List.of(
+                new CountyZipRow(1, "31631", "GA"), new CountyZipRow(1, "32052", "FL"),
+                new CountyZipRow(1, "32096", "FL"), new CountyZipRow(2, "32096", "FL"),
+                new CountyZipRow(2, "31631", "GA")));
+        RealtorServiceZipsDTO answer = service.replaceMine(new RealtorServiceZipsRequest(null, List.of(1L, 2L)));
+        assertEquals(List.of("32052", "32096"), stored());
+        assertEquals(1, answer.skipped().size());
+        var skipped = answer.skipped().get(0);
+        assertEquals("31631", skipped.zip());
+        assertEquals("GA", skipped.stateCode());
+        assertEquals(1L, skipped.countyId());
+        assertEquals("Hamilton", skipped.countyName());
+    }
+
+    @Test
+    void moreThan50ZipsAfterExpansionIs400() {
+        when(repository.counties(anyCollection())).thenReturn(Map.of(1L, new CountyRow(1, "Big", "FL", "12086")));
+        List<CountyZipRow> zips = IntStream.range(0, 51)
+                .mapToObj(i -> new CountyZipRow(1, String.valueOf(33000 + i), "FL")).toList();
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(zips);
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> service.replaceMine(new RealtorServiceZipsRequest(null, List.of(1L))));
+        assertTrue(error.getMessage().contains("this list has 51 after the counties were expanded"), error.getMessage());
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    @Test
+    void exactly50ZipsAreAccepted() {
+        when(repository.counties(anyCollection())).thenReturn(Map.of(1L, new CountyRow(1, "Big", "FL", "12086")));
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(IntStream.range(0, 50)
+                .mapToObj(i -> new CountyZipRow(1, String.valueOf(33000 + i), "FL")).toList());
+        service.replaceMine(new RealtorServiceZipsRequest(null, List.of(1L)));
+        assertEquals(50, stored().size());
+    }
+
+    @Test
+    void anEmptyBodyClearsTheList() {
+        service.replaceMine(new RealtorServiceZipsRequest(null, null));
+        assertEquals(List.of(), stored());
+    }
+
+    @Test
+    void getReturnsTheStoredRowsWithTheirActiveFlag() {
+        Instant added = Instant.parse("2026-12-01T10:00:00Z");
+        when(repository.findForUser(eq(ME), any())).thenReturn(List.of(
+                new ServiceZipRow("33101", "FL", List.of("Miami-Dade"), true, added),
+                new ServiceZipRow("33130", "FL", List.of("Miami-Dade"), false, added)));
+        RealtorServiceZipsDTO answer = service.getMine();
+        assertEquals(2, answer.count());
+        assertEquals(50, answer.maxZips());
+        assertEquals(List.of(true, false), answer.zips().stream().map(z -> z.active()).toList());
+        assertEquals(List.of("Miami-Dade"), answer.zips().get(0).counties());
+        assertEquals(added, answer.zips().get(0).addedAt());
+        assertEquals(List.of(), answer.skipped());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> stored() {
+        ArgumentCaptor<Collection<String>> zips = ArgumentCaptor.forClass(Collection.class);
+        verify(repository).replace(eq(ME), zips.capture());
+        List<String> list = new ArrayList<>(zips.getValue());
+        assertEquals(new ArrayList<>(new TreeSet<>(list)), list, "stored in ZIP order without repeats");
+        return list.stream().collect(Collectors.toList());
+    }
+}

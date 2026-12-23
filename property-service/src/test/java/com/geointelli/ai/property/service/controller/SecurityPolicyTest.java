@@ -147,6 +147,19 @@ class SecurityPolicyTest {
                 .andExpect(status().isOk());
     }
 
+    /** SCRUM-251: a realtor's own service ZIPs; admins and the other roles have none. */
+    @ParameterizedTest
+    @CsvSource({ "GET,/api/realtors/me/service-zips", "PUT,/api/realtors/me/service-zips" })
+    void serviceZipsAreForTheRealtorRoleOnly(String method, String path) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
+        mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer realtor"))
+                .andExpect(status().isOk());
+        for (String token : List.of("user", "investor", "lender", "admin", "persona-only", "malformed")) {
+            mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
     @Test
     void personaClientRolesAndMalformedClaimsCannotGrantPrivileges() throws Exception {
         for (String token : List.of("persona-only", "malformed")) {
