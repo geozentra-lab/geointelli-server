@@ -28,6 +28,18 @@ public class PortfolioSummaryRepository {
             .setParameter("userId",userId).getSingleResult();
     }
 
+    /** Owner-entered rent and loan payment facts of every holding of an owned portfolio, one row per holding. */
+    public List<HoldingEstimateFacts> estimateFacts(Long portfolioId, Long userId) {
+        return entityManager.createQuery("""
+            SELECT new com.geointelli.ai.property.service.repository.HoldingEstimateFacts(
+              h.id,h.ownershipSharePercent,h.occupancyStatus,h.monthlyRent,h.financingType,h.monthlyPayment,
+              h.acquisitionDate,h.leaseStartDate,h.leaseEndDate)
+            FROM PortfolioHolding h
+            WHERE h.portfolio.id=:portfolioId AND h.portfolio.user.id=:userId ORDER BY h.id
+            """,HoldingEstimateFacts.class).setParameter("portfolioId",portfolioId)
+            .setParameter("userId",userId).getResultList();
+    }
+
     /** Cash dates are inclusive; periodStart/periodEnd describe coverage and never prorate cash. */
     public List<PortfolioFinancialAggregate> financials(Long portfolioId, Long userId, LocalDate from, LocalDate to) {
         return entityManager.createQuery("""

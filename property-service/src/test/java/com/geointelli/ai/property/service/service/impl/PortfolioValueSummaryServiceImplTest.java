@@ -34,6 +34,9 @@ class PortfolioValueSummaryServiceImplTest {
         assertEquals(new BigDecimal("100000.00"),result.debt().total());
         assertEquals(new BigDecimal("400000.00"),result.equity().total());
         assertEquals(List.of("test-provider"),result.valuationSources()); assertEquals(today,result.oldestBalanceDate());
+        assertEquals("SUPPORTED_VALUATION_SERVICE",result.valuationSource());
+        assertEquals("Based on available estimates and your ownership share.",result.note());
+        assertFalse(result.note().contains("SCRUM"));
     }
     @Test void missingValuationsRemainNullWhileReportedDebtIsAvailable() {
         when(repository.holdings(1L,8L)).thenReturn(List.of(holding(10,"50",HoldingFinancingType.FINANCED,"200000",today)));
@@ -41,6 +44,7 @@ class PortfolioValueSummaryServiceImplTest {
         var result=service.summarize(1L,8L,today);
         assertNull(result.value().total()); assertEquals("UNAVAILABLE",result.value().status());
         assertNull(result.equity().total()); assertEquals(new BigDecimal("100000.00"),result.debt().total());
+        assertEquals("UNAVAILABLE",result.valuationSource());
     }
     @Test void originalLoanOrMissingBalanceNeverMeansZeroDebt() {
         when(repository.holdings(1L,8L)).thenReturn(List.of(holding(10,"100",HoldingFinancingType.FINANCED,null,null)));

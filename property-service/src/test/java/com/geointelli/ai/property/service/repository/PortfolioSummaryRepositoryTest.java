@@ -140,6 +140,29 @@ class PortfolioSummaryRepositoryTest {
         assertEquals(404,assertThrows(ResponseStatusException.class,()->reports.summarize(2L,from,to)).getStatusCode().value());
         verify(summaries,never()).holdings(2L,8L);
     }
+    @Test void ownerEstimateUsesEnteredRentAndPaymentOnlyForHoldingsWithoutRecordsInThePeriod() {
+        jdbc.update("UPDATE portfolio_holdings SET monthly_rent=4200 WHERE id=10");
+        jdbc.update("UPDATE portfolio_holdings SET financing_type='FINANCED', monthly_payment=3700, "
+            + "occupancy_status='RENTED', monthly_rent=1000 WHERE id=11");
+        var facts=summaries.estimateFacts(1L,8L);
+        assertEquals(2,facts.size()); assertEquals(10L,facts.get(0).holdingId());
+        assertEquals(0,new BigDecimal("4200").compareTo(facts.get(0).monthlyRent()));
+        assertEquals(0,new BigDecimal("3700").compareTo(facts.get(1).monthlyPayment()));
+        assertEquals(HoldingFinancingType.FINANCED,facts.get(1).financingType());
+        assertTrue(summaries.estimateFacts(1L,9L).isEmpty()); assertTrue(summaries.estimateFacts(2L,8L).isEmpty());
+        // October 1-26: both holdings have records, so nothing is estimated
+        var withRecords=new PortfolioFinancialSummaryServiceImpl(summaries).summarize(1L,8L,from,to);
+        assertEquals("NONE",withRecords.estimate().status()); assertEquals(2,withRecords.totalHoldings());
+        // November: no records; holding 10 (50%, CASH) rent 2100, holding 11 rent 1000 and payment 3700
+        var november=new PortfolioFinancialSummaryServiceImpl(summaries)
+            .summarize(1L,8L,LocalDate.of(2026,11,1),LocalDate.of(2026,11,30));
+        assertEquals(new BigDecimal("0.00"),november.cashFlow());
+        assertEquals("ESTIMATED",november.estimate().status());
+        assertEquals(new BigDecimal("3100.00"),november.estimate().rentIncome());
+        assertEquals(new BigDecimal("3700.00"),november.estimate().loanPayments());
+        assertEquals(new BigDecimal("-600.00"),november.estimate().cashFlow());
+        assertEquals(2,november.estimate().estimatedHoldings());
+    }
     @Test void oneDayRangeIncludesThatDaysCash() {
         var groups=summaries.financials(1L,8L,from,from);
         assertEquals(1,groups.size()); assertEquals(0,new BigDecimal("1000").compareTo(groups.get(0).amount()));
