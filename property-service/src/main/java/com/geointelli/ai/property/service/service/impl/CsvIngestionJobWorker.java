@@ -29,6 +29,7 @@ import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.enums.ImportJobType;
 import com.geointelli.ai.property.service.enums.IngestionDataset;
 import com.geointelli.ai.property.service.exception.ImageDownloadException;
+import com.geointelli.ai.property.service.exception.ImportRowRejectedException;
 import com.geointelli.ai.property.service.service.CsvImportService;
 import com.geointelli.ai.property.service.service.IngestionJobContext;
 import com.geointelli.ai.property.service.service.IngestionJobService.Counters;
@@ -44,7 +45,9 @@ import lombok.extern.slf4j.Slf4j;
  * Runs CSV import jobs file by file in batches: each batch and its checkpoint commit together, so a retry
  * resumes after the last committed batch. The owners step keeps its single transaction because owner rows
  * carry no source ID the second file could be matched against later. Image rows download outside the
- * transaction and save inside it. A bad row fails the job at that row; rows before it stay committed.
+ * transaction and save inside it. A bad row fails the job at that row; rows before it stay committed. A row the
+ * importer rejects ({@link ImportRowRejectedException}, such as a Connecticut property without a known town) is left
+ * out and recorded as FAILED; the rest of the file goes on and the job ends PARTIAL.
  */
 @Service
 @Slf4j
@@ -230,7 +233,14 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
     }
 
     /** Counter changes of one committed unit of work. */
-    record Delta(int succeeded, int skipped) { }
+    record Delta(int succeeded, int skipped, int failed) {
+        Delta(int succeeded, int skipped) {
+            this(succeeded, skipped, 0);
+        }
+    }
+
+    /** A row left out of its batch by the importer, recorded once the batch is committed. */
+    private record RejectedRow(long row, ImportRowRejectedException rejection) { }
 
     /** Batches of one file: reads rows, commits each batch with its checkpoint, and resumes from a checkpoint. */
     private final class Rows {
@@ -259,19 +269,26 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
                     context.checkWorker();
                     long first = batch.get(0).getRecordNumber();
                     long last = batch.get(batch.size() - 1).getRecordNumber();
+                    List<RejectedRow> rejected = new ArrayList<>();
                     try {
                         commitRows(() -> {
                             for (CSVRecord record : batch) {
                                 try {
                                     importer.accept(record);
+                                } catch (ImportRowRejectedException rejection) {
+                                    rejected.add(new RejectedRow(record.getRecordNumber(), rejection));
                                 } catch (IllegalArgumentException | IllegalStateException invalid) {
                                     throw new RowFailure(record.getRecordNumber(), invalid);
                                 }
                             }
                             entityManager.flush();
                             entityManager.clear();
-                            return new Delta(counted ? batch.size() : 0, 0);
+                            return new Delta(counted ? batch.size() - rejected.size() : 0, 0, rejected.size());
                         }, batch.size());
+                        for (RejectedRow row : rejected) {
+                            context.item(key(row.row()), "FAILED", row.rejection().getReason(),
+                                sanitize(row.rejection().getMessage()));
+                        }
                     } catch (RowFailure failure) {
                         fail(failure.row, reasonFor(failure.getCause()), failure.getCause().getMessage());
                     } catch (DataAccessException | PersistenceException databaseError) {
@@ -298,7 +315,7 @@ public class CsvIngestionJobWorker implements IngestionJobWorker {
             Delta[] delta = new Delta[1];
             counters = context.commit(() -> {
                 delta[0] = work.get();
-                return counters.plus(delta[0].succeeded(), delta[0].skipped(), 0);
+                return counters.plus(delta[0].succeeded(), delta[0].skipped(), delta[0].failed());
             }, file, json(nextCheckpoint));
             checkpoint = nextCheckpoint;
             return delta[0];

@@ -57,11 +57,14 @@ public class AdminRoleGrantController {
 
     @PostMapping("/users/{userId}/roles/{role}/revoke")
     @Operation(summary = "Revoke a realm role", description = "role: investor, realtor or lender (admin is never "
-        + "managed here). Body: reason (required, max 500). Removes the role in Keycloak, records the revocation and "
-        + "marks the user's approved request for that role REVOKED. A role assigned in the Keycloak console, without "
-        + "a grant record, is revoked and recorded the same way. The user keeps the role until their access token "
-        + "expires (5 minutes). 400 unknown role or missing reason, 404 unknown user, 409 the user holds the role "
-        + "neither in Keycloak nor by a grant GeoZentra recorded (nothing changed), 503 Keycloak.")
+        + "managed here). Body: reason (required, max 500). Removes the role in Keycloak, records the revocation, "
+        + "marks the user's approved request for that role REVOKED and ends all of the user's Keycloak sessions (every "
+        + "device): their refresh token is refused and they have to sign in again. A role assigned in the Keycloak "
+        + "console, without a grant record, is revoked and recorded the same way. An access token issued before keeps "
+        + "the role until it expires (the realm's access token lifespan). When only ending the sessions fails, the "
+        + "revocation still answers 200 with the recorded event and the failure is logged. 400 unknown role or missing "
+        + "reason, 404 unknown user, 409 the user holds the role neither in Keycloak nor by a grant GeoZentra recorded "
+        + "(nothing changed, no session ended), 503 Keycloak (nothing changed).")
     public RoleGrantEventDTO revoke(@PathVariable Long userId, @PathVariable String role,
                                     @Valid @RequestBody RoleRevokeRequest request) {
         return roleGrants.revokeByAdmin(userId, role, request.reason());
@@ -70,8 +73,8 @@ public class AdminRoleGrantController {
     @PostMapping("/role-grants/realtor-license-expiry")
     @Operation(summary = "Run the realtor license expiry now", description = "Revokes the realtor role GeoZentra "
         + "granted to users who no longer have a verified license valid today (UTC). The same run is scheduled daily "
-        + "when role-grants.realtor-license-expiry.enabled is true. Returns the counts; failed revocations are retried "
-        + "by the next run.")
+        + "when role-grants.realtor-license-expiry.enabled is true. Each revoked user's Keycloak sessions are ended, "
+        + "as for an admin revocation. Returns the counts; failed revocations are retried by the next run.")
     public RealtorLicenseExpiryRunDTO runRealtorLicenseExpiry() {
         return roleGrants.revokeExpiredRealtorGrants();
     }

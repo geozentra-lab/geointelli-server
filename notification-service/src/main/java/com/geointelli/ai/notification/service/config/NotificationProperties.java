@@ -28,6 +28,9 @@ public class NotificationProperties {
     private String routingKey = "alerts.v1";
     @NotBlank
     private String contactRoutingKey = "contacts.v1";
+    /** Routing key of the account notices, such as a verified realtor license (SCRUM-222). */
+    @NotBlank
+    private String accountRoutingKey = "accounts.v1";
     @NotBlank
     private String deadLetterExchange = "geozentra.notifications.dead";
     @NotBlank

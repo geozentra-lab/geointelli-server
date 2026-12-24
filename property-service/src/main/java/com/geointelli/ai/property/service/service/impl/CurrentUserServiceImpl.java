@@ -60,13 +60,20 @@ public class CurrentUserServiceImpl implements CurrentUserService {
         return jwt;
     }
 
+    /**
+     * The account of the token's subject, read with one lookup. Only the first request of a new account provisions
+     * it ({@link UserService#getOrCreateUser}: insert-if-absent, so simultaneous first requests all succeed) and
+     * reads it back.
+     */
     @Override
     public User getCurrentUserEntity() {
         Jwt jwt = getCurrentJwt();
-        userService.getOrCreateUser(jwt);
         String keycloakId = jwt.getSubject();
-        return userRepository.findByKeycloakUserId(keycloakId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        return userRepository.findByKeycloakUserId(keycloakId).orElseGet(() -> {
+            userService.getOrCreateUser(jwt);
+            return userRepository.findByKeycloakUserId(keycloakId)
+                    .orElseThrow(() -> new IllegalStateException("User provisioning failed"));
+        });
     }
 
 }
