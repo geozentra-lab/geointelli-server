@@ -135,6 +135,8 @@ alerts:
   steps-per-tick: ${ALERTS_STEPS_PER_TICK:10}
   retry-delay-seconds: ${ALERTS_RETRY_DELAY_SECONDS:300}
   max-scan-age-minutes: ${ALERTS_MAX_SCAN_AGE_MINUTES:1440}
+  # Most properties an alert's saved search may match; broader searches are refused or blocked (SCRUM-245)
+  max-matches: ${ALERTS_MAX_MATCHES:10000}
   publisher:
     enabled: ${ALERTS_PUBLISHER_ENABLED:false}
     poll-delay-millis: ${ALERTS_PUBLISH_POLL_DELAY_MILLIS:5000}

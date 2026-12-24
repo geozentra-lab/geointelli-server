@@ -175,6 +175,60 @@ class AlertEvaluationServiceImplTest {
     }
 
     @Test
+    void matchesAreCountedOnceWhenACheckStartsSoProgressHasATotal() {
+        // SCRUM-245: the total is counted before the first batch and kept for the whole check
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(3);
+        when(search.findMatchingIds(filters, 0, 2)).thenReturn(List.of(10L, 20L));
+        when(search.findMatchingIds(filters, 20, 2)).thenReturn(List.of(30L));
+        service.processNextBatch();
+        assertEquals("SCANNING", state.getStatus());
+        assertEquals(2, state.getMatchedCount());
+        assertEquals(3L, state.getTotalMatches());
+        service.processNextBatch();
+        assertEquals("BASELINED", state.getStatus());
+        assertEquals(3, state.getMatchedCount());
+        assertEquals(3L, state.getTotalMatches());
+        verify(search, times(1)).countMatchesUpTo(any(), anyInt());
+    }
+
+    @Test
+    void aSearchOverTheLimitIsBlockedWithoutBeingScanned() {
+        settings.setMaxMatches(5);
+        state.setTotalMatches(4L);
+        when(search.countMatchesUpTo(filters, 6)).thenReturn(6);
+        assertTrue(service.processNextBatch());
+        assertEquals("BLOCKED", state.getStatus());
+        assertEquals("SEARCH_TOO_BROAD", state.getLastErrorCode());
+        assertNull(state.getTotalMatches());
+        assertFalse(state.isRunning());
+        assertEquals(0, state.getGeneration());
+        // checked again at the alert's cadence (daily here), not every few minutes
+        assertEquals(now.plusSeconds(86400), state.getNextEvaluationAt());
+        verify(search, never()).findMatchingIds(any(), anyLong(), anyInt());
+        verify(monitoring, never()).addMatches(anyLong(), anyLong(), any());
+        verify(states, atLeastOnce()).save(state);
+        verifyNoInteractions(outbox);
+    }
+
+    @Test
+    void aWeeklyAlertOverTheLimitIsCheckedAgainAWeekLater() {
+        rule.setCadence(AlertCadence.WEEKLY);
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(10_001);
+        service.processNextBatch();
+        assertEquals("SEARCH_TOO_BROAD", state.getLastErrorCode());
+        assertEquals(now.plusSeconds(7 * 86400), state.getNextEvaluationAt());
+    }
+
+    @Test
+    void aSearchAtExactlyTheLimitIsScanned() {
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(10_000);
+        service.processNextBatch();
+        assertEquals("BASELINED", state.getStatus());
+        assertEquals(10_000L, state.getTotalMatches());
+        assertNull(state.getLastErrorCode());
+    }
+
+    @Test
     void disabledMonitoringDoesNotTouchDatabase() {
         settings.setEnabled(false);
         assertFalse(service.processNextBatch());

@@ -92,5 +92,19 @@ class AlertPropertyScanTest {
         PropertySearchRequest request=new PropertySearchRequest(); request.setState("ZZ");
         assertEquals("Unknown state: ZZ",assertThrows(IllegalArgumentException.class,()->search.search(request)).getMessage());
         assertEquals(List.of(),search.findMatchingIds(request,0,100));
+        assertEquals(0,search.countMatchesUpTo(request,10));
+    }
+    /** SCRUM-245: the alert limit counts with the same filters as the scan and stops at the cap. */
+    @Test void cappedCountUsesTheScanFiltersAndStopsAtTheCap() {
+        PropertySearchRequest request=new PropertySearchRequest();
+        request.setCountyId(31L); request.setState("fl"); request.setCity("miami");
+        request.setMinBedrooms(new BigDecimal("2")); request.setSize(1); request.setPage(20);
+        // 102 matches: the even IDs 2 to 204
+        assertEquals(102,search.countMatchesUpTo(request,1000));
+        assertEquals(102,search.countMatchesUpTo(request,102));
+        assertEquals(101,search.countMatchesUpTo(request,101));
+        assertEquals(205,search.countMatchesUpTo(new PropertySearchRequest(),100_001));
+        assertThrows(IllegalArgumentException.class,()->search.countMatchesUpTo(request,0));
+        assertThrows(IllegalArgumentException.class,()->search.countMatchesUpTo(request,100_002));
     }
 }

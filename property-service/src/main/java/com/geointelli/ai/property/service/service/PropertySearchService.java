@@ -29,6 +29,13 @@ public interface PropertySearchService {
     List<Long> findMatchingIds(PropertySearchRequest request, long afterPropertyId, int limit);
 
     /**
+     * Counts the properties matching the request, stopping at {@code cap}: the result is {@code cap} when at least
+     * that many match. Pass one more than a limit to learn whether a search goes over it. Same filters as
+     * {@link #findMatchingIds}; cap is 1 to 100,001.
+     */
+    int countMatchesUpTo(PropertySearchRequest request, int cap);
+
+    /**
      * Returns research candidates in the supplied counties, ordered by property ID.
      * Uses the same property-card projection as search without running a count query.
      *

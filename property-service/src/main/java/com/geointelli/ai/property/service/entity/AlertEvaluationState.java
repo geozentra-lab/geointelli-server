@@ -22,6 +22,8 @@ public class AlertEvaluationState {
     private String runStamp;
     private long cursorId;
     private long matchedCount;
+    /** Matches of the search when the current check started (SCRUM-245); null before a check or when blocked. */
+    private Long totalMatches;
     private boolean running;
     private String status = "READY";
     private Instant startedAt;

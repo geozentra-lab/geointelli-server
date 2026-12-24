@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.OptionalLong;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -88,6 +89,21 @@ public class ValuationAlertEvaluationServiceImpl implements ValuationAlertEvalua
         String stamp = definition == null ? String.valueOf(rule.getUpdatedAt()) : definition.stamp();
         if (!state.isRunning() || !hash.equals(state.getRunHash()) || !stamp.equals(state.getRunStamp())
                 || state.getStartedAt().plus(Duration.ofMinutes(settings.getMaxScanAgeMinutes())).isBefore(now)) {
+            // counted once per check, before any scan, so progress has a total and a too-broad search is never
+            // scanned (SCRUM-245); a single-property alert has exactly one
+            OptionalLong total = definition == null ? OptionalLong.of(1)
+                    : AlertMatchLimit.count(search, definition.filters(), settings.getMaxMatches());
+            if (total.isEmpty()) {
+                state.setRunning(false);
+                state.setTotalMatches(null);
+                state.setStatus("BLOCKED");
+                state.setLastErrorCode(AlertMatchLimit.SEARCH_TOO_BROAD);
+                // checked again at the next cadence; editing the search or the alert reschedules it at once
+                state.setNextEvaluationAt(
+                        now.plus(rule.getCadence() == AlertCadence.DAILY ? Duration.ofDays(1) : Duration.ofDays(7)));
+                return;
+            }
+            state.setTotalMatches(total.getAsLong());
             if (!hash.equals(state.getBaselineHash()))
                 history.clear(rule.getId());
             state.setGeneration(state.getGeneration() + 1);

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.OptionalLong;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -101,7 +102,15 @@ public class AlertEvaluationServiceImpl implements AlertEvaluationService {
             if (!state.isRunning() || !definition.hash().equals(state.getRunHash())
                     || !definition.stamp().equals(state.getRunStamp())
                     || state.getStartedAt().plus(Duration.ofMinutes(settings.getMaxScanAgeMinutes())).isBefore(now)) {
+                // counted once per check, before any scan, so progress has a total and a too-broad search is never
+                // scanned (SCRUM-245)
+                OptionalLong total = AlertMatchLimit.count(search, definition.filters(), settings.getMaxMatches());
+                if (total.isEmpty()) {
+                    tooBroad(rule, state, now);
+                    return true;
+                }
                 start(state, definition, now);
+                state.setTotalMatches(total.getAsLong());
             }
             state.setStatus("SCANNING");
             state.setLastErrorCode(null);
@@ -175,6 +184,19 @@ public class AlertEvaluationServiceImpl implements AlertEvaluationService {
         state.setFailureCount(0);
         state.setNextEvaluationAt(
                 now.plus(rule.getCadence() == AlertCadence.DAILY ? Duration.ofDays(1) : Duration.ofDays(7)));
+    }
+
+    /**
+     * Blocks a search that matches more properties than the limit, without scanning it. It is checked again at the
+     * alert's next cadence rather than every few minutes, since a search rarely shrinks on its own; editing the
+     * search or the alert, or asking for a check, reschedules it at once.
+     */
+    private void tooBroad(AlertRule rule, AlertEvaluationState state, Instant now) {
+        state.setTotalMatches(null);
+        block(state, AlertMatchLimit.SEARCH_TOO_BROAD, now);
+        state.setNextEvaluationAt(
+                now.plus(rule.getCadence() == AlertCadence.DAILY ? Duration.ofDays(1) : Duration.ofDays(7)));
+        states.save(state);
     }
 
     private void block(AlertEvaluationState state, String code, Instant now) {

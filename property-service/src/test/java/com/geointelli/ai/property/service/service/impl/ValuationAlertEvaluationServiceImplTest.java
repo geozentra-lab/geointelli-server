@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.*;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -180,6 +181,46 @@ class ValuationAlertEvaluationServiceImplTest {
         service.evaluate(rule, state);
         assertThat(events).isEmpty();
         verify(history, times(2)).retainGeneration(eq(1L), anyLong());
+    }
+
+    @Test
+    void aSavedSearchOverTheLimitIsBlockedWithoutReadingAnyValuation() {
+        // SCRUM-245: same limit as new-match alerts, checked before the first property is read
+        SavedSearch saved = new SavedSearch();
+        saved.setId(2L);
+        saved.setUser(rule.getUser());
+        rule.setProperty(null);
+        rule.setSavedSearch(saved);
+        SavedSearchFilters filters = new SavedSearchFilters();
+        when(definitions.resolve(rule)).thenReturn(new AlertSearchDefinitionDTO(filters, "filters-hash", "stamp"));
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(10_001);
+        service.evaluate(rule, state);
+        assertThat(state.getStatus()).isEqualTo("BLOCKED");
+        assertThat(state.getLastErrorCode()).isEqualTo("SEARCH_TOO_BROAD");
+        assertThat(state.getTotalMatches()).isNull();
+        assertThat(state.isRunning()).isFalse();
+        assertThat(state.getNextEvaluationAt()).isEqualTo(now.truncatedTo(ChronoUnit.MICROS).plusSeconds(86400));
+        verify(search, never()).findMatchingIds(any(), anyLong(), anyInt());
+        verifyNoInteractions(history);
+    }
+
+    @Test
+    void progressTotalIsTheSearchCountOrOneForASingleProperty() {
+        service.evaluate(rule, state);
+        assertThat(state.getTotalMatches()).isEqualTo(1L);
+        verify(search, never()).countMatchesUpTo(any(), anyInt());
+        SavedSearch saved = new SavedSearch();
+        saved.setId(2L);
+        saved.setUser(rule.getUser());
+        rule.setProperty(null);
+        rule.setSavedSearch(saved);
+        SavedSearchFilters filters = new SavedSearchFilters();
+        when(definitions.resolve(rule)).thenReturn(new AlertSearchDefinitionDTO(filters, "filters-hash", "stamp"));
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(1);
+        when(search.findMatchingIds(filters, 0, 100)).thenReturn(List.of(301400L));
+        service.evaluate(rule, state);
+        assertThat(state.getTotalMatches()).isEqualTo(1L);
+        assertThat(state.getMatchedCount()).isEqualTo(1L);
     }
 
     @Test
