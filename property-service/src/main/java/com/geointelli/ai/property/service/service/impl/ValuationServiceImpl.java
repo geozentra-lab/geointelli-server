@@ -36,6 +36,7 @@ import com.geointelli.ai.property.service.repository.PropertyRepository;
 import com.geointelli.ai.property.service.repository.PropertyValuePredictionRepository;
 import com.geointelli.ai.property.service.service.ComparableService;
 import com.geointelli.ai.property.service.service.ValuationService;
+import com.geointelli.ai.property.service.service.ValuationService.DisplayStatus;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -89,19 +90,8 @@ public class ValuationServiceImpl implements ValuationService {
         Long propertyId = prediction.getPropertyId();
         Method method = new Method(prediction.getValuationMethod(), prediction.getModelVersion(),
             prediction.getPredictionDate(), prediction.getDataThrough(), prediction.getCreatedAt());
-        List<Reason> reasons = new ArrayList<>();
-        for (String code : strings(prediction.getStatusReasons(), "status_reasons", propertyId)) reasons.add(reason(code));
-        String status = prediction.getValuationStatus();
-        if (!List.of("supported", "limited", "unsupported").contains(status == null ? "" : status)) {
-            log.warn("Unknown valuation status for property {}: {}", propertyId, status);
-            if (status != null && !status.isBlank()) reasons.add(new Reason(status, status));
-            reasons.add(reason("no_estimate"));
-            return unsupported(reasons, method);
-        }
-        if ("unsupported".equals(status) || prediction.getPredictedPrice() == null) {
-            if (reasons.isEmpty() || prediction.getPredictedPrice() == null) reasons.add(reason("no_estimate"));
-            return unsupported(reasons, method);
-        }
+        DisplayStatus decided = displayStatus(prediction);
+        if (!decided.estimateShown()) return unsupported(decided.reasons(), method);
 
         List<String> notes = new ArrayList<>(strings(prediction.getNotes(), "notes", propertyId));
         Estimate estimate = new Estimate(prediction.getPredictedPrice(),
@@ -121,8 +111,30 @@ public class ValuationServiceImpl implements ValuationService {
             notes.add("Supporting comparables were not retained for this valuation; current sales are not substituted.");
         Evidence evidence = new Evidence(new LastSale(prediction.getHasSaleHistory(), prediction.getLastSalePrice(),
             prediction.getLastSaleDate()), comparables);
-        return new ValuationResponse(status, List.copyOf(reasons), estimate, forecasts, explanation, evidence, method,
-            new Reproducibility(prediction.getRunId(), prediction.getInputHash()), List.copyOf(notes));
+        return new ValuationResponse(decided.status(), decided.reasons(), estimate, forecasts, explanation, evidence,
+            method, new Reproducibility(prediction.getRunId(), prediction.getInputHash()), List.copyOf(notes));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public DisplayStatus displayStatus(PropertyValuePrediction prediction) {
+        Long propertyId = prediction.getPropertyId();
+        List<Reason> reasons = new ArrayList<>();
+        for (String code : strings(prediction.getStatusReasons(), "status_reasons", propertyId)) {
+            reasons.add(reason(code));
+        }
+        String status = prediction.getValuationStatus();
+        if (!List.of("supported", "limited", "unsupported").contains(status == null ? "" : status)) {
+            log.warn("Unknown valuation status for property {}: {}", propertyId, status);
+            if (status != null && !status.isBlank()) reasons.add(new Reason(status, status));
+            reasons.add(reason("no_estimate"));
+            return new DisplayStatus("unsupported", List.copyOf(reasons));
+        }
+        if ("unsupported".equals(status) || prediction.getPredictedPrice() == null) {
+            if (reasons.isEmpty() || prediction.getPredictedPrice() == null) reasons.add(reason("no_estimate"));
+            return new DisplayStatus("unsupported", List.copyOf(reasons));
+        }
+        return new DisplayStatus(status, List.copyOf(reasons));
     }
 
     private ValuationResponse unsupported(List<Reason> reasons, Method method) {

@@ -33,4 +33,17 @@ public interface KeycloakRoleService {
      * @throws com.geointelli.ai.property.service.exception.KeycloakRoleException same cases as granting
      */
     void revokeRealmRole(String keycloakUserId, String role);
+
+    /**
+     * Ends every Keycloak session of a user, on every device and client: Keycloak then refuses the refresh and offline
+     * tokens issued so far, so the user has to sign in again. Access tokens already issued are not affected here (this
+     * service checks them by signature): they keep working until they expire. Idempotent: a user without a session
+     * succeeds without change.
+     *
+     * @param keycloakUserId Keycloak user id (the JWT subject)
+     * @throws IllegalArgumentException if the id is missing
+     * @throws com.geointelli.ai.property.service.exception.KeycloakRoleException 503 when role management is off or
+     *         Keycloak refused or cannot be reached, 409 when the user no longer exists in Keycloak
+     */
+    void logoutUserSessions(String keycloakUserId);
 }

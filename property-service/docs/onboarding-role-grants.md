@@ -22,7 +22,8 @@ first login ──> GET /api/users/me/entitlements: onboardingCompleted=false �
   role). It is answered `201` with status `PENDING` and listed in `pendingRoles`; the admin approves it
   (`/api/admin/role-requests`), which grants the role in Keycloak. `organizationName` is optional; the lender then
   creates or joins the organization (`/api/lender/organizations`). Listing a role in `onboarding.self-service-roles`
-  grants it at once instead (`201` `APPROVED`, no admin).
+  grants it at once instead (`201` `APPROVED`, no admin), but only when the token's `email_verified` claim is `true`;
+  without a verified e-mail the request stays `PENDING` for an admin (see [Self-service](#self-service)).
 - **Realtor**: the license submission (SCRUM-199/200). The admin's approval grants the realtor role; until then
   `pendingRoles` contains `realtor`. Realtor is never self-service.
 - **admin** is never granted or revoked by the application and is not an account type.
@@ -60,7 +61,8 @@ person's login and never the Keycloak admin account:
 
 1. Realm `geozentra` → Clients → Create: client id `geozentra-role-admin`, client authentication on, only "Service
    accounts roles" enabled (no standard or direct-access flow).
-2. Service account roles → assign from client `realm-management`: `view-users`, `manage-users`, `view-realm`.
+2. Service account roles → assign from client `realm-management`: `view-users`, `manage-users`, `view-realm`
+   (`manage-users` also covers ending a user's sessions after a revocation).
 3. Credentials → copy the client secret into the environment (below). The realm roles `investor`, `realtor` and
    `lender` must exist (SCRUM-94).
 
@@ -70,13 +72,14 @@ person's login and never the Keycloak admin account:
 | `keycloak.role-admin.client-id` / `client-secret` | `KEYCLOAK_ROLE_ADMIN_CLIENT_ID` / `KEYCLOAK_ROLE_ADMIN_CLIENT_SECRET` | none |
 | `keycloak.role-admin.server-url` / `realm` | `KEYCLOAK_ROLE_ADMIN_SERVER_URL` / `KEYCLOAK_ROLE_ADMIN_REALM` | taken from `KEYCLOAK_ISSUER_URI` (`http://host:port/realms/geozentra`) |
 | `keycloak.role-admin.timeout-seconds` | `KEYCLOAK_ROLE_ADMIN_TIMEOUT_SECONDS` | 5 |
-| `onboarding.self-service-roles` | `ONBOARDING_SELF_SERVICE_ROLES` | empty: every investor and lender request waits for an admin. `investor`, `lender` or `investor,lender` grants those at once; startup fails on realtor, admin or an unknown role |
+| `onboarding.self-service-roles` | `ONBOARDING_SELF_SERVICE_ROLES` | empty: every investor and lender request waits for an admin. `investor`, `lender` or `investor,lender` grants those at once to a verified e-mail; startup fails on realtor, admin or an unknown role. Empty, blank and comma-only values all mean no role; the startup log line `Onboarding self-service roles:` shows the effective list |
 | `role-grants.realtor-license-expiry.enabled` / `cron` | `ROLE_GRANTS_REALTOR_EXPIRY_ENABLED` / `ROLE_GRANTS_REALTOR_EXPIRY_CRON` | `false` / `0 15 3 * * *` (UTC) |
 
 The calls are the ones the official admin client wraps, made with Spring's RestClient (no Keycloak or RESTEasy
 library): a client-credentials token (cached until 30 s before expiry, renewed once on 401),
 `GET /admin/realms/{realm}/roles/{role}`, then `POST` or `DELETE /admin/realms/{realm}/users/{id}/role-mappings/realm`.
-Both mapping calls are idempotent. Secrets and tokens are never logged or returned.
+After every revocation `POST /admin/realms/{realm}/users/{id}/logout` (no body, 204) ends the user's sessions.
+All these calls are idempotent. Secrets and tokens are never logged or returned.
 
 ## Consistency rules
 
@@ -85,12 +88,50 @@ Both mapping calls are idempotent. Secrets and tokens are never logged or return
   `PENDING_REVIEW`. If the database write fails after Keycloak accepted, retrying the decision is safe (idempotent).
 - **Self-service** (only for roles listed in `onboarding.self-service-roles`) **with Keycloak down** (or role
   management off): the request is kept `PENDING` (201) so an admin can approve it later.
-- **Tokens**: a new or removed role reaches the user with their next access token (5 minutes at most). The frontend
-  refreshes the token after a grant, then reads the entitlements again.
+- **Tokens**: a new or removed role reaches the user with their next access token. The frontend refreshes the token
+  after a grant, then reads the entitlements again.
+- **A revocation ends the user's sessions.** Once the role is removed in Keycloak and recorded, GeoZentra ends all of
+  the user's Keycloak sessions (every device and client; Keycloak also refuses the refresh and offline tokens issued
+  before). The user's next token refresh fails with `invalid_grant`, so the frontend has to send them to the sign-in
+  page; the new token has no revoked role. This holds for the admin revocation and the realtor expiry run. Revoking a
+  role the user does not have ends the sessions too, and an admin who revokes a role of their own account signs
+  themselves out.
+- **Access tokens already issued keep working until they expire.** This service checks them by signature and does not
+  ask Keycloak, so the realm's access token lifespan bounds how long a revoked role keeps working (plus up to 60 s of
+  clock skew in Spring's expiry check). It must be 5 minutes or less: Keycloak admin console, realm `geozentra` →
+  Realm settings → Tokens → Access Token Lifespan, and no longer value in Clients → (the frontend's client) → Advanced
+  → Advanced settings → Access Token Lifespan. The repository holds no realm export; `accessTokenLifespan=3600` in the
+  local Keycloak commands of the dashboard card docs is only for a throwaway local realm.
+- **Ending the sessions fails** (Keycloak unreachable or refusing, user deleted): the role is already removed and
+  recorded, so the revocation is neither failed nor rolled back. The endpoint answers `200` with the recorded event as
+  usual, the expiry run counts the user as revoked, and a warning is logged:
+  `Role <role> of user <id> revoked, but their Keycloak sessions were not ended: <reason>` (no token or secret). The
+  user keeps the session and loses the role when the current access token expires, since a refreshed token never
+  carries a removed role. Revoking again retries the logout and adds a second `REVOKE` row.
 - **Realtor expiry**: the realtor role is held while the user has a VERIFIED license valid today (no expiration date,
   or expiring today or later, UTC). The daily run (or `POST /api/admin/role-grants/realtor-license-expiry`) revokes
   it otherwise; an expired verified license no longer blocks a new submission, so the renewed one can be sent.
   A rejected license never removes a role: a pending submission never granted one.
+
+## Self-service
+
+The product decision of 2026-11-25 is that an admin approves every investor and lender request, so
+`onboarding.self-service-roles` is empty by default. A role listed there is granted at once only to a token whose
+`email_verified` claim is the boolean `true` (Keycloak's default `email` client scope adds it). A missing claim,
+`false` or a string counts as not verified: the request is saved `PENDING` with `decisionReason`
+`"Waiting for an admin's approval: the e-mail address of this account is not verified"`, Keycloak is not called and
+the request is listed in `GET /api/admin/role-requests` like any other. The admin's approval (with or without a
+reason) or rejection replaces that text; a cancellation clears it. The request stays `PENDING` after the user
+verifies the address: they can wait for the admin, or cancel and request again.
+
+The variable is read twice, with the same result: through the placeholder `${ONBOARDING_SELF_SERVICE_ROLES:}` in
+`application.yml`, and by Spring's relaxed binding of the environment (which also accepts
+`ONBOARDING_SELFSERVICEROLES`). Set to empty (`ONBOARDING_SELF_SERVICE_ROLES=`), blank, or only commas, it binds to
+no role. Do not quote it: with `docker run --env-file`, `""` is kept as two quote characters and the startup fails.
+
+A grant made this way is recorded as `role_grant_events.source = 'SELF_SERVICE'` (`source_id` = the request,
+`decided_by_user_id` null, reason `Granted on request: self-service role`), and the request is `APPROVED` with the
+same `decision_reason` and no deciding admin.
 
 ## Realtor directory
 
@@ -175,7 +216,7 @@ role is only in the next token.
 
 | Response | When |
 |---|---|
-| 201 | `PENDING` (the default); `APPROVED` at once when the role is listed in `onboarding.self-service-roles` and Keycloak accepted |
+| 201 | `PENDING` (the default); `APPROVED` at once when the role is listed in `onboarding.self-service-roles`, the token's `email_verified` is `true` and Keycloak accepted. A listed role without a verified e-mail is `PENDING` with `decisionReason` `"Waiting for an admin's approval: the e-mail address of this account is not verified"` |
 | 400 | `role` missing or not investor/lender (`realtor` points to the license submission); field too long |
 | 409 | the account already has the role (admin included), a request for that role is pending, or the account has or waits for another professional role |
 
@@ -193,7 +234,7 @@ The current user's requests, newest first; one of them (404 when missing or anot
 
 | Endpoint | Effect | Errors |
 |---|---|---|
-| `GET /api/admin/role-requests?status=&role=&page=0&size=20` | review queue, newest first, with applicant id and e-mail | 400 bad page, size (1-100) or role |
+| `GET /api/admin/role-requests?status=&role=&page=0&size=20` | review queue, newest first, with applicant id and e-mail; a `PENDING` item's `decisionReason` says when a self-service role was not granted because the e-mail is not verified | 400 bad page, size (1-100) or role |
 | `GET /api/admin/role-requests/{id}` | one request | 404 |
 | `POST /api/admin/role-requests/{id}/approve` body optional `{"reason": "..."}` | Keycloak grant, history row, request `APPROVED` with the admin | 404, 409 decided, 503 Keycloak (stays PENDING) |
 | `POST /api/admin/role-requests/{id}/reject` `{"reason": "..."}` | request `REJECTED`; Keycloak not called | 400 no reason, 404, 409 decided |
@@ -201,8 +242,8 @@ The current user's requests, newest first; one of them (404 when missing or anot
 | `GET /api/admin/users?email=` | finds the account by exact email (case ignored): `id`, `keycloakUserId`, `username`, `email`, names, `realtorLicenseStatus`; the `id` goes into the two routes below. When old rows share the email (a Keycloak account deleted and signed up again), the newest one is returned | 400 missing or malformed email, 404 no account uses it |
 | `GET /api/admin/users/search?q=&size=10` | suggestions while typing: accounts whose email, full name ("first last") or last name starts with `q`, case ignored, as `[{"id", "email", "firstName", "lastName"}]` by email (no email last), at most `size` (default 10, max 25), `[]` when none; newest row of each email only. See [Admin user search](#admin-user-search) | 400 `q` missing, under 2 or over 254 characters, `size` outside 1-25 |
 | `GET /api/admin/users/{userId}/role-grants` | grant history of a user, newest first | 404 unknown user |
-| `POST /api/admin/users/{userId}/roles/{role}/revoke` `{"reason": "..."}` | Keycloak revocation, history row, the user's approved request for that role `REVOKED`; the way to change an account type | 400 role not investor/realtor/lender or no reason, 404, 503 |
-| `POST /api/admin/role-grants/realtor-license-expiry` | runs the expiry check now: `{"checkedOn", "candidates", "revoked", "failed"}` | failed revocations are retried by the next run |
+| `POST /api/admin/users/{userId}/roles/{role}/revoke` `{"reason": "..."}` | Keycloak revocation, history row, the user's approved request for that role `REVOKED`, then all of the user's Keycloak sessions ended (the user signs in again; a failure there is logged and still answers 200, see [Consistency rules](#consistency-rules)); the way to change an account type | 400 role not investor/realtor/lender or no reason, 404, 503 (nothing changed) |
+| `POST /api/admin/role-grants/realtor-license-expiry` | runs the expiry check now: `{"checkedOn", "candidates", "revoked", "failed"}`; each revoked user's sessions are ended | failed revocations are retried by the next run |
 
 All routes are under `/api/users/me/**` and `/api/admin/**`, so the SCRUM-94 route rules cover them unchanged.
 
@@ -261,10 +302,27 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
 | DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona) |
 | Config | `KeycloakRoleAdminProperties`, `OnboardingProperties`, `RealtorLicenseExpiryScheduler`; `application.yml`, `.env.example` |
-| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest` |
+| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest` |
 | Postman | `docs/postman/SCRUM-204-onboarding-working-pipeline.postman_collection.json`: success path only, home buyer, investor, lender, realtor and an admin account change, with its own Keycloak logins (an admin and four fresh accounts per run); `docs/postman/SCRUM-204-onboarding-role-grants.postman_collection.json`: full checks with the error cases, one account |
 
 ## Verification log
+
+### 2026-12-20: self-service needs a verified e-mail
+
+- **Change:** a role listed in `onboarding.self-service-roles` is granted at once only when the token's
+  `email_verified` claim is `true`; otherwise the request is `PENDING` with a `decisionReason` saying the e-mail is
+  not verified, and appears in the admin queue. Cancelling a request clears that reason. The startup log shows the
+  effective self-service list. No migration, no new field.
+- **Unit:** `RoleRequestServiceImplTest` (unverified, missing and string claims stay PENDING with the reason and never
+  call Keycloak; a role that is not self-service has no reason; the queue shows the reason and an approval replaces
+  it; a cancellation clears it), `OnboardingPropertiesTest` (empty, blank and comma-only environment values bind to
+  no role; a quoted or unknown value stops the startup), new `RoleRequestAdminApprovalTest` (real filter chain,
+  controllers and service: with the setting blank an investor request is 201 PENDING and listed in
+  `GET /api/admin/role-requests`; with it set, an unverified or missing claim is PENDING and queued, a verified one
+  APPROVED). Full suite 2,582 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests, no test
+  database configured).
+- **Server:** the instant grants seen live came from `ONBOARDING_SELF_SERVICE_ROLES` being set in the server's
+  environment; clearing it (`ONBOARDING_SELF_SERVICE_ROLES=`) and recreating the container restores admin approval.
 
 ### 2026-11-25
 
@@ -357,3 +415,18 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
   the admin queue; the admin's approval answers 200 `APPROVED` with the admin as decider and the next token carries
   the role; the history source is `ROLE_REQUEST`. Account change investor to lender: revoke, request, approval. The
   tester's roles are unchanged; the test rows and V50 were removed from the scratch database.
+
+### 2026-12-20: a revocation ends the user's Keycloak sessions
+
+- **Change:** `KeycloakRoleService.logoutUserSessions` calls `POST /admin/realms/{realm}/users/{id}/logout` with the
+  role-management client's token; `RoleGrantServiceImpl.revoke` (admin revocation and realtor expiry run, the only
+  paths that remove a role) calls it after the role is removed and recorded. A failed logout is logged and keeps the
+  revocation (200, event recorded, expiry run counts it as revoked). No response shape changed and no migration.
+- **Unit:** `KeycloakRoleServiceImplTest` (18; new: logout URL, method, bearer token of the revocation and empty body;
+  401 renewal; 404 → 409; 403 → 503 naming manage-users without secret or token; unreachable and HTTP 500 → 503; no
+  call without an id or with role management off), `RoleGrantServiceImplTest` (10; new: logout after the removal and
+  the history row, a failed or unexpected logout error keeps the admin revocation and logs one warning, a failed
+  removal ends no session, grants never log out, expiry run logs out only the revoked users and counts a failed logout
+  as revoked). Full suite offline 2,577 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests).
+- **Not checked live:** no Keycloak was called. The realm's access token lifespan is not in the repository; read it in
+  the Keycloak admin console as described in [Consistency rules](#consistency-rules).

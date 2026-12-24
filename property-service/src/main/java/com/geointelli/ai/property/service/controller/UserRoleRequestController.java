@@ -28,8 +28,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @SecurityRequirement(name = "bearerAuth")
 @Tag(name = "Role requests", description = "Request the investor or lender role (SCRUM-204). An admin approves the "
-    + "request (unless the role is listed in onboarding.self-service-roles, then it is granted at once); refresh the "
-    + "access token afterwards. Realtor "
+    + "request (unless the role is listed in onboarding.self-service-roles and the token's e-mail is verified, then "
+    + "it is granted at once); refresh the access token afterwards. Realtor "
     + "access comes from an approved license: POST /api/users/me/realtor-license.")
 public class UserRoleRequestController {
 
@@ -39,8 +39,9 @@ public class UserRoleRequestController {
     @Operation(summary = "Request the investor or lender role", description = "Body: role (investor or lender), "
         + "organizationName (optional, max 160), note (optional, max 1000). 201 with the request: PENDING until an "
         + "admin approves it (the default for both roles), or APPROVED at once for a role listed in "
-        + "onboarding.self-service-roles (refresh the access token; PENDING when Keycloak could not be reached). 400 "
-        + "for realtor (use the license submission) or another role. "
+        + "onboarding.self-service-roles when the token's email_verified claim is true (refresh the access token). "
+        + "Such a role stays PENDING when Keycloak could not be reached, or when the e-mail is not verified "
+        + "(decisionReason says so; an admin decides). 400 for realtor (use the license submission) or another role. "
         + "409 when you already have the role's features, a request for that role is pending, or the account already "
         + "has or waits for another professional role (one per account: investor, realtor or lender). Also answers "
         + "the onboarding page.")
