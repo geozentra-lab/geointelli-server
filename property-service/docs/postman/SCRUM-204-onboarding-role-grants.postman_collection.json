@@ -2,7 +2,7 @@
   "info": {
     "name": "SCRUM-204 Onboarding role grants",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 6 revokes the lender role again (200, or 503 with role management off), so the collection can be re-run with the same account after refreshing access_token.\n\nData created: role requests and grant history of the ordinary account, kept as history.\n\nFolder 8 (SCRUM-250) checks the realtor directory and contact requests by the property's state; its variables are listed in the folder description."
+    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 6 revokes the lender role again (200, or 503 with role management off), so the collection can be re-run with the same account after refreshing access_token.\n\nData created: role requests and grant history of the ordinary account, kept as history.\n\nFolder 8 (SCRUM-250) checks the realtor directory and contact requests by the property's state; its variables are listed in the folder description.\n\nFolder 9 (SCRUM-240) checks full names and the license details of the realtor directory; it needs the folder 8 variables plus no_last_name_realtor_id."
   },
   "auth": {
     "type": "bearer",
@@ -69,6 +69,10 @@
     },
     {
       "key": "two_state_realtor_id",
+      "value": ""
+    },
+    {
+      "key": "no_last_name_realtor_id",
       "value": ""
     }
   ],
@@ -1042,7 +1046,7 @@
                   "const r = pm.response.json();",
                   "pm.test('same page fields', () => pm.expect(Object.keys(r).sort()).to.eql(['content', 'page', 'size', 'totalElements', 'totalPages']));",
                   "pm.test('one item of a larger total', () => { pm.expect(r.content.length).to.eql(1); pm.expect(r.totalElements).to.be.at.least(2); pm.expect(r.totalPages).to.eql(r.totalElements); });",
-                  "pm.test('only id and name', () => pm.expect(Object.keys(r.content[0]).sort()).to.eql(['id', 'name']));"
+                  "pm.test('each row has the six SCRUM-240 fields', () => r.content.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'name'])));"
                 ]
               }
             }
@@ -1275,6 +1279,190 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "9. Full names and license details (SCRUM-240)",
+      "description": "GET /api/contact-requests/professionals lists only realtors with a first and a last name; each row adds brokerageName, licenseStatus (VERIFIED), licensingState and licenseExpirationDate of the license shown (the property's state with propertyId, otherwise the one that lasts longest). Needs the variables of folder 8 plus no_last_name_realtor_id: an otherwise active realtor whose last name is empty. Runs on its own: newman run ... --folder \"9. Full names and license details (SCRUM-240)\".",
+      "item": [
+        {
+          "name": "Without propertyId: full names and license details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/contact-requests/professionals?page=0&size=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "contact-requests",
+                "professionals"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().content;",
+                  "pm.test('at least one realtor', () => pm.expect(rows.length).to.be.at.least(1));",
+                  "pm.test('each row has exactly the six fields', () => rows.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'name'])));",
+                  "pm.test('every name has a first and a last name', () => rows.forEach(x => { pm.expect(x.name.trim().split(/\\s+/).length).to.be.at.least(2); pm.expect(x.name).to.not.match(/^Professional \\d+$/); }));",
+                  "pm.test('license VERIFIED, not expired, brokerage text or null', () => rows.forEach(x => { pm.expect(x.licenseStatus).to.eql('VERIFIED'); pm.expect(x.licensingState).to.match(/^[A-Z]{2}$/); if (x.licenseExpirationDate !== null) pm.expect(x.licenseExpirationDate >= new Date().toISOString().slice(0, 10)).to.be.true; if (x.brokerageName !== null) pm.expect(x.brokerageName).to.be.a('string'); }));",
+                  "pm.test('the realtor without a last name is not listed', () => pm.expect(rows.map(x => x.id)).to.not.include(Number(pm.variables.get('no_last_name_realtor_id'))));",
+                  "pm.test('totalElements counts only listed realtors', () => pm.expect(pm.response.json().totalElements).to.eql(rows.length));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Florida property: the Florida license is shown",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/contact-requests/professionals?propertyId={{fl_property_id}}&page=0&size=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "contact-requests",
+                "professionals"
+              ],
+              "query": [
+                {
+                  "key": "propertyId",
+                  "value": "{{fl_property_id}}"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().content;",
+                  "pm.test('at least one realtor', () => pm.expect(rows.length).to.be.at.least(1));",
+                  "pm.test('each row has exactly the six fields', () => rows.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'name'])));",
+                  "pm.test('every name has a first and a last name', () => rows.forEach(x => { pm.expect(x.name.trim().split(/\\s+/).length).to.be.at.least(2); pm.expect(x.name).to.not.match(/^Professional \\d+$/); }));",
+                  "pm.test('license VERIFIED, not expired, brokerage text or null', () => rows.forEach(x => { pm.expect(x.licenseStatus).to.eql('VERIFIED'); pm.expect(x.licensingState).to.match(/^[A-Z]{2}$/); if (x.licenseExpirationDate !== null) pm.expect(x.licenseExpirationDate >= new Date().toISOString().slice(0, 10)).to.be.true; if (x.brokerageName !== null) pm.expect(x.brokerageName).to.be.a('string'); }));",
+                  "pm.test('the realtor without a last name is not listed', () => pm.expect(rows.map(x => x.id)).to.not.include(Number(pm.variables.get('no_last_name_realtor_id'))));",
+                  "pm.test('every license shown is the Florida one', () => rows.forEach(x => pm.expect(x.licensingState).to.eql('FL')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Other-state property: that state's license is shown",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/contact-requests/professionals?propertyId={{other_property_id}}&page=0&size=100",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "contact-requests",
+                "professionals"
+              ],
+              "query": [
+                {
+                  "key": "propertyId",
+                  "value": "{{other_property_id}}"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "100"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json().content;",
+                  "pm.test('at least one realtor', () => pm.expect(rows.length).to.be.at.least(1));",
+                  "pm.test('each row has exactly the six fields', () => rows.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'name'])));",
+                  "pm.test('every name has a first and a last name', () => rows.forEach(x => { pm.expect(x.name.trim().split(/\\s+/).length).to.be.at.least(2); pm.expect(x.name).to.not.match(/^Professional \\d+$/); }));",
+                  "pm.test('license VERIFIED, not expired, brokerage text or null', () => rows.forEach(x => { pm.expect(x.licenseStatus).to.eql('VERIFIED'); pm.expect(x.licensingState).to.match(/^[A-Z]{2}$/); if (x.licenseExpirationDate !== null) pm.expect(x.licenseExpirationDate >= new Date().toISOString().slice(0, 10)).to.be.true; if (x.brokerageName !== null) pm.expect(x.brokerageName).to.be.a('string'); }));",
+                  "pm.test('the two-state realtor shows the other state license', () => { const two = rows.find(x => x.id === Number(pm.variables.get('two_state_realtor_id'))); pm.expect(two).to.exist; pm.expect(two.licensingState).to.not.eql('FL'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact the realtor without a last name: 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "scrum240-no-last-name"
+              }
+            ],
+            "url": "{{base_url}}/api/contact-requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"propertyId\": {{fl_property_id}},\n  \"professionalUserId\": {{no_last_name_realtor_id}},\n  \"contactName\": \"Postman Buyer\",\n  \"contactEmail\": \"buyer@example.com\",\n  \"message\": \"SCRUM-240 check\",\n  \"consent\": true,\n  \"consentVersion\": \"property-contact-v1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('same answer as an inactive realtor', () => pm.expect(pm.response.text()).to.include('Professional not found'));"
                 ]
               }
             }

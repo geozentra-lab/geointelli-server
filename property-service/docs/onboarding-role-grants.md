@@ -115,8 +115,8 @@ then `counties.state_id`, then `states.code`.
 | unknown `propertyId` | 404 `Property not found` |
 | `propertyId` 0, negative or not a number | 400 |
 
-Paging, the order (newest ID first) and the response (`content` of `id` and `name`, `page`, `size`, `totalElements`,
-`totalPages`) are unchanged.
+Paging, the order (newest ID first) and the page fields (`content`, `page`, `size`, `totalElements`, `totalPages`)
+are unchanged; since SCRUM-240 each row of `content` also carries license details (see below).
 
 ```
 GET /api/contact-requests/professionals?propertyId=2&page=0&size=20
@@ -135,6 +135,41 @@ inactive realtor, so the check can't be used to find out where someone is licens
 The rule is `UserRepository.ACTIVE_REALTOR_IN_STATE` (`findActiveRealtorsLicensedIn`, `isActiveRealtorLicensedIn`),
 the state is `PropertyRepository.findStateCode`; no migration. Tests: `ContactRequestServiceImplTest` (PostgreSQL,
 opt-in with `-Dcontact.test.url=jdbc:postgresql://127.0.0.1:<port>/contacts_test`). Postman: folder 8 of
+`SCRUM-204-onboarding-role-grants.postman_collection.json`.
+
+### Full names and license details (SCRUM-240)
+
+A realtor is listed, and can be contacted, only with **a first and a last name** (spaces alone do not count). A
+realtor with only a first name (for example "realtor") or no name at all no longer appears, and
+`POST /api/contact-requests` refuses them with the same 404 `Professional not found` as an inactive realtor. The
+placeholder name "Professional <id>" is gone. The rule is `UserRepository.FULL_NAME`, part of `ACTIVE_REALTOR` and
+`ACTIVE_REALTOR_IN_STATE`, so the totals and pages count only listed realtors.
+
+**API change** (the frontend has to follow it): each row of `content` now also carries the license that qualifies
+the realtor.
+
+| Field | Value |
+|---|---|
+| `id` | local user ID, sent back as `professionalUserId` |
+| `name` | first and last name, trimmed |
+| `brokerageName` | brokerage given with the license; `null` when none was given |
+| `licenseStatus` | always `VERIFIED`: only realtors with a valid verified license are listed |
+| `licensingState` | two-letter state of the license shown |
+| `licenseExpirationDate` | `yyyy-MM-dd`; `null` when the license has none |
+
+Which license is shown when a realtor holds several valid verified licenses: with `propertyId`, the one of the
+property's state; without, the one that lasts longest (no expiration date first, then the latest date, the newest
+submission winning a tie). The licenses of a page are read in one query
+(`RealtorLicenseVerificationRepository.findValidLicenses`).
+
+```json
+{ "content": [ { "id": 7, "name": "Realtor A", "brokerageName": "Sunshine Realty LLC", "licenseStatus": "VERIFIED",
+                 "licensingState": "FL", "licenseExpirationDate": "2030-03-31" } ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1 }
+```
+
+Not covered: a name with two filled-in parts that is still made up (for example "dwqj joi") is listed; telling
+real names from random letters needs a separate rule. No migration. Postman: folder 9 of
 `SCRUM-204-onboarding-role-grants.postman_collection.json`.
 
 ## User endpoints (any signed-in account; 401 without a token)
