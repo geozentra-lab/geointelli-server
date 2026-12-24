@@ -32,6 +32,7 @@ class KeycloakRoleServiceImplTest {
     private static final String ROLE_URL = "http://kc.test:8090/admin/realms/geozentra/roles/lender";
     private static final String MAPPING_URL = "http://kc.test:8090/admin/realms/geozentra/users/kc-123/role-mappings/realm";
     private static final String ROLE_JSON = "{\"id\":\"role-uuid\",\"name\":\"lender\",\"composite\":false}";
+    private static final String LOGOUT_URL = "http://kc.test:8090/admin/realms/geozentra/users/kc-123/logout";
 
     private KeycloakRoleAdminProperties properties;
     private MockRestServiceServer server;
@@ -208,6 +209,95 @@ class KeycloakRoleServiceImplTest {
         assertThatThrownBy(() -> service.grantRealmRole("kc-123", "lender"))
             .isInstanceOfSatisfying(KeycloakRoleException.class,
                 e -> assertThat(e.getReason()).contains("check its id and secret").doesNotContain("s3cret"));
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout: POST without body to the user's logout endpoint, with the token of the revocation")
+    void logoutPostsToUserLogoutWithRoleManagementToken() {
+        expectToken("t1");
+        expectRole("t1");
+        server.expect(once(), requestTo(MAPPING_URL)).andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+        server.expect(once(), requestTo(LOGOUT_URL)).andExpect(method(HttpMethod.POST))
+            .andExpect(header("Authorization", "Bearer t1"))
+            .andExpect(content().string(""))
+            .andRespond(withNoContent());
+
+        service.revokeRealmRole("kc-123", "lender");
+        service.logoutUserSessions("kc-123");
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout with a token Keycloak no longer accepts (401) renews it once and retries")
+    void logoutRenewsRejectedToken() {
+        expectToken("old");
+        server.expect(once(), requestTo(LOGOUT_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        expectToken("new");
+        server.expect(once(), requestTo(LOGOUT_URL)).andExpect(method(HttpMethod.POST))
+            .andExpect(header("Authorization", "Bearer new"))
+            .andRespond(withNoContent());
+
+        service.logoutUserSessions("kc-123");
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout of a user missing in Keycloak is 409")
+    void logoutUserNotFound() {
+        expectToken("t1");
+        server.expect(once(), requestTo(LOGOUT_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> service.logoutUserSessions("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                assertThat(e.getReason()).contains("no longer exists");
+            });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout refused (403) is 503 naming manage-users, never the secret or a token")
+    void logoutMissingPermission() {
+        expectToken("t1");
+        server.expect(once(), requestTo(LOGOUT_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> service.logoutUserSessions("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("manage-users").doesNotContain("s3cret").doesNotContain("t1");
+            });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout with Keycloak unreachable or answering 500 is 503")
+    void logoutUnreachableOrServerError() {
+        expectToken("t1");
+        server.expect(once(), requestTo(LOGOUT_URL)).andRespond(withException(new IOException("connection refused")));
+        server.expect(once(), requestTo(LOGOUT_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        assertThatThrownBy(() -> service.logoutUserSessions("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("could not be reached");
+            });
+        assertThatThrownBy(() -> service.logoutUserSessions("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getReason()).contains("HTTP 500"));
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Logout without a Keycloak id or with role management off calls nothing")
+    void logoutNeedsIdAndRoleManagement() {
+        assertThatThrownBy(() -> service.logoutUserSessions(" ")).isInstanceOf(IllegalArgumentException.class);
+        properties.setEnabled(false);
+        assertThatThrownBy(() -> service.logoutUserSessions("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
         server.verify();
     }
 

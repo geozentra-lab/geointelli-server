@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.geointelli.ai.property.service.dto.ParcelDTO;
 import com.geointelli.ai.property.service.service.ParcelService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import lombok.AllArgsConstructor;
 
 @RestController
@@ -43,7 +46,21 @@ public class ParcelController {
     }
 
     @GetMapping("/byfolio")
-    ResponseEntity<List<ParcelDTO>> getByFolio(@RequestParam String folio, @RequestParam Long countyId){
-        return ResponseEntity.ok(parcelService.getByFolio(folio, countyId));
+    @Operation(summary = "Read the parcels of a parcel number (folio)", description = "A folio is unique per county, "
+        + "except where the county assesses property by town (Connecticut: the county is the planning region and "
+        + "two towns may use the same folio). There, give subdivisionId (the town). Without it, the parcels are "
+        + "returned when they all belong to one town, otherwise 409 lists the towns to choose from: parcels of "
+        + "different towns are never mixed. Counties without towns (Florida, Arizona) need no subdivisionId.")
+    @ApiResponse(responseCode = "200", description = "The parcels; empty when none matches")
+    @ApiResponse(responseCode = "400", description = "folio or countyId missing, or subdivisionId not a positive "
+        + "number")
+    @ApiResponse(responseCode = "409", description = "No subdivisionId, and the folio exists in several towns of "
+        + "the county; the message lists them with their subdivisionId")
+    ResponseEntity<List<ParcelDTO>> getByFolio(
+            @RequestParam String folio,
+            @RequestParam Long countyId,
+            @Parameter(description = "Town (county_subdivisions.id) where the county has towns (Connecticut); "
+                + "optional") @RequestParam(required = false) Long subdivisionId) {
+        return ResponseEntity.ok(parcelService.getByFolio(folio, countyId, subdivisionId));
     }
 }

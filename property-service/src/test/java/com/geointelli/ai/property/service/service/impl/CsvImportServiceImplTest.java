@@ -35,6 +35,7 @@ class CsvImportServiceImplTest {
     private County county;
     private PlatformTransactionManager transactionManager;
     private PropertyImportMapping existingMapping;
+    private CountySubdivisionRepository towns;
 
     @BeforeEach
     void setUp() {
@@ -47,8 +48,9 @@ class CsvImportServiceImplTest {
         county.setId(1L);
         CountyService countyService = mock(CountyService.class);
         when(countyService.resolve("county", "state")).thenReturn(county);
+        towns = mock(CountySubdivisionRepository.class);
         service = new CsvImportServiceImpl(mappings, entityManager, transactionManager,
-                countyService, mock(PropertyImageService.class));
+                countyService, mock(PropertyImageService.class), towns);
         property = new Property();
         property.setId(900L);
         existingMapping = new PropertyImportMapping();
@@ -176,13 +178,18 @@ class CsvImportServiceImplTest {
     }
 
     private Path propertyCsv(long sourceId) throws Exception {
+        return propertyCsv(sourceId, "", "");
+    }
+
+    /** properties.csv with one row; {@code extraColumns} and {@code extraValues} start with a comma when given. */
+    private Path propertyCsv(long sourceId, String extraColumns, String extraValues) throws Exception {
         return csv("id,bathroom_count,bedroom_count,building_actual_area,building_base_area,"
                 + "building_effective_area,building_gross_area,building_heated_area,dor_code,dor_description,"
                 + "floor_count,folio,half_bathroom_count,lot_size,message,municipality,neighborhood,"
                 + "neighborhood_description,parent_folio,primary_zone,primary_zone_description,"
-                + "show_current_values_flag,status,subdivision,unit_count,year_built\n"
+                + "show_current_values_flag,status,subdivision,unit_count,year_built" + extraColumns + "\n"
                 + " " + sourceId + " ,2.5,3,1500,1400,1450,1600,1300,01, Residential ,2, 001234 ,1,7500.5,"
-                + " ,Baker,N1,North neighborhood,,R1,Residential zone,Y,ACTIVE,Oak Park,1,2005\n");
+                + " ,Baker,N1,North neighborhood,,R1,Residential zone,Y,ACTIVE,Oak Park,1,2005" + extraValues + "\n");
     }
 
     @Test
@@ -229,6 +236,49 @@ class CsvImportServiceImplTest {
         assertSame(imported, mapping.getGeozentraProperty());
         verify(mappings).findBySourceCountyAndSourceStateAndSourcePropertyId("county", "state", 42L);
         verify(entityManager).flush();
+    }
+
+    @Test
+    void importsTheTownWhereTheCountyHasTowns() throws Exception {
+        CountySubdivision hartford = new CountySubdivision();
+        hartford.setId(42L);
+        hartford.setName("Hartford");
+        when(towns.hasTowns(1L)).thenReturn(true);
+        when(towns.findTownByGeoid(1L, "0900337000")).thenReturn(Optional.of(hartford));
+        CountySubdivision reference = new CountySubdivision();
+        when(entityManager.getReference(CountySubdivision.class, 42L)).thenReturn(reference);
+
+        service.importProperties(propertyCsv(42L, ",town_geoid", ",0900337000"), "county", "state");
+
+        ArgumentCaptor<Object> persisted = ArgumentCaptor.forClass(Object.class);
+        verify(entityManager, times(2)).persist(persisted.capture());
+        Property imported = assertInstanceOf(Property.class, persisted.getAllValues().get(0));
+        assertEquals("001234", imported.getFolio());
+        assertSame(reference, imported.getCountySubdivision());
+    }
+
+    @Test
+    void rejectsARowWithoutTownBeforeWritingIt() throws Exception {
+        when(towns.hasTowns(1L)).thenReturn(true);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.importProperties(propertyCsv(42L), "county", "state"));
+
+        com.geointelli.ai.property.service.exception.ImportRowRejectedException rejection = assertInstanceOf(
+                com.geointelli.ai.property.service.exception.ImportRowRejectedException.class, error.getCause());
+        assertEquals("TOWN_REQUIRED", rejection.getReason());
+        verify(entityManager, never()).persist(any());
+    }
+
+    @Test
+    void ignoresTownColumnsWhereTheCountyHasNoTowns() throws Exception {
+        service.importProperties(propertyCsv(42L, ",town", ",Nowhere"), "county", "state");
+
+        ArgumentCaptor<Object> persisted = ArgumentCaptor.forClass(Object.class);
+        verify(entityManager, times(2)).persist(persisted.capture());
+        assertNull(assertInstanceOf(Property.class, persisted.getAllValues().get(0)).getCountySubdivision());
+        verify(towns).hasTowns(1L);
+        verifyNoMoreInteractions(towns);
     }
 
     @Test

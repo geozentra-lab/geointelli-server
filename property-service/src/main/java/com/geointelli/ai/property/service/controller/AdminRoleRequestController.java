@@ -37,7 +37,8 @@ public class AdminRoleRequestController {
     @GetMapping
     @Operation(summary = "List role requests", description = "Newest first. Optional filters: status (PENDING, "
         + "APPROVED, REJECTED, CANCELLED, REVOKED) and role (investor or lender). page >= 0, size 1-100. Each item "
-        + "names the applicant (user ID and account e-mail).")
+        + "names the applicant (user ID and account e-mail). A PENDING item may carry a decisionReason: a "
+        + "self-service role that was not granted at once because the applicant's e-mail is not verified.")
     public PageResponse<RoleRequestReviewDTO> list(
             @Parameter(description = "PENDING, APPROVED, REJECTED, CANCELLED or REVOKED; omit for all")
             @RequestParam(required = false) RoleRequestStatus status,

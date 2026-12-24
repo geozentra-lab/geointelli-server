@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import com.geointelli.ai.property.service.dto.LenderLoanAmount;
 import com.geointelli.ai.property.service.entity.LenderApplication;
 import com.geointelli.ai.property.service.entity.LenderApplicationStage;
 import com.geointelli.ai.property.service.repository.PropertyRepository;
@@ -65,6 +67,15 @@ public class LenderApplicationValidationServiceImpl implements LenderApplication
     }
 
     @Override
+    public void validateRequest(Object request) {
+        String message = validator.validate(request).stream()
+            .map(violation -> violation.getPropertyPath() + ": " + violation.getMessage())
+            .sorted()
+            .collect(Collectors.joining("; "));
+        if (!message.isEmpty()) throw new IllegalArgumentException(message);
+    }
+
+    @Override
     public String source(String value) {
         return text(value, "source", 80, true).toUpperCase(Locale.ROOT);
     }
@@ -81,6 +92,10 @@ public class LenderApplicationValidationServiceImpl implements LenderApplication
         return result;
     }
 
+    /**
+     * Bounds of the NUMERIC(18,2) columns. The product limit is {@link LenderLoanAmount}, a constraint of the requests:
+     * it checks the amounts a caller sends, so an older stored amount above it can still be read and edited.
+     */
     private BigDecimal money(BigDecimal value, String field, boolean required) {
         if (value == null) {
             if (required) throw new IllegalArgumentException(field + " is required");

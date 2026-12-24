@@ -24,6 +24,7 @@ import com.geointelli.ai.notification.service.entity.NotificationPreference;
 import com.geointelli.ai.notification.service.repository.ConsumedAlertEventRepository;
 import com.geointelli.ai.notification.service.repository.EmailQueueRepository;
 import com.geointelli.ai.notification.service.repository.NotificationRepository;
+import com.geointelli.ai.notification.service.service.AccountNoticeEmailService;
 import com.geointelli.ai.notification.service.service.NotificationPreferenceService;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
@@ -41,8 +42,10 @@ class ContactRequestNotificationTextTest {
     final NotificationRepository notifications = mock(NotificationRepository.class);
     final NotificationPreferenceService preferences = mock(NotificationPreferenceService.class);
     final EmailQueueRepository emailQueue = mock(EmailQueueRepository.class);
+    final AccountNoticeEmailService accountNotices = mock(AccountNoticeEmailService.class);
     final AlertEventConsumptionServiceImpl consumption = new AlertEventConsumptionServiceImpl(receipts, notifications,
-            Clock.fixed(Instant.parse("2020-01-01T00:00:01Z"), ZoneOffset.UTC), preferences, emailQueue);
+            Clock.fixed(Instant.parse("2020-01-01T00:00:01Z"), ZoneOffset.UTC), preferences, emailQueue,
+            accountNotices);
 
     /** The payload contract before the address fields, as a notification-service not yet upgraded reads it. */
     record PreviousContactPayload(Long contactRequestId, Long leadId, Long propertyId, String contactName,
