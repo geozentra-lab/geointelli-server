@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +18,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -90,8 +94,17 @@ class RoleRequestServiceImplTest {
         return user;
     }
 
+    /** A token with a verified e-mail, as Keycloak issues once the account confirmed its address. */
     private void login(String... roles) {
-        var claims = Map.<String, Object>of("realm_access", Map.of("roles", List.of(roles)));
+        loginWithEmailVerified(true, roles);
+    }
+
+    /** {@code emailVerified} is the email_verified claim; null leaves the claim out. */
+    private void loginWithEmailVerified(Object emailVerified, String... roles) {
+        Map<String, Object> claims = new HashMap<>(Map.of("realm_access", Map.of("roles", List.of(roles))));
+        if (emailVerified != null) {
+            claims.put("email_verified", emailVerified);
+        }
         Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256").subject("kc-applicant")
             .claims(c -> c.putAll(claims)).build();
         SecurityContextHolder.getContext()
@@ -237,6 +250,68 @@ class RoleRequestServiceImplTest {
         assertThat(created.decisionReason()).isEqualTo(RoleRequestServiceImpl.SELF_SERVICE_REASON);
         verify(roleGrants).grant(eq(applicant), eq("investor"), eq(RoleGrantSource.SELF_SERVICE), eq(50L), any(),
             isNull());
+    }
+
+    @ParameterizedTest(name = "email_verified {0}")
+    @ValueSource(strings = {"false", "missing", "the string true"})
+    @DisplayName("Self-service role without a verified e-mail: PENDING with the reason, Keycloak not called")
+    void selfServiceNeedsVerifiedEmail(String claim) {
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("investor", "lender")));
+        loginWithEmailVerified(switch (claim) {
+            case "false" -> false;
+            case "missing" -> null;
+            default -> "true";
+        });
+
+        RoleRequestDTO created = service.create(new RoleRequestCreateRequest("investor", null, null));
+
+        assertThat(created.status()).isEqualTo(RoleRequestStatus.PENDING);
+        assertThat(created.decidedAt()).isNull();
+        assertThat(created.decisionReason()).isEqualTo(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON)
+            .contains("not verified");
+        verifyNoInteractions(roleGrants);
+        // the request still answers the onboarding page
+        assertThat(applicant.getOnboardingCompletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("A role that is not self-service waits without a reason, verified e-mail or not")
+    void notSelfServiceHasNoReason() {
+        loginWithEmailVerified(false);
+        assertThat(service.create(new RoleRequestCreateRequest("investor", null, null)).decisionReason()).isNull();
+        loginWithEmailVerified(true);
+        assertThat(service.create(new RoleRequestCreateRequest("lender", null, null)).decisionReason()).isNull();
+        verifyNoInteractions(roleGrants);
+    }
+
+    @Test
+    @DisplayName("The admin sees why the request waits; approving it replaces the reason with the admin's")
+    void unverifiedRequestInReviewQueue() {
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("investor")));
+        loginWithEmailVerified(false);
+        service.create(new RoleRequestCreateRequest("investor", null, null));
+        ArgumentCaptor<RoleRequest> saved = ArgumentCaptor.forClass(RoleRequest.class);
+        verify(requests).saveAndFlush(saved.capture());
+        RoleRequest row = saved.getValue();
+        when(requests.findByStatusOrderByIdDesc(eq(RoleRequestStatus.PENDING), any()))
+            .thenReturn(new PageImpl<>(List.of(row)));
+        when(users.findAllById(any())).thenReturn(List.of(applicant));
+
+        var queue = service.list(RoleRequestStatus.PENDING, null, 0, 20).content();
+
+        assertThat(queue).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(50L);
+            assertThat(item.applicantEmail()).isEqualTo("applicant@test.invalid");
+            assertThat(item.decisionReason()).isEqualTo(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON);
+        });
+
+        when(currentUser.getCurrentUserEntity()).thenReturn(admin);
+        when(requests.findByIdForUpdate(50L)).thenReturn(Optional.of(row));
+        var decided = service.approve(50L, null);
+        assertThat(decided.status()).isEqualTo(RoleRequestStatus.APPROVED);
+        assertThat(decided.decisionReason()).isNull();
+        verify(roleGrants).grant(applicant, "investor", RoleGrantSource.ROLE_REQUEST, 50L,
+            "Role request 50 approved", 1L);
     }
 
     @Test
@@ -396,10 +471,13 @@ class RoleRequestServiceImplTest {
     }
 
     @Test
-    @DisplayName("The applicant cancels a pending request; another user's request is 404")
+    @DisplayName("The applicant cancels a pending request, which drops the waiting reason; another user's is 404")
     void cancelOwnOnly() {
         RoleRequest row = pending("investor");
-        assertThat(service.cancelMine(50L).status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        row.setDecisionReason(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON);
+        RoleRequestDTO cancelled = service.cancelMine(50L);
+        assertThat(cancelled.status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        assertThat(cancelled.decisionReason()).isNull();
         assertThat(row.getDecidedByUserId()).isEqualTo(7L);
 
         RoleRequest foreign = pending("investor");

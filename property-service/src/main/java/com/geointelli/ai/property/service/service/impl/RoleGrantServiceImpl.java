@@ -32,7 +32,8 @@ import com.geointelli.ai.property.service.service.RoleGrantService;
  * Keycloak first, history second (SCRUM-204). {@link KeycloakRoleException} does not mark the caller's transaction
  * for rollback: it is thrown before anything is written, so a caller may catch it and keep its own changes (the
  * investor self-service request stays PENDING). Keycloak mapping calls are idempotent, so retrying a decision whose
- * database write failed after Keycloak accepted it is safe.
+ * database write failed after Keycloak accepted it is safe. After a revocation is recorded the user's Keycloak sessions
+ * are ended; a failure there is logged and never fails or undoes the revocation.
  */
 @Slf4j
 @Service
@@ -69,7 +70,9 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     public RoleGrantEvent revoke(User user, String role, RoleGrantSource source, Long sourceId, String reason,
                                  Long decidedByUserId) {
         keycloak.revokeRealmRole(user.getKeycloakUserId(), role);
-        return record(user, role, RoleGrantAction.REVOKE, source, sourceId, reason, decidedByUserId);
+        RoleGrantEvent event = record(user, role, RoleGrantAction.REVOKE, source, sourceId, reason, decidedByUserId);
+        endSessions(user, role);
+        return event;
     }
 
     @Override
@@ -149,6 +152,21 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         event.setReason(reason);
         event.setDecidedByUserId(decidedByUserId);
         return events.save(event);
+    }
+
+    /**
+     * Ends the user's Keycloak sessions after a revocation, so their refresh token is refused and the next sign-in
+     * gives a token without the role. The role is already removed in Keycloak and recorded, so a failure here neither
+     * fails nor undoes the revocation: it is logged, and the user keeps the session but still loses the role when the
+     * current access token expires (a refreshed token never carries a removed role). Revoking again retries it.
+     */
+    private void endSessions(User user, String role) {
+        try {
+            keycloak.logoutUserSessions(user.getKeycloakUserId());
+        } catch (RuntimeException e) {
+            log.warn("Role {} of user {} revoked, but their Keycloak sessions were not ended: {}", role, user.getId(),
+                e instanceof ResponseStatusException status ? status.getReason() : e.getClass().getSimpleName());
+        }
     }
 
     private User requireUser(Long userId) {

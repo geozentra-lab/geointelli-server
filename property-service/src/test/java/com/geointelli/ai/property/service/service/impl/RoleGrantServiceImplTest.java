@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -33,6 +34,10 @@ import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.KeycloakRoleService;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /** Keycloak first, history second (SCRUM-204). */
 class RoleGrantServiceImplTest {
@@ -75,6 +80,7 @@ class RoleGrantServiceImplTest {
         assertThat(event.getSource()).isEqualTo(RoleGrantSource.ROLE_REQUEST);
         assertThat(event.getSourceId()).isEqualTo(50L);
         assertThat(event.getDecidedByUserId()).isEqualTo(1L);
+        verify(keycloak, never()).logoutUserSessions(any());
     }
 
     @Test
@@ -99,6 +105,7 @@ class RoleGrantServiceImplTest {
         var event = service.revokeByAdmin(7L, " Lender ", " Organization closed ");
 
         verify(keycloak).revokeRealmRole("kc-7", "lender");
+        verify(keycloak).logoutUserSessions("kc-7");
         assertThat(event.action()).isEqualTo(RoleGrantAction.REVOKE);
         assertThat(event.source()).isEqualTo(RoleGrantSource.ADMIN_REVOCATION);
         assertThat(event.sourceId()).isEqualTo(50L);
@@ -156,6 +163,73 @@ class RoleGrantServiceImplTest {
     }
 
     @Test
+    @DisplayName("A revocation ends the user's Keycloak sessions after the role is removed and recorded")
+    void revocationEndsSessionsAfterRemovalAndRecord() {
+        RoleGrantEvent event = service.revoke(user, "investor", RoleGrantSource.ADMIN_REVOCATION, null, "x", 1L);
+
+        var order = inOrder(keycloak, events);
+        order.verify(keycloak).revokeRealmRole("kc-7", "investor");
+        order.verify(events).save(event);
+        order.verify(keycloak).logoutUserSessions("kc-7");
+        assertThat(event.getAction()).isEqualTo(RoleGrantAction.REVOKE);
+    }
+
+    @Test
+    @DisplayName("When ending the sessions fails the admin revocation still succeeds, is recorded and logged")
+    void failedLogoutKeepsAdminRevocation() {
+        RoleRequest approved = new RoleRequest();
+        approved.setId(50L);
+        approved.setStatus(RoleRequestStatus.APPROVED);
+        when(requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
+                7L, "investor", RoleRequestStatus.APPROVED))
+            .thenReturn(Optional.of(approved));
+        doThrow(KeycloakRoleException.unavailable("Keycloak could not be reached to end the user's sessions"))
+            .when(keycloak).logoutUserSessions("kc-7");
+        Logger serviceLog = (Logger) LoggerFactory.getLogger(RoleGrantServiceImpl.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        serviceLog.addAppender(logged);
+        try {
+            var event = service.revokeByAdmin(7L, "investor", "Account closed");
+
+            assertThat(event.action()).isEqualTo(RoleGrantAction.REVOKE);
+            assertThat(event.role()).isEqualTo("investor");
+            verify(keycloak).revokeRealmRole("kc-7", "investor");
+            verify(events).save(any());
+            verify(requests).save(approved);
+            assertThat(approved.getStatus()).isEqualTo(RoleRequestStatus.REVOKED);
+            assertThat(logged.list).singleElement().satisfies(line -> {
+                assertThat(line.getLevel()).isEqualTo(Level.WARN);
+                assertThat(line.getFormattedMessage())
+                    .contains("investor", "user 7", "sessions were not ended", "could not be reached");
+            });
+        } finally {
+            serviceLog.detachAppender(logged);
+        }
+    }
+
+    @Test
+    @DisplayName("An unexpected error while ending the sessions does not fail the revocation either")
+    void unexpectedLogoutErrorKeepsRevocation() {
+        doThrow(new IllegalStateException("boom")).when(keycloak).logoutUserSessions("kc-7");
+
+        RoleGrantEvent event = service.revoke(user, "lender", RoleGrantSource.ADMIN_REVOCATION, null, "x", 1L);
+
+        assertThat(event.getAction()).isEqualTo(RoleGrantAction.REVOKE);
+        verify(events).save(event);
+    }
+
+    @Test
+    @DisplayName("When removing the role fails no session is ended and nothing is recorded")
+    void failedRevocationEndsNoSession() {
+        doThrow(KeycloakRoleException.unavailable("down")).when(keycloak).revokeRealmRole("kc-7", "lender");
+
+        assertThatThrownBy(() -> service.revokeByAdmin(7L, "lender", "x")).isInstanceOf(KeycloakRoleException.class);
+        verify(keycloak, never()).logoutUserSessions(any());
+        verify(events, never()).save(any());
+    }
+
+    @Test
     @DisplayName("Revocation refuses admin and unknown roles (400), a missing reason (400) and unknown users (404)")
     void revocationValidation() {
         assertThatThrownBy(() -> service.revokeByAdmin(7L, "admin", "x")).isInstanceOf(IllegalArgumentException.class);
@@ -187,5 +261,21 @@ class RoleGrantServiceImplTest {
         assertThat(saved.getValue().getSource()).isEqualTo(RoleGrantSource.LICENSE_EXPIRY);
         assertThat(saved.getValue().getDecidedByUserId()).isNull();
         assertThat(saved.getValue().getReason()).contains(today.toString());
+        verify(keycloak).logoutUserSessions("kc-7");
+        verify(keycloak, never()).logoutUserSessions("kc-8");
+    }
+
+    @Test
+    @DisplayName("Expiry run: a user whose sessions could not be ended still counts as revoked")
+    void expiryRunCountsRevokedWhenLogoutFails() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        when(events.findRealtorGrantsWithoutValidLicense(today)).thenReturn(List.of(7L));
+        doThrow(KeycloakRoleException.unavailable("down")).when(keycloak).logoutUserSessions("kc-7");
+
+        RealtorLicenseExpiryRunDTO run = service.revokeExpiredRealtorGrants();
+
+        assertThat(run).isEqualTo(new RealtorLicenseExpiryRunDTO(today, 1, 1, 0));
+        verify(keycloak).revokeRealmRole("kc-7", "realtor");
+        verify(events).save(any());
     }
 }

@@ -18,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class LenderApplicationImportServiceImpl implements LenderApplicationImportService {
+    static final String CONFLICT_MESSAGE = "The row conflicts with an existing record or a reference changed; retry it";
+
     private final LenderApplicationService applications;
     private final LenderApplicationValidationService validation;
     private final LenderOrganizationService organizations;
@@ -35,14 +37,16 @@ public class LenderApplicationImportServiceImpl implements LenderApplicationImpo
             try {
                 result = applications.importRow(actor, organizationId, source, index + 1, request.rows().get(index));
             } catch (IllegalArgumentException error) {
-                result = rejected(index, "INVALID_ROW");
+                // Validation messages are written for the caller, as in the 400 of a single create or update
+                result = rejected(index, "INVALID_ROW", error.getMessage());
             } catch (ResponseStatusException error) {
                 // Stop if membership was revoked between rows; do not reveal or continue tenant processing.
                 if (error.getStatusCode().value() == 404 || error.getStatusCode().value() == 401
                         || error.getStatusCode().value() == 403) throw error;
-                result = rejected(index, "INVALID_TRANSITION");
+                result = rejected(index, "INVALID_TRANSITION", error.getReason());
             } catch (DataIntegrityViolationException | PessimisticLockingFailureException error) {
-                result = rejected(index, "CONFLICT_RETRY_ROW");
+                // Never the exception text: it can hold SQL, constraint names and data values
+                result = rejected(index, "CONFLICT_RETRY_ROW", CONFLICT_MESSAGE);
             }
             results.add(result);
             switch (result.status()) {
@@ -55,8 +59,8 @@ public class LenderApplicationImportServiceImpl implements LenderApplicationImpo
         return new LenderApplicationImportResult(created, updated, unchanged, rejected, List.copyOf(results));
     }
 
-    private LenderApplicationImportResult.RowResult rejected(int index, String code) {
-        return new LenderApplicationImportResult.RowResult(index + 1, "REJECTED", null, code);
+    private LenderApplicationImportResult.RowResult rejected(int index, String code, String message) {
+        return new LenderApplicationImportResult.RowResult(index + 1, "REJECTED", null, code, message);
     }
 }
 

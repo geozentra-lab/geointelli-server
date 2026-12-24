@@ -16,6 +16,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -40,7 +41,8 @@ import com.geointelli.ai.property.service.service.RoleRequestService;
 /**
  * Role requests of SCRUM-204. Decisions lock the request row, so two admins deciding at the same time, or an admin
  * and the applicant cancelling, are serialised and the second one gets 409. Approval calls Keycloak before writing
- * anything: if Keycloak fails the request stays PENDING.
+ * anything: if Keycloak fails the request stays PENDING. A self-service role is granted at once only when the token's
+ * {@code email_verified} claim is true; otherwise the request waits for an admin, like any other.
  */
 @Slf4j
 @Service
@@ -50,6 +52,10 @@ public class RoleRequestServiceImpl implements RoleRequestService {
 
     static final Set<String> REQUESTABLE_ROLES = Set.of(ApplicationRoles.INVESTOR, ApplicationRoles.LENDER);
     static final String SELF_SERVICE_REASON = "Granted on request: self-service role";
+    /** Kept on a PENDING request of a self-service role whose token has no verified e-mail; shown to both sides. */
+    static final String UNVERIFIED_EMAIL_REASON =
+        "Waiting for an admin's approval: the e-mail address of this account is not verified";
+    static final String EMAIL_VERIFIED_CLAIM = "email_verified";
     private static final int MAX_PAGE_SIZE = 100;
 
     private final RoleRequestRepository requests;
@@ -87,11 +93,17 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         // one professional role per account: another held or pending role refuses this one (409)
         accountRoles.requireNoOtherProfessionalRole(user, role, held);
 
+        boolean selfService = onboarding.isSelfService(role);
+        boolean emailVerified = emailVerified(authentication);
         RoleRequest row = new RoleRequest();
         row.setUserId(user.getId());
         row.setRequestedRole(role);
         row.setOrganizationName(organization);
         row.setNote(trimToNull(request.note()));
+        if (selfService && !emailVerified) {
+            // no instant access without a verified e-mail: the request joins the admin queue, which shows why
+            row.setDecisionReason(UNVERIFIED_EMAIL_REASON);
+        }
         try {
             row = requests.saveAndFlush(row);
         } catch (DataIntegrityViolationException e) {
@@ -101,7 +113,9 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         // choosing investor or lender answers the onboarding page, whatever the decision
         accountRoles.markCompleted(user);
 
-        if (onboarding.isSelfService(role)) {
+        if (selfService && !emailVerified) {
+            log.info("Self-service {} request {} left PENDING for an admin: e-mail not verified", role, row.getId());
+        } else if (selfService) {
             try {
                 roleGrants.grant(user, role, RoleGrantSource.SELF_SERVICE, row.getId(), SELF_SERVICE_REASON, null);
                 row.setStatus(RoleRequestStatus.APPROVED);
@@ -139,6 +153,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             .orElseThrow(() -> notFound(id));
         requirePending(row);
         row.setStatus(RoleRequestStatus.CANCELLED);
+        // a note on why the request was waiting no longer applies
+        row.setDecisionReason(null);
         row.setDecidedByUserId(userId);
         row.setDecidedAt(now());
         return toDTO(requests.saveAndFlush(row));
@@ -244,6 +260,12 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             throw new IllegalArgumentException("id must be a positive number");
         }
         return id;
+    }
+
+    /** Only the boolean {@code true} counts: a missing claim, false or a string is not a verified e-mail. */
+    private static boolean emailVerified(Authentication authentication) {
+        return authentication instanceof JwtAuthenticationToken token
+            && Boolean.TRUE.equals(token.getToken().getClaims().get(EMAIL_VERIFIED_CLAIM));
     }
 
     private static String normalizeRole(String role) {
