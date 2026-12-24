@@ -37,6 +37,7 @@ import com.geointelli.ai.property.service.exception.PropertyNotFoundException;
 import com.geointelli.ai.property.service.repository.PropertyRepository;
 import com.geointelli.ai.property.service.repository.PropertyValuePredictionRepository;
 import com.geointelli.ai.property.service.service.ComparableService;
+import com.geointelli.ai.property.service.service.ValuationService;
 
 class ValuationServiceImplTest {
     private static final long ID = 95340L;
@@ -550,6 +551,44 @@ class ValuationServiceImplTest {
             Factor sale = response.explanation().factors().get(0);
             assertThat(sale.label()).isEqualTo("Recent sale");
             assertThat(sale.text()).isEqualTo("Its recent qualified sale lowers the value by about 8%.");
+        }
+    }
+
+    @Nested
+    @DisplayName("Display status of a stored prediction")
+    class DisplayStatusTest {
+        @ParameterizedTest
+        @ValueSource(strings = {"supported", "limited", "unsupported", "experimental", ""})
+        @DisplayName("For any stored status, then the status and reasons are those of the full valuation read")
+        void whenAnyStatus_thenSameAsValuation(String status) {
+            PropertyValuePrediction p = supported();
+            p.setValuationStatus(status);
+            p.setStatusReasons("[\"low_confidence\"]");
+            when(predictions.findByPropertyId(ID)).thenReturn(Optional.of(p));
+            ValuationResponse response = service.getValuationWithoutComparables(ID);
+            org.mockito.Mockito.clearInvocations(predictions, propertyRepository);
+
+            ValuationService.DisplayStatus display = service.displayStatus(p);
+
+            assertThat(display.status()).isEqualTo(response.status());
+            assertThat(display.reasons()).isEqualTo(response.reasons());
+            assertThat(display.estimateShown()).isEqualTo(response.estimate() != null);
+            verifyNoInteractions(predictions, propertyRepository, comparableService);
+        }
+
+        @Test
+        @DisplayName("When the stored status is null, then it is unsupported with no_estimate and no estimate is shown")
+        void whenStatusNull_thenUnsupported() {
+            PropertyValuePrediction p = supported();
+            p.setValuationStatus(null);
+            p.setStatusReasons(null);
+
+            ValuationService.DisplayStatus display = service.displayStatus(p);
+
+            assertThat(display.status()).isEqualTo("unsupported");
+            assertThat(display.reasons()).containsExactly(
+                new Reason("no_estimate", "The model could not value this property."));
+            assertThat(display.estimateShown()).isFalse();
         }
     }
 }

@@ -355,6 +355,8 @@ class PlaceSearchDatabaseTest {
         assertThat(reader.outline(PlaceType.CITY, "1299999")).isEmpty();
         assertThat(reader.countyId("12086")).contains(10L);
         assertThat(reader.countyId("99999")).isEmpty();
+        assertThat(reader.countyIdsOfState(1)).containsExactly(10L, 11L, 17L);
+        assertThat(reader.countyIdsOfState(99)).isEmpty();
     }
 
     @Test

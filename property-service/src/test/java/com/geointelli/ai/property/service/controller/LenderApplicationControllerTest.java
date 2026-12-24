@@ -97,12 +97,89 @@ class LenderApplicationControllerTest {
     void importsBindSnapshotAndUseStaticRoute() throws Exception {
         when(imports.importApplications(eq(7L), eq(1L), any())).thenReturn(
             new LenderApplicationImportResult(1, 0, 0, 0, List.of(
-                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null))));
+                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null, null))));
         mvc.perform(post("/api/lender/applications/import?organizationId=1").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"source\":\"PARTNER\",\"rows\":[{\"externalId\":\"A\",\"applicantName\":\"Applicant\","
                     + "\"requestedAmount\":100000,\"currency\":\"USD\",\"stage\":\"DRAFT\"}]}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.created").value(1))
             .andExpect(jsonPath("$.rows[0].applicationId").value(5));
+    }
+
+    private static final String AMOUNT_RULE = "must be positive, at most 100,000,000, with at most two decimals";
+
+    @Test
+    void amountAboveTheLimitIs400OnCreateAndUpdateBeforeTheService() throws Exception {
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":99999999999999}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.error").value("Bad Request"))
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requestedAmount\":99999999999999}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        // Status changes that record an approved or funded amount follow the same rule
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"APPROVED\",\"approvedAmount\":100000000.01}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("approvedAmount: " + AMOUNT_RULE));
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"FUNDED\",\"fundedAmount\":250000000}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("fundedAmount: " + AMOUNT_RULE));
+        verifyNoInteractions(applications);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-10", "0.001", "1.234", "1e2000000"})
+    void otherBrokenAmountsAre400WithTheSameRule(String amount) throws Exception {
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":" + amount + "}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        verifyNoInteractions(applications);
+    }
+
+    @Test
+    void theLimitItselfAndOmittedAmountsAreAccepted() throws Exception {
+        when(applications.create(eq(7L), eq(1L), any())).thenReturn(application());
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":100000000.00}"))
+            .andExpect(status().isCreated());
+        when(applications.update(eq(7L), eq(1L), eq(5L), any())).thenReturn(application());
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"APPROVED\",\"approvedAmount\":100000000}"))
+            .andExpect(status().isOk());
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notes\":\"Amounts omitted\"}"))
+            .andExpect(status().isOk());
+        verify(applications).update(eq(7L), eq(1L), eq(5L), argThat(request -> request.isNotesProvided()
+            && !request.isRequestedAmountProvided() && !request.isApprovedAmountProvided()));
+    }
+
+    @Test
+    void importRowAboveTheLimitDoesNotRejectTheWholeRequest() throws Exception {
+        // The service rejects the row on its own; the request itself is not a 400
+        when(imports.importApplications(eq(7L), eq(1L), any())).thenReturn(
+            new LenderApplicationImportResult(1, 0, 0, 1, List.of(
+                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null, null),
+                new LenderApplicationImportResult.RowResult(2, "REJECTED", null, "INVALID_ROW",
+                    "requestedAmount: " + AMOUNT_RULE))));
+        mvc.perform(post("/api/lender/applications/import?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"source\":\"PARTNER\",\"rows\":["
+                    + "{\"externalId\":\"A\",\"applicantName\":\"Applicant\",\"requestedAmount\":100000,"
+                    + "\"currency\":\"USD\",\"stage\":\"DRAFT\"},"
+                    + "{\"externalId\":\"B\",\"applicantName\":\"Applicant\",\"requestedAmount\":99999999999999,"
+                    + "\"currency\":\"USD\",\"stage\":\"DRAFT\"}]}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.rejected").value(1))
+            .andExpect(jsonPath("$.rows[0].message").doesNotExist())
+            .andExpect(jsonPath("$.rows[1].status").value("REJECTED"))
+            .andExpect(jsonPath("$.rows[1].errorCode").value("INVALID_ROW"))
+            .andExpect(jsonPath("$.rows[1].message").value("requestedAmount: " + AMOUNT_RULE));
+        verify(imports).importApplications(eq(7L), eq(1L), argThat(request -> request.rows().size() == 2
+            && request.rows().get(1).requestedAmount().compareTo(new BigDecimal("99999999999999")) == 0));
     }
 
     @Test
