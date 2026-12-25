@@ -11,7 +11,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param count   number of stored ZIPs
  * @param maxZips the most ZIPs a realtor may store
  * @param skipped PUT only: ZIPs of the requested counties left out because they lie in a state without a valid
- *                license; always empty on GET
+ *                license and were not stored yet; always empty on GET
  */
 public record RealtorServiceZipsDTO(
         List<RealtorServiceZipDTO> zips,

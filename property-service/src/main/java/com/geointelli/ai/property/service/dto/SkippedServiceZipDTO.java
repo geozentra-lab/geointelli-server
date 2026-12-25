@@ -4,7 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * A ZIP of a requested county that was not stored because it lies in a state where the realtor holds no VERIFIED,
- * unexpired license (SCRUM-251). Only counties produce skipped ZIPs; a typed ZIP in such a state is refused with 400.
+ * unexpired license (SCRUM-251). Only counties produce skipped ZIPs; a typed ZIP being added in such a state is
+ * refused with 400, and a ZIP already stored is kept instead of skipped.
  *
  * @param zip        five-digit ZIP code
  * @param stateCode  the ZIP's state

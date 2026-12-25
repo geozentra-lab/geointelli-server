@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -25,6 +26,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -58,6 +60,7 @@ class RealtorServiceZipServiceImplTest {
         when(repository.counties(anyCollection())).thenReturn(Map.of());
         when(repository.zipsOfCounties(anyCollection())).thenReturn(List.of());
         when(repository.findForUser(anyLong(), any())).thenReturn(List.of());
+        when(repository.storedZips(ME)).thenReturn(Set.of());
     }
 
     @Test
@@ -67,6 +70,82 @@ class RealtorServiceZipServiceImplTest {
                 () -> service.replaceMine(new RealtorServiceZipsRequest(List.of("33101"), null)));
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
         assertEquals(RealtorServiceZipServiceImpl.NO_LICENSE, error.getReason());
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    @Test
+    void withoutAValidLicenseAddingAZipOrACountyIs409EvenWhenStoredZipsAreKept() {
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of());
+        when(repository.storedZips(ME)).thenReturn(Set.of("33101"));
+        for (RealtorServiceZipsRequest request : List.of(
+                new RealtorServiceZipsRequest(List.of("33101", "33130"), null),
+                new RealtorServiceZipsRequest(List.of("33101"), List.of(1L)))) {
+            var error = assertThrows(ResponseStatusException.class, () -> service.replaceMine(request));
+            assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        }
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    @Test
+    void withoutAValidLicenseStoredZipsCanBeKeptOrRemoved() {
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of());
+        when(repository.storedZips(ME)).thenReturn(Set.of("33101", "33130"));
+        service.replaceMine(new RealtorServiceZipsRequest(List.of("33130"), null));
+        assertEquals(List.of("33130"), stored());
+        verify(repository).statesOfZips(Set.of());
+    }
+
+    @Test
+    void withoutAValidLicenseAnEmptyBodyClearsTheList() {
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of());
+        when(repository.storedZips(ME)).thenReturn(Set.of("33101"));
+        service.replaceMine(new RealtorServiceZipsRequest(null, null));
+        assertEquals(List.of(), stored());
+    }
+
+    @Test
+    void aStoredZipOfAStateWithoutALicenseIsKeptWhileNewZipsAreAdded() {
+        when(repository.storedZips(ME)).thenReturn(Set.of("85004"));
+        when(repository.statesOfZips(Set.of("33101"))).thenReturn(Map.of("33101", "FL"));
+        service.replaceMine(new RealtorServiceZipsRequest(List.of("85004", "33101"), null));
+        assertEquals(List.of("33101", "85004"), stored());
+        verify(repository).statesOfZips(Set.of("33101"));
+    }
+
+    @Test
+    void aStoredCountyZipOfAStateWithoutALicenseIsKeptNotSkipped() {
+        when(repository.storedZips(ME)).thenReturn(Set.of("31631"));
+        when(repository.counties(anyCollection())).thenReturn(Map.of(1L, new CountyRow(1, "Hamilton", "FL", "12047")));
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(List.of(
+                new CountyZipRow(1, "31631", "GA"), new CountyZipRow(1, "32052", "FL")));
+        RealtorServiceZipsDTO answer = service.replaceMine(new RealtorServiceZipsRequest(null, List.of(1L)));
+        assertEquals(List.of("31631", "32052"), stored());
+        assertEquals(List.of(), answer.skipped());
+    }
+
+    @Test
+    void theListIsLockedBeforeItIsReadAndReplaced() {
+        when(repository.statesOfZips(anyCollection())).thenReturn(Map.of("33101", "FL"));
+        service.replaceMine(new RealtorServiceZipsRequest(List.of("33101"), null));
+        InOrder order = inOrder(repository);
+        order.verify(repository).lockOwner(ME);
+        order.verify(repository).storedZips(ME);
+        order.verify(repository).replace(eq(ME), anyCollection());
+    }
+
+    @Test
+    void aCountyWithoutLoadedZipAreasIs400AndNothingIsWritten() {
+        when(repository.counties(anyCollection())).thenReturn(Map.of(
+                1L, new CountyRow(1, "Hamilton", "FL", "12047"),
+                5L, new CountyRow(5, "Harris", "TX", "48201")));
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of("FL", "TX"));
+        when(repository.zipsOfCounties(anyCollection())).thenReturn(List.of(new CountyZipRow(1, "32052", "FL")));
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> service.replaceMine(new RealtorServiceZipsRequest(List.of("77002"), List.of(1L, 5L))));
+        String message = error.getMessage();
+        assertTrue(message.contains("county 5 (Harris): no ZIP areas loaded for this county yet"), message);
+        assertTrue(message.contains("77002: unknown ZIP, or its state's ZIP areas are not loaded yet"), message);
+        assertTrue(!message.contains("county 1 "), message);
         verify(repository, never()).replace(anyLong(), anyCollection());
     }
 
@@ -88,7 +167,7 @@ class RealtorServiceZipServiceImplTest {
         String message = error.getMessage();
         assertTrue(message.startsWith("Invalid service area: "), message);
         assertTrue(message.contains("85004: in AZ, where you hold no verified, unexpired license"), message);
-        assertTrue(message.contains("00000: not a Census ZIP area"), message);
+        assertTrue(message.contains("00000: unknown ZIP, or its state's ZIP areas are not loaded yet"), message);
         assertTrue(message.contains("county 20 (Maricopa): in AZ"), message);
         assertTrue(message.contains("county 30 (Nowhere): has no FIPS code"), message);
         assertTrue(message.contains("county 99: not found"), message);

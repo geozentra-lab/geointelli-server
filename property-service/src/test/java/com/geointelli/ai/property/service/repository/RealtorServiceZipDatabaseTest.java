@@ -62,7 +62,7 @@ import com.geointelli.ai.property.service.service.impl.RealtorServiceZipServiceI
 class RealtorServiceZipDatabaseTest {
 
     private static final long FL_ONLY = 1, FL_AND_AZ = 2, NO_LICENSE = 3, REJECTED_ONLY = 4;
-    private static final long HAMILTON = 10, SUWANNEE = 11, MARICOPA = 20, NO_FIPS = 30;
+    private static final long HAMILTON = 10, SUWANNEE = 11, MARICOPA = 20, NO_FIPS = 30, NO_ZIP_AREAS = 31;
 
     @Autowired RealtorServiceZipService service;
     @Autowired JdbcTemplate jdbc;
@@ -107,7 +107,8 @@ class RealtorServiceZipDatabaseTest {
         jdbc.update("INSERT INTO states VALUES (1, 'FL'), (2, 'AZ'), (3, 'GA')");
         jdbc.update("""
                 INSERT INTO counties VALUES (10, 'Hamilton', 1, '12047'), (11, 'Suwannee', 1, '12121'),
-                    (20, 'Maricopa', 2, '04013'), (30, 'No Fips', 1, NULL), (40, 'Echols', 3, '13101')""");
+                    (20, 'Maricopa', 2, '04013'), (30, 'No Fips', 1, NULL), (31, 'No Zip Areas', 1, '12999'),
+                    (40, 'Echols', 3, '13101')""");
         // 32096 lies in both Florida counties; 31631 is a Georgia ZIP that reaches into Hamilton.
         jdbc.update("""
                 INSERT INTO zcta_boundaries (zcta, state_code, county_fips5s) VALUES
@@ -141,7 +142,8 @@ class RealtorServiceZipDatabaseTest {
         var error = assertThrows(IllegalArgumentException.class,
                 () -> as(FL_ONLY).replaceMine(request(List.of("32096", "85004", "99999"), List.of(MARICOPA, NO_FIPS))));
         assertTrue(error.getMessage().contains("85004: in AZ"), error.getMessage());
-        assertTrue(error.getMessage().contains("99999: not a Census ZIP area"), error.getMessage());
+        assertTrue(error.getMessage().contains("99999: unknown ZIP, or its state's ZIP areas are not loaded yet"),
+                error.getMessage());
         assertTrue(error.getMessage().contains("county 20 (Maricopa): in AZ"), error.getMessage());
         assertTrue(error.getMessage().contains("county 30 (No Fips): has no FIPS code"), error.getMessage());
         assertEquals(List.of("32052"), storedZips(FL_ONLY));
@@ -162,6 +164,59 @@ class RealtorServiceZipDatabaseTest {
             assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
             assertEquals(List.of(), storedZips(user));
         }
+    }
+
+    @Test
+    void withoutAnyValidLicenseStoredZipsCanBeKeptRemovedAndClearedButNotAdded() {
+        as(FL_ONLY).replaceMine(request(List.of("32052", "32096"), List.of()));
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date = ? WHERE user_id = 1",
+                LocalDate.now(ZoneOffset.UTC).minusDays(1));
+
+        RealtorServiceZipsDTO answer = as(FL_ONLY).replaceMine(request(List.of("32096"), List.of()));
+        assertEquals(List.of("32096"), zips(answer));
+        assertEquals(Map.of("32096", false), active(FL_ONLY));
+
+        var error = assertThrows(ResponseStatusException.class,
+                () -> as(FL_ONLY).replaceMine(request(List.of("32096", "32060"), List.of())));
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals(List.of("32096"), storedZips(FL_ONLY));
+
+        as(FL_ONLY).replaceMine(request(List.of(), List.of()));
+        assertEquals(List.of(), storedZips(FL_ONLY));
+    }
+
+    @Test
+    void aStoredZipOfAnExpiredStateStaysWhenTheListIsEdited() {
+        as(FL_AND_AZ).replaceMine(request(List.of("32052", "85004"), List.of()));
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date = ? WHERE user_id = 2"
+                + " AND licensing_state = 'AZ'", LocalDate.now(ZoneOffset.UTC).minusDays(1));
+
+        as(FL_AND_AZ).replaceMine(request(List.of("32052", "85004", "32060"), List.of()));
+        assertEquals(List.of("32052", "32060", "85004"), storedZips(FL_AND_AZ));
+        assertEquals(Map.of("32052", true, "32060", true, "85004", false), active(FL_AND_AZ));
+
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> as(FL_AND_AZ).replaceMine(request(List.of("32052", "85004", "85003"), List.of())));
+        assertTrue(error.getMessage().contains("85003: in AZ"), error.getMessage());
+        assertTrue(!error.getMessage().contains("85004"), error.getMessage());
+    }
+
+    @Test
+    void aCountyWithoutLoadedZipAreasIs400() {
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> as(FL_ONLY).replaceMine(request(List.of(), List.of(HAMILTON, NO_ZIP_AREAS))));
+        assertTrue(error.getMessage().contains("county 31 (No Zip Areas): no ZIP areas loaded for this county yet"),
+                error.getMessage());
+        assertTrue(!error.getMessage().contains("county 10 "), error.getMessage());
+        assertEquals(List.of(), storedZips(FL_ONLY));
+    }
+
+    @Test
+    void aZipDoesNotCountForAnAccountWithoutAKeycloakId() {
+        as(FL_ONLY).replaceMine(request(List.of("32052"), List.of()));
+        assertEquals(Map.of("32052", true), active(FL_ONLY));
+        jdbc.update("UPDATE users SET keycloak_user_id = ' ' WHERE id = 1");
+        assertEquals(Map.of("32052", false), active(FL_ONLY));
     }
 
     @Test

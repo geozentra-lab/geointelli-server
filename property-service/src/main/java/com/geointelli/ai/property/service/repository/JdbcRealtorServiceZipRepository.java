@@ -28,13 +28,15 @@ public class JdbcRealtorServiceZipRepository {
 
     /**
      * SQL condition on a row {@code z} of {@code realtor_service_zips} joined to its area {@code b}
-     * ({@code zcta_boundaries}): the ZIP counts today (parameter {@code ?} = today, used once). The realtor has a
-     * VERIFIED license in the ZIP's state with no expiration date or one not before today, and GeoZentra's latest
-     * realtor event, if any, is not a revocation (the same rule as {@code UserRepository.ACTIVE_REALTOR}). For other
-     * features that use the service areas, for example offering a property's realtors.
+     * ({@code zcta_boundaries}): the ZIP counts today (parameter {@code ?} = today, used once). The realtor is an
+     * active realtor by the rule of {@code UserRepository.ACTIVE_REALTOR} (an account linked to Keycloak, a VERIFIED
+     * license with no expiration date or one not before today, and GeoZentra's latest realtor event, if any, not a
+     * revocation), with that license in the ZIP's state. For other features that use the service areas, for example
+     * offering a property's realtors.
      */
     public static final String ACTIVE_SERVICE_ZIP = """
-            EXISTS (SELECT 1 FROM realtor_license_verifications v
+            EXISTS (SELECT 1 FROM users u WHERE u.id = z.user_id AND btrim(u.keycloak_user_id) <> '')
+            AND EXISTS (SELECT 1 FROM realtor_license_verifications v
                     WHERE v.user_id = z.user_id AND v.status = 'VERIFIED' AND v.licensing_state = b.state_code
                       AND (v.license_expiration_date IS NULL OR v.license_expiration_date >= ?))
             AND COALESCE((SELECT MAX(e.id) FROM role_grant_events e
@@ -89,6 +91,28 @@ public class JdbcRealtorServiceZipRepository {
         return jdbc.query(FIND_FOR_USER, (rs, n) -> new ServiceZipRow(rs.getString("zcta"), rs.getString("state_code"),
                 strings(rs.getArray("county_names")), rs.getBoolean("active"),
                 rs.getTimestamp("created_at").toInstant()), Date.valueOf(today), userId);
+    }
+
+    /**
+     * Locks the realtor's {@code users} row until the current transaction ends, so two replacements of the same list
+     * run one after the other and the second one reads what the first one stored. {@code FOR NO KEY UPDATE} does not
+     * block inserts into other tables that reference the user.
+     *
+     * @param userId the realtor's user id
+     */
+    public void lockOwner(long userId) {
+        jdbc.queryForList("SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE", Long.class, userId);
+    }
+
+    /**
+     * Returns the ZIPs the realtor has stored, whether or not they count today.
+     *
+     * @param userId the realtor's user id
+     * @return the stored ZIPs in ZIP order, empty when there are none
+     */
+    public Set<String> storedZips(long userId) {
+        return new LinkedHashSet<>(jdbc.queryForList(
+                "SELECT zcta FROM realtor_service_zips WHERE user_id = ? ORDER BY zcta", String.class, userId));
     }
 
     /**
@@ -163,8 +187,9 @@ public class JdbcRealtorServiceZipRepository {
     }
 
     /**
-     * Replaces the realtor's ZIPs with the given ones. Must run in the caller's transaction, so the list is never
-     * half replaced. A ZIP kept from the old list keeps its {@code created_at}.
+     * Replaces the realtor's ZIPs with the given ones. Must run in the caller's transaction, after
+     * {@link #lockOwner(long)}, so the list is never half replaced and two replacements never mix their lists. A ZIP
+     * kept from the old list keeps its {@code created_at}.
      *
      * @param userId the realtor's user id
      * @param zips   the new ZIPs, without repeats; empty clears the list

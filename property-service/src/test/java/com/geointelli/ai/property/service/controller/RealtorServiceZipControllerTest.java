@@ -84,7 +84,7 @@ class RealtorServiceZipControllerTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.message").value(containsString("00000")));
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "no license")).when(service).replaceMine(any());
-        mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"zips\":[\"33101\"]}"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("no license"));
     }
 }

@@ -20,16 +20,19 @@ public interface RealtorServiceZipService {
     RealtorServiceZipsDTO getMine();
 
     /**
-     * Replaces the current realtor's list. Each county adds its ZIP areas; those in a state without a valid license
-     * are left out and returned in {@code skipped}. A ZIP kept from the old list keeps its date.
+     * Replaces the current realtor's list. Only what is added is checked against the licenses: a ZIP already stored
+     * may stay whatever its state's license (it just does not count meanwhile), so a list that only keeps or removes
+     * stored ZIPs, or clears them, needs no valid license. Each county adds its ZIP areas; those in a state without a
+     * valid license are left out and returned in {@code skipped}, unless they are already stored. A ZIP kept from the
+     * old list keeps its date.
      *
      * @param request the new ZIPs and counties
      * @return the stored list and the skipped county ZIPs
-     * @throws IllegalArgumentException when a ZIP is not a Census ZIP area or lies in a state without a valid
-     *                                  license, a county is unknown, lies in such a state or has no FIPS code, or the
-     *                                  list has more than {@link #MAX_ZIPS} ZIPs (400)
-     * @throws org.springframework.web.server.ResponseStatusException 409 when the realtor holds no VERIFIED,
-     *                                  unexpired license
+     * @throws IllegalArgumentException when an added ZIP is unknown (no ZIP area loaded) or lies in a state without a
+     *                                  valid license, a county is unknown, lies in such a state, has no FIPS code or
+     *                                  no ZIP area loaded, or the list has more than {@link #MAX_ZIPS} ZIPs (400)
+     * @throws org.springframework.web.server.ResponseStatusException 409 when the request adds a ZIP or a county and
+     *                                  the realtor holds no VERIFIED, unexpired license
      */
     RealtorServiceZipsDTO replaceMine(RealtorServiceZipsRequest request);
 }
