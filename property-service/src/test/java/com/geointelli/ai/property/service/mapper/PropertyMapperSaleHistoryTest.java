@@ -77,6 +77,7 @@ public class PropertyMapperSaleHistoryTest {
         assertThat(newest.getSaleDate()).isEqualTo(LocalDate.of(2024, 3, 10));
         assertThat(newest.getSalePrice()).isEqualByComparingTo("420000");
         assertThat(newest.getQualifiedFlag()).isEqualTo("01");
+        assertThat(dto.getExcludedSaleCount()).as("the five transfers left out").isEqualTo(5);
         assertThat(property.getSales()).as("the entity keeps every sale").hasSize(7);
     }
 
@@ -92,6 +93,19 @@ public class PropertyMapperSaleHistoryTest {
                 sale(6, "2022-06-01", "300000", null, null)));
 
         assertThat(dto.getSales()).isEmpty();
+        assertThat(dto.getExcludedSaleCount()).as("recorded transfers, none qualified: not 'never sold'").isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("A lower-case or padded code is read as the county's code; future and pre-1900 dates are left out")
+    void codeCaseAndDates() {
+        PropertyDTO dto = mapper.toDTO(property("12086",
+                sale(1, "2023-01-01", "500000", " q ", "Sales which are qualified"),
+                sale(2, "2099-01-01", "600000", "Q", "Sales which are qualified"),
+                sale(3, "1899-12-31", "400000", "Q", "Sales which are qualified")));
+
+        assertThat(dto.getSales()).extracting(SaleDTO::getId).containsExactly(1L);
+        assertThat(dto.getExcludedSaleCount()).isEqualTo(2);
     }
 
     @Test
@@ -107,25 +121,32 @@ public class PropertyMapperSaleHistoryTest {
     @Test
     @DisplayName("A county without a FIPS code, or no county: an empty history, not every sale")
     void unknownCounty() {
-        assertThat(mapper.toDTO(property(null, history())).getSales()).isEmpty();
+        PropertyDTO noCounty = mapper.toDTO(property(null, history()));
+        assertThat(noCounty.getSales()).isEmpty();
+        assertThat(noCounty.getExcludedSaleCount()).isEqualTo(7);
 
         Property noFips = property("12117", history());
         noFips.getCounty().setFipsCode(null);
-        assertThat(mapper.toDTO(noFips).getSales()).isEmpty();
+        PropertyDTO dto = mapper.toDTO(noFips);
+        assertThat(dto.getSales()).isEmpty();
+        assertThat(dto.getExcludedSaleCount()).isEqualTo(7);
     }
 
     @Test
-    @DisplayName("A county without rules (outside Florida and Maricopa): an empty history")
+    @DisplayName("A county without rules (outside Florida and Maricopa): an empty history, every sale counted as left out")
     void countyWithoutRules() {
-        assertThat(mapper.toDTO(property("06037", history())).getSales()).isEmpty();
+        PropertyDTO dto = mapper.toDTO(property("06037", history()));
+        assertThat(dto.getSales()).isEmpty();
+        assertThat(dto.getExcludedSaleCount()).isEqualTo(7);
     }
 
     @Test
-    @DisplayName("A property without sales: an empty, modifiable list")
+    @DisplayName("A property without sales: an empty, modifiable list and nothing left out")
     void noSales() {
         PropertyDTO dto = mapper.toDTO(property("12117"));
 
         assertThat(dto.getSales()).isEmpty();
+        assertThat(dto.getExcludedSaleCount()).isZero();
         dto.getSales().add(new SaleDTO());
         assertThat(dto.getSales()).hasSize(1);
     }

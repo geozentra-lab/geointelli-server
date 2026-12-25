@@ -98,7 +98,8 @@ class PropertySaleHistoryEndpointTest {
                 .andExpect(jsonPath("$.sales[0].salePrice").value(420000))
                 .andExpect(jsonPath("$.sales[0].qualifiedFlag").value("01"))
                 .andExpect(jsonPath("$.sales[1].id").value(7))
-                .andExpect(jsonPath("$.sales[1].saleDate").value("2003-09-30"));
+                .andExpect(jsonPath("$.sales[1].saleDate").value("2003-09-30"))
+                .andExpect(jsonPath("$.excludedSaleCount").value(5));
 
         verify(propertyRepository).findById(1234L);
         verifyNoMoreInteractions(propertyRepository);
@@ -114,14 +115,15 @@ class PropertySaleHistoryEndpointTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sales", hasSize(2)))
                 .andExpect(jsonPath("$.sales[0].id").value(1))
-                .andExpect(jsonPath("$.sales[1].id").value(7));
+                .andExpect(jsonPath("$.sales[1].id").value(7))
+                .andExpect(jsonPath("$.excludedSaleCount").value(5));
 
         verify(propertyRepository).findAllByFolioAndCounty_Id("3419305BB0000210", 7L);
         verifyNoMoreInteractions(propertyRepository);
     }
 
     @Test
-    @DisplayName("Only non-qualified sales: an empty history, not the raw transfers")
+    @DisplayName("Only non-qualified sales: an empty history that says how many transfers were left out")
     void onlyNonQualified() throws Exception {
         Property property = PropertyMapperSaleHistoryTest.property("12117",
                 PropertyMapperSaleHistoryTest.sale(2, "2021-06-02", "100", "11", "Corrective deed"),
@@ -130,17 +132,30 @@ class PropertySaleHistoryEndpointTest {
 
         mockMvc.perform(get("/api/properties/id/1234"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sales", hasSize(0)));
+                .andExpect(jsonPath("$.sales", hasSize(0)))
+                .andExpect(jsonPath("$.excludedSaleCount").value(2));
     }
 
     @Test
-    @DisplayName("A county without qualification data: an empty history")
+    @DisplayName("A county without qualification data: an empty history, every recorded sale counted as left out")
     void countyWithoutData() throws Exception {
         Property property = PropertyMapperSaleHistoryTest.property("06037", PropertyMapperSaleHistoryTest.history());
         when(propertyRepository.findById(1234L)).thenReturn(Optional.of(property));
 
         mockMvc.perform(get("/api/properties/id/1234"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sales", hasSize(0)));
+                .andExpect(jsonPath("$.sales", hasSize(0)))
+                .andExpect(jsonPath("$.excludedSaleCount").value(7));
+    }
+
+    @Test
+    @DisplayName("A property that was never sold: an empty history and excludedSaleCount 0, never null")
+    void neverSold() throws Exception {
+        when(propertyRepository.findById(1234L)).thenReturn(Optional.of(PropertyMapperSaleHistoryTest.property("12117")));
+
+        mockMvc.perform(get("/api/properties/id/1234"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sales", hasSize(0)))
+                .andExpect(jsonPath("$.excludedSaleCount").value(0));
     }
 }

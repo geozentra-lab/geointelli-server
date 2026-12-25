@@ -3,7 +3,10 @@ package com.geointelli.ai.property.service.service.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,8 +50,14 @@ class QualifiedSaleRuleTest {
             12117 | 99  | false
             12117 | ZZ  | false
             12086 | Q   | true
+            12086 | q   | true
+            12086 | ' q ' | true
+            12086 | u   | false
             04013 | X   | true
+            04013 | x   | true
             04013 | A1  | false
+            04013 | a1  | false
+            04013 | ' w4 ' | true
             06037 | 01  | false
             """)
     @DisplayName("The county's code rule, else the Florida-wide one, decides; unknown codes and counties are left out")
@@ -86,6 +95,46 @@ class QualifiedSaleRuleTest {
     @DisplayName("A sale without a date is left out")
     void missingDate() {
         assertThat(rule.isQualified(SEMINOLE, null, PRICE, "01", null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("A sale dated after today or before 1900 is a data error and is left out; both bounds are included")
+    void dateBounds() {
+        // 2026-12-26 02:00 UTC is still December 25 in Eastern time
+        QualifiedSaleRule onChristmas = new QualifiedSaleRule(SaleQualificationMapping.load(),
+                Clock.fixed(Instant.parse("2026-12-26T02:00:00Z"), ZoneOffset.UTC));
+
+        assertThat(onChristmas.isQualified(SEMINOLE, LocalDate.of(2026, 12, 25), PRICE, "01", null)).isTrue();
+        assertThat(onChristmas.isQualified(SEMINOLE, LocalDate.of(2026, 12, 26), PRICE, "01", null)).isFalse();
+        assertThat(onChristmas.isQualified(SEMINOLE, LocalDate.of(2099, 1, 1), PRICE, "01", null)).isFalse();
+        assertThat(onChristmas.isQualified(SEMINOLE, RecordedSaleRules.EARLIEST_SALE, PRICE, "01", null)).isTrue();
+        assertThat(onChristmas.isQualified(SEMINOLE, LocalDate.of(1899, 12, 31), PRICE, "01", null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("A lower-case code still gets its county's description rules")
+    void lowerCaseCodeWithDescriptionRule() {
+        assertThat(rule.isQualified(MIAMI_DADE, DATE, PRICE, "q", "Sales which are qualified")).isTrue();
+        assertThat(rule.isQualified(MIAMI_DADE, DATE, PRICE, " q ", "QUAL ON DOS, MULTI-PARCEL")).isFalse();
+    }
+
+    @Test
+    @DisplayName("The excluded count is every recorded sale the history leaves out")
+    void excludedCount() {
+        List<Sale> history = List.of(
+                sale(1L, LocalDate.of(2024, 3, 10), "420000", "01", null),
+                sale(2L, LocalDate.of(2021, 6, 2), "100", "11", "Corrective deed"),
+                sale(3L, LocalDate.of(2019, 1, 15), "350000", "30", "Between relatives"),
+                sale(4L, null, "300000", "01", null),
+                sale(5L, LocalDate.of(2003, 9, 30), "190000", "02", null));
+
+        assertThat(rule.excludedCount(history, SEMINOLE)).isEqualTo(3);
+        assertThat(rule.excludedCount(history, "06037")).as("county without rules").isEqualTo(5);
+        assertThat(rule.excludedCount(history, null)).as("county without a FIPS code").isEqualTo(5);
+        assertThat(rule.excludedCount(List.of(), SEMINOLE)).isZero();
+        assertThat(rule.excludedCount(null, SEMINOLE)).isZero();
+        assertThat(rule.excludedCount(history, SEMINOLE) + rule.qualifiedNewestFirst(history, SEMINOLE).size())
+                .isEqualTo(history.size());
     }
 
     @Test

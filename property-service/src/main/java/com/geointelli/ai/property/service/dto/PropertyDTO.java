@@ -87,6 +87,12 @@ public class PropertyDTO {
         + "docs/property-sale-history.md.")
     private List<SaleDTO> sales;
 
+    @Schema(description = "Number of the property's recorded sales left out of sales because they are not qualified "
+        + "market sales (or the county has no qualification rules); never null. sales empty with excludedSaleCount 0: "
+        + "no recorded sale; sales empty with excludedSaleCount above 0: recorded transfers, none of them a qualified "
+        + "sale.", example = "3")
+    private int excludedSaleCount;
+
     private List<TaxDTO> taxes;
 
     private List<ParcelDTO> parcels = new ArrayList<>();

@@ -38,6 +38,9 @@ public interface PropertyMapper {
     @Mapping(target = "parentPropertyId", source = "parentProperty.id")
     // SCRUM-228: the sale history holds the qualified market sales only, newest first.
     @Mapping(target = "sales", source = "property", qualifiedByName = QualifiedSaleHistoryMapper.QUALIFIED_SALES)
+    // How many recorded sales that history leaves out, so an empty history is not read as "never sold".
+    @Mapping(target = "excludedSaleCount", source = "property",
+        qualifiedByName = QualifiedSaleHistoryMapper.EXCLUDED_SALE_COUNT)
     PropertyDTO toDTO(Property property);
     
     @Mapping(target = "county", ignore = true)

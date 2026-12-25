@@ -11,12 +11,12 @@ No migration. No new endpoint. No change to the stored sales: every recorded sal
 
 | Endpoint | Field |
 |---|---|
-| `GET /api/properties/id/{id}` | `sales` |
-| `GET /api/properties/{folio}?countyId=` (and `subdivisionId=`) | `sales` |
-| `GET /api/properties/external/{folio}` (Miami-Dade API) | `sales` |
+| `GET /api/properties/id/{id}` | `sales`, `excludedSaleCount` |
+| `GET /api/properties/{folio}?countyId=` (and `subdivisionId=`) | `sales`, `excludedSaleCount` |
+| `GET /api/properties/external/{folio}` (Miami-Dade API) | `sales`, `excludedSaleCount` |
 | Property comparison (`docs/property-compare-endpoint.md`) | `lastSale` = the newest qualified sale |
 
-All of them build `PropertyDTO` with `PropertyMapper.toDTO`, which fills `sales` through
+All of them build `PropertyDTO` with `PropertyMapper.toDTO`, which fills `sales` and `excludedSaleCount` through
 `QualifiedSaleHistoryMapper`. `PropertyMapper.toEntity` (imports) is **not** filtered.
 
 ## The rule
@@ -25,11 +25,14 @@ One shared component: `QualifiedSaleRule` (`service/impl`). A sale is qualified 
 
 | # | Check | Otherwise |
 |---|---|---|
-| 1 | It has a sale date | left out |
+| 1 | It has a sale date, from 1900-01-01 to today (Eastern time), the same bounds as `RecordedSaleRules.exclusion` | left out (a missing, future or pre-1900 date is a data error) |
 | 2 | Its price is at least **$10,000** (`RecordedSaleRules.DEFAULT_PRICE_FLOOR`, the SCRUM-220 floor) | left out ($0 and $100 deeds) |
 | 3 | The property's county has a FIPS code (`counties.fips_code`, V42) | left out |
 | 4 | Its qualification code (`sales.qualified_flag`) is not blank | left out |
 | 5 | `SaleQualificationMapping` decides **QUALIFIED** for that code in that county | left out (EXCLUDED, MULTI_PARCEL, or no rule) |
+
+The code is compared trimmed and upper-cased, as the comparables compare it (`UPPER(BTRIM(qualified_flag))`): a
+Miami-Dade sale stored as `q` or ` Q ` is read as `Q`. The codes of the file are all upper-case.
 
 Step 5 reuses the reviewed file `src/main/resources/market/sale-qualification-codes.csv` of SCRUM-220 (see
 `docs/recorded-sale-prices.md`): the county's own code rule first, else the Florida-wide DOR rule (`*`) for a Florida
@@ -50,12 +53,30 @@ Qualified sales are sorted **newest first** (same date: highest id first).
 | 2008-02-11 | $280,000 | ZZ (no rule) | no |
 | 2003-09-30 | $190,000 | 02 (qualified on evidence) | yes |
 
-Response: `sales` = the 2024 sale, then the 2003 sale.
+Response: `sales` = the 2024 sale, then the 2003 sale; `excludedSaleCount` = 5.
+
+## Excluded sales count
+
+`excludedSaleCount` (number, never null) is how many of the property's recorded sales were left out of `sales`. It
+tells an empty history apart from a property that was never sold:
+
+| `sales` | `excludedSaleCount` | Meaning |
+|---|---|---|
+| empty | 0 | No sale recorded for the property |
+| empty | above 0 | Transfers are recorded, but none is a qualified market sale (or the county has no qualification rules) |
+| not empty | any | The qualified sales; the others are not shown |
+
+### Frontend note (property-client)
+
+New field `excludedSaleCount` on the property response; nothing removed or renamed. When `sales` is empty and
+`excludedSaleCount` is above 0, show for example "No qualified market sale on record (N other recorded transfers
+not shown)" instead of "Never sold". The property comparison keeps `lastSale: null` in that case.
 
 ## Counties without qualification data
 
 A county whose codes are not in the file — today every county outside Florida except Maricopa (04013), for example
-the Connecticut towns of SCRUM-226 — or a county without a FIPS code returns an **empty** `sales` list. A sale with a
+the Connecticut towns of SCRUM-226 — or a county without a FIPS code returns an **empty** `sales` list, with
+`excludedSaleCount` = the number of its recorded sales. A sale with a
 blank or unknown code is left out in every county. We do not show unchecked transfers as real sales; to show a new
 county's sales, add its codes to the reviewed file (one PR).
 
@@ -83,14 +104,15 @@ SCRUM-228 leaves its results unchanged.
 ## Queries
 
 The sales are filtered in memory, from the collection already loaded with the property; the county's FIPS code is
-read from the same `counties` row as its name. The mapping file is loaded once. The rule adds no query, so loading
-properties takes the same number of queries as before (`PropertySaleHistoryEndpointTest` checks a single repository
-call per request).
+read from the same `counties` row as its name; `excludedSaleCount` is counted from the same collection. The mapping
+file is loaded once. The rule adds no query, so loading properties takes the same number of queries as before.
+`PropertySaleHistoryEndpointTest` checks that the service makes a single repository call per request; with a mocked
+repository it cannot count lazy loads, so the "no extra query" part rests on the code reading only loaded data.
 
 ## Tests
 
 | Test | What it checks |
 |---|---|
-| `QualifiedSaleRuleTest` | codes per county, Florida-wide fallback, Maricopa, unknown codes and counties, blank code, price floor, missing date, description rules, order |
-| `PropertyMapperSaleHistoryTest` | `toDTO` returns only qualified sales newest first, empty history for unknown counties, `toEntity` keeps every sale |
-| `PropertySaleHistoryEndpointTest` | `GET /api/properties/id/{id}` and `GET /api/properties/{folio}` through the real service and mappers |
+| `QualifiedSaleRuleTest` | codes per county, Florida-wide fallback, Maricopa, unknown codes and counties, blank code, lower-case and padded codes, price floor, missing, future and pre-1900 dates, description rules, order, excluded count |
+| `PropertyMapperSaleHistoryTest` | `toDTO` returns only qualified sales newest first and the number left out, empty history for unknown counties, `toEntity` keeps every sale |
+| `PropertySaleHistoryEndpointTest` | `GET /api/properties/id/{id}` and `GET /api/properties/{folio}` through the real service and mappers, `excludedSaleCount` in the JSON |
