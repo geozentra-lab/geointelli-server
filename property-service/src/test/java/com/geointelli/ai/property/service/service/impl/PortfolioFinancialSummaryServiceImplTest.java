@@ -83,6 +83,8 @@ class PortfolioFinancialSummaryServiceImplTest {
         assertEquals(new BigDecimal("4200.00"),estimate.loanPayments());
         assertEquals(new BigDecimal("-3200.00"),estimate.cashFlow());
         assertEquals(2,estimate.estimatedHoldings()); assertEquals(3,estimate.holdingsWithoutRecords());
+        // a vacant holding has no rent to miss; the rented one has no acquisition date
+        assertEquals(0,estimate.holdingsWithoutRent()); assertEquals(1,estimate.holdingsWithoutAcquisitionDate());
     }
     @Test void holdingsWithoutRentOrPayment_giveStatusNone() {
         when(repository.estimateFacts(1L,8L)).thenReturn(List.of(none(1),
@@ -91,6 +93,69 @@ class PortfolioFinancialSummaryServiceImplTest {
         var estimate=service.summarize(1L,8L,q1Start,q1End).estimate();
         assertEquals("NONE",estimate.status()); assertEquals(0,estimate.estimatedHoldings());
         assertEquals(2,estimate.holdingsWithoutRecords()); assertEquals(new BigDecimal("0.00"),estimate.cashFlow());
+        // holdings that get no amount are not estimated, so they are not counted as incomplete either
+        assertEquals(0,estimate.holdingsWithoutRent()); assertEquals(0,estimate.holdingsWithoutAcquisitionDate());
+        assertEquals(PortfolioFinancialEstimateDTO.NOTE,estimate.note());
+    }
+    @Test void rentedHoldingWithoutRent_countsTheLoanPayment_andSaysTheCashFlowLeavesTheRentOut() {
+        when(repository.estimateFacts(1L,8L)).thenReturn(List.of(facts(1,"100",HoldingOccupancyStatus.RENTED,null,
+            HoldingFinancingType.FINANCED,"3700",LocalDate.of(2025,6,1),null,null)));
+        when(repository.financials(1L,8L,q1Start,q1End)).thenReturn(List.of());
+        var estimate=service.summarize(1L,8L,q1Start,q1End).estimate();
+        assertEquals("ESTIMATED",estimate.status());
+        assertEquals(new BigDecimal("0.00"),estimate.rentIncome());
+        assertEquals(new BigDecimal("11100.00"),estimate.loanPayments());
+        assertEquals(new BigDecimal("-11100.00"),estimate.cashFlow());
+        assertEquals(1,estimate.estimatedHoldings());
+        assertEquals(1,estimate.holdingsWithoutRent()); assertEquals(0,estimate.holdingsWithoutAcquisitionDate());
+        assertEquals(PortfolioFinancialEstimateDTO.NOTE+" 1 property has a loan payment but no rent entered, "
+            + "so this cash flow does not include their rent.",estimate.note());
+    }
+    @Test void unknownOccupancyWithALoanPaymentIsWithoutRent_vacantOwnerOccupiedAndEndedLeasesAreNot() {
+        LocalDate acquired=LocalDate.of(2025,6,1);
+        when(repository.estimateFacts(1L,8L)).thenReturn(List.of(
+            facts(1,"100",HoldingOccupancyStatus.UNKNOWN,null,HoldingFinancingType.FINANCED,"1000",acquired,null,null),
+            facts(2,"100",HoldingOccupancyStatus.UNKNOWN,null,HoldingFinancingType.UNKNOWN,"1000",acquired,null,null),
+            facts(3,"100",HoldingOccupancyStatus.VACANT,null,HoldingFinancingType.FINANCED,"1000",acquired,null,null),
+            facts(4,"100",HoldingOccupancyStatus.OWNER_OCCUPIED,null,HoldingFinancingType.FINANCED,"1000",acquired,null,null),
+            // rent entered, but the lease ended before the period: known to bring no rent
+            facts(5,"100",HoldingOccupancyStatus.RENTED,"2000",HoldingFinancingType.FINANCED,"1000",acquired,null,
+                LocalDate.of(2025,12,31))));
+        when(repository.financials(1L,8L,q1Start,q1End)).thenReturn(List.of());
+        var estimate=service.summarize(1L,8L,q1Start,q1End).estimate();
+        assertEquals(new BigDecimal("0.00"),estimate.rentIncome());
+        assertEquals(new BigDecimal("15000.00"),estimate.loanPayments());
+        assertEquals(5,estimate.estimatedHoldings());
+        assertEquals(2,estimate.holdingsWithoutRent());
+        assertTrue(estimate.note().contains("2 properties have a loan payment but no rent entered"));
+    }
+    @Test void estimatedHoldingsWithoutAcquisitionDate_areCountedAndNamedInTheNote() {
+        when(repository.estimateFacts(1L,8L)).thenReturn(List.of(
+            rentedFinanced(1,"100","4200","3700"),
+            facts(2,"100",HoldingOccupancyStatus.RENTED,"1000",HoldingFinancingType.CASH,null,LocalDate.of(2025,1,1),null,null),
+            none(3)));
+        when(repository.financials(1L,8L,q1Start,q1End)).thenReturn(List.of());
+        var estimate=service.summarize(1L,8L,q1Start,q1End).estimate();
+        assertEquals(2,estimate.estimatedHoldings()); assertEquals(3,estimate.holdingsWithoutRecords());
+        assertEquals(1,estimate.holdingsWithoutAcquisitionDate()); assertEquals(0,estimate.holdingsWithoutRent());
+        assertEquals(PortfolioFinancialEstimateDTO.NOTE+" 1 property has no purchase date, "
+            + "so the estimate starts at the beginning of the period.",estimate.note());
+    }
+    @Test void completeEstimate_hasTheShortNoteOnly() {
+        when(repository.estimateFacts(1L,8L)).thenReturn(List.of(facts(1,"100",HoldingOccupancyStatus.RENTED,"4200",
+            HoldingFinancingType.FINANCED,"3700",LocalDate.of(2025,1,1),null,null)));
+        when(repository.financials(1L,8L,q1Start,q1End)).thenReturn(List.of());
+        var estimate=service.summarize(1L,8L,q1Start,q1End).estimate();
+        assertEquals(new BigDecimal("1500.00"),estimate.cashFlow());
+        assertEquals(0,estimate.holdingsWithoutRent()); assertEquals(0,estimate.holdingsWithoutAcquisitionDate());
+        assertEquals(PortfolioFinancialEstimateDTO.NOTE,estimate.note());
+    }
+    @Test void recordedNoteSaysTheEstimateIsKeptApart() {
+        when(repository.estimateFacts(1L,8L)).thenReturn(List.of(rentedFinanced(1,"100","4200","3700")));
+        when(repository.financials(1L,8L,q1Start,q1End)).thenReturn(List.of());
+        String note=service.summarize(1L,8L,q1Start,q1End).note();
+        assertFalse(note.contains("projected rent"));
+        assertTrue(note.contains("never added to them"));
     }
     @Test void holdingBoughtAfterThePeriod_isNotEstimated() {
         when(repository.estimateFacts(1L,8L)).thenReturn(List.of(facts(1,"100",HoldingOccupancyStatus.RENTED,"4200",

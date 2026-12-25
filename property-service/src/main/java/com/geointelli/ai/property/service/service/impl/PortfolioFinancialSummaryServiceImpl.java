@@ -26,7 +26,11 @@ import com.geointelli.ai.property.service.repository.PortfolioFinancialAggregate
 import com.geointelli.ai.property.service.repository.PortfolioSummaryRepository;
 import com.geointelli.ai.property.service.service.PortfolioFinancialSummaryService;
 
-/** Actual cash activity uses category direction and ownership share exactly once, with no projected monthly amounts. */
+/**
+ * Recorded cash activity uses category direction and ownership share exactly once; the recorded totals never contain a
+ * projected amount. The owner-reported estimate for holdings without records in the period is computed apart, in
+ * {@code estimate}, and never added to those totals.
+ */
 @Service
 public class PortfolioFinancialSummaryServiceImpl implements PortfolioFinancialSummaryService {
     private final PortfolioSummaryRepository repository;
@@ -61,7 +65,9 @@ public class PortfolioFinancialSummaryServiceImpl implements PortfolioFinancialS
             money(income),money(expenses),money(income.subtract(expenses)),recordCount,covered.size(),total,updated,
             List.copyOf(categories),"Inclusive transactionDate range; coverage periods do not prorate payments. "
             + "Amounts use current ownership share and round HALF_UP to cents per holding/category aggregate. Zero means no recorded cash, not proof of no costs. "
-            + "Mortgage payments include recorded principal/interest together; no profit, ROI or projected rent is inferred.",
+            + "Mortgage payments include recorded principal/interest together; no profit or ROI is inferred. "
+            + "These totals hold recorded cash only: the estimate from the rent and loan payment you entered is shown "
+            + "separately and never added to them.",
             estimate(holdings,covered,fromDate,toDate));
     }
 
@@ -71,11 +77,15 @@ public class PortfolioFinancialSummaryServiceImpl implements PortfolioFinancialS
      * non-CASH holding while held, both prorated by day for partly covered months (same rule as the investor card,
      * {@link InvestorIncomeExpensesReturnsServiceImpl#periodRent}), times the ownership share and rounded to cents
      * per holding.
+     *
+     * <p>Two counts say when the estimate is incomplete: holdings whose loan payment is counted while their rent is
+     * unknown (occupancy UNKNOWN, or RENTED without a rent), so a negative cash flow is not read as complete; and
+     * estimated holdings without an acquisition date, estimated from {@code fromDate}. The note names both.
      */
     static PortfolioFinancialEstimateDTO estimate(List<HoldingEstimateFacts> holdings, Set<Long> covered,
                                                   LocalDate fromDate, LocalDate toDate) {
         BigDecimal rent=BigDecimal.ZERO, payments=BigDecimal.ZERO;
-        long withoutRecords=0, estimated=0;
+        long withoutRecords=0, estimated=0, withoutRent=0, withoutAcquisitionDate=0;
         for (HoldingEstimateFacts holding:holdings) {
             if (covered.contains(holding.holdingId())) continue;
             withoutRecords++;
@@ -86,12 +96,22 @@ public class PortfolioFinancialSummaryServiceImpl implements PortfolioFinancialS
             if (holding.financingType()!=HoldingFinancingType.CASH && positive(holding.monthlyPayment()))
                 holdingPayment=money(InvestorIncomeExpensesReturnsServiceImpl.periodRent(byShare(holding.monthlyPayment(),holding.share()),
                     holding.acquisitionDate(),null,null,fromDate,toDate));
-            if (holdingRent.signum()>0 || holdingPayment.signum()>0) estimated++;
+            if (holdingRent.signum()==0 && holdingPayment.signum()==0) continue;
+            estimated++;
+            if (holdingRent.signum()==0 && rentUnknown(holding)) withoutRent++;
+            if (holding.acquisitionDate()==null) withoutAcquisitionDate++;
             rent=rent.add(holdingRent); payments=payments.add(holdingPayment);
         }
         return new PortfolioFinancialEstimateDTO(estimated>0 ? PortfolioFinancialEstimateDTO.STATUS_ESTIMATED
             : PortfolioFinancialEstimateDTO.STATUS_NONE,PortfolioFinancialEstimateDTO.BASIS,money(rent),money(payments),
-            money(rent.subtract(payments)),estimated,withoutRecords,PortfolioFinancialEstimateDTO.NOTE);
+            money(rent.subtract(payments)),estimated,withoutRecords,withoutRent,withoutAcquisitionDate,
+            PortfolioFinancialEstimateDTO.note(withoutRent,withoutAcquisitionDate));
+    }
+    /** Occupancy unknown, or rented without a monthly rent: a vacant or owner-occupied holding has no rent to miss. */
+    private static boolean rentUnknown(HoldingEstimateFacts holding) {
+        HoldingOccupancyStatus occupancy=holding.occupancy();
+        return occupancy==null || occupancy==HoldingOccupancyStatus.UNKNOWN
+            || (occupancy==HoldingOccupancyStatus.RENTED && !positive(holding.monthlyRent()));
     }
     private static boolean positive(BigDecimal value) { return value!=null && value.signum()>0; }
     private static BigDecimal byShare(BigDecimal amount, BigDecimal sharePercent) { return amount.multiply(sharePercent).movePointLeft(2); }

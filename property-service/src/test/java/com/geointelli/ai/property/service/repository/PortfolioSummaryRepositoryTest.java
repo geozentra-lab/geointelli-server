@@ -102,7 +102,7 @@ class PortfolioSummaryRepositoryTest {
         assertEquals(3,groups.size());
         var rent=groups.stream().filter(g->g.category()==FinancialRecordCategory.RENT).findFirst().orElseThrow();
         assertEquals(0,new BigDecimal("3000").compareTo(rent.amount())); assertEquals(2,rent.recordCount());
-        assertTrue(summaries.financials(1L,9L,from,to).isEmpty()); assertEquals(0,summaries.holdingCount(1L,9L));
+        assertTrue(summaries.financials(1L,9L,from,to).isEmpty()); assertTrue(summaries.estimateFacts(1L,9L).isEmpty());
         var result=new PortfolioFinancialSummaryServiceImpl(summaries).summarize(1L,8L,from,to);
         assertEquals(new BigDecimal("1500.00"),result.income()); assertEquals(new BigDecimal("300.00"),result.expenses());
         assertEquals(new BigDecimal("1200.00"),result.cashFlow()); assertEquals(4,result.recordCount());
@@ -162,6 +162,9 @@ class PortfolioSummaryRepositoryTest {
         assertEquals(new BigDecimal("3700.00"),november.estimate().loanPayments());
         assertEquals(new BigDecimal("-600.00"),november.estimate().cashFlow());
         assertEquals(2,november.estimate().estimatedHoldings());
+        // both holdings have a rent; neither has an acquisition date
+        assertEquals(0,november.estimate().holdingsWithoutRent());
+        assertEquals(2,november.estimate().holdingsWithoutAcquisitionDate());
     }
     @Test void oneDayRangeIncludesThatDaysCash() {
         var groups=summaries.financials(1L,8L,from,from);

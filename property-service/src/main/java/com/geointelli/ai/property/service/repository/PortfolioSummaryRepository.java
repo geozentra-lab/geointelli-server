@@ -22,12 +22,6 @@ public class PortfolioSummaryRepository {
             .setParameter("userId",userId).getResultList();
     }
 
-    public long holdingCount(Long portfolioId, Long userId) {
-        return entityManager.createQuery("SELECT COUNT(h) FROM PortfolioHolding h WHERE h.portfolio.id=:portfolioId "
-            + "AND h.portfolio.user.id=:userId",Long.class).setParameter("portfolioId",portfolioId)
-            .setParameter("userId",userId).getSingleResult();
-    }
-
     /** Owner-entered rent and loan payment facts of every holding of an owned portfolio, one row per holding. */
     public List<HoldingEstimateFacts> estimateFacts(Long portfolioId, Long userId) {
         return entityManager.createQuery("""
