@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.config.ApplicationRoles;
+import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
 import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
@@ -31,7 +33,8 @@ import com.geointelli.ai.property.service.service.RoleGrantService;
  * Keycloak first, history second (SCRUM-204). {@link KeycloakRoleException} does not mark the caller's transaction
  * for rollback: it is thrown before anything is written, so a caller may catch it and keep its own changes (the
  * investor self-service request stays PENDING). Keycloak mapping calls are idempotent, so retrying a decision whose
- * database write failed after Keycloak accepted it is safe.
+ * database write failed after Keycloak accepted it is safe. After a revocation is recorded the user's Keycloak sessions
+ * are ended; a failure there is logged and never fails or undoes the revocation.
  */
 @Slf4j
 @Service
@@ -68,7 +71,9 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     public RoleGrantEvent revoke(User user, String role, RoleGrantSource source, Long sourceId, String reason,
                                  Long decidedByUserId) {
         keycloak.revokeRealmRole(user.getKeycloakUserId(), role);
-        return record(user, role, RoleGrantAction.REVOKE, source, sourceId, reason, decidedByUserId);
+        RoleGrantEvent event = record(user, role, RoleGrantAction.REVOKE, source, sourceId, reason, decidedByUserId);
+        endSessions(user, role);
+        return event;
     }
 
     @Override
@@ -76,6 +81,16 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     public List<RoleGrantEventDTO> history(Long userId) {
         requireUser(userId);
         return events.findByUserIdOrderByIdDesc(userId).stream().map(RoleGrantServiceImpl::toDTO).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<HeldRoleDTO> currentRoles(Long userId) {
+        User user = requireUser(userId);
+        Set<String> held = keycloak.realmRoles(user.getKeycloakUserId());
+        List<RoleGrantEvent> newestFirst = events.findByUserIdOrderByIdDesc(userId);
+        return KeycloakRoleService.MANAGED_ROLES.stream().filter(held::contains).sorted()
+            .map(heldRole -> toHeldRole(heldRole, newestFirst)).toList();
     }
 
     @Override
@@ -90,6 +105,7 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         }
         Long adminId = currentUser.getCurrentUserEntity().getId();
         User user = requireUser(userId);
+        requireHeld(user, normalized);
         // the role request that gave the role, if it came from one (realtor roles come from a license)
         var approved = requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
             userId, normalized, RoleRequestStatus.APPROVED);
@@ -140,6 +156,45 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         event.setReason(reason);
         event.setDecidedByUserId(decidedByUserId);
         return events.save(event);
+    }
+
+    /**
+     * Refuses to revoke a role the user does not hold. Held means GeoZentra's latest record of the role is a grant
+     * (also when it was removed in the Keycloak console since, so the history ends with the revocation), or Keycloak
+     * maps it to the user (assigned in the Keycloak console, no grant record). Keycloak is asked only without a grant.
+     */
+    private void requireHeld(User user, String role) {
+        boolean granted = events.findFirstByUserIdAndRoleOrderByIdDesc(user.getId(), role)
+            .map(event -> event.getAction() == RoleGrantAction.GRANT).orElse(false);
+        if (!granted && !keycloak.realmRoles(user.getKeycloakUserId()).contains(role)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "The user does not hold the " + role + " role; nothing was changed");
+        }
+    }
+
+    /** The role with its grant when GeoZentra's latest record of it is a grant, else as assigned in Keycloak. */
+    private static HeldRoleDTO toHeldRole(String role, List<RoleGrantEvent> newestFirst) {
+        return newestFirst.stream().filter(event -> role.equals(event.getRole())).findFirst()
+            .filter(latest -> latest.getAction() == RoleGrantAction.GRANT)
+            .map(grant -> new HeldRoleDTO(role, grant.getSource().name(), grant.getSourceId(), grant.getReason(),
+                grant.getDecidedByUserId(), grant.getCreatedAt()))
+            .orElseGet(() -> new HeldRoleDTO(role, HeldRoleDTO.KEYCLOAK, null, null, null, null));
+    }
+
+    /**
+     * Ends the user's Keycloak sessions after a revocation, so their refresh token is refused and the next sign-in
+     * gives a token without the role. The role is already removed in Keycloak and recorded, so a failure here neither
+     * fails nor undoes the revocation: it is logged, and the user keeps the session but still loses the role when the
+     * current access token expires (a refreshed token never carries a removed role). Revoking again does not retry it:
+     * the role is no longer held, so {@link #requireHeld} refuses with 409.
+     */
+    private void endSessions(User user, String role) {
+        try {
+            keycloak.logoutUserSessions(user.getKeycloakUserId());
+        } catch (RuntimeException e) {
+            log.warn("Role {} of user {} revoked, but their Keycloak sessions were not ended: {}", role, user.getId(),
+                e instanceof ResponseStatusException status ? status.getReason() : e.getClass().getSimpleName());
+        }
     }
 
     private User requireUser(Long userId) {

@@ -82,10 +82,11 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         if (!users.isActiveRealtor(professional.getId(), LocalDate.now(ZoneOffset.UTC))
                 || professional.getKeycloakUserId() == null
                 || professional.getKeycloakUserId().isBlank()) throw professionalNotFound();
-        if (!properties.existsById(value.propertyId()))
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
-        // SCRUM-250: licensed in the property's state; same answer as an inactive realtor, so licenses can't be probed
-        String state = properties.findStateCode(value.propertyId()).orElse(null);
+        // One query checks that the property exists and reads its state and the address the notification names
+        PropertyRepository.ContactAddressView address = properties.findContactAddress(value.propertyId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found"));
+        // licensed in the property's state (none without a county): otherwise the same answer as an inactive realtor
+        String state = address.getStateCode();
         if (state == null || !users.isActiveRealtorLicensedIn(professional.getId(), state, LocalDate.now(ZoneOffset.UTC)))
             throw professionalNotFound();
         Instant submittedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
@@ -108,7 +109,8 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         String eventId = "property-contact-" + contact.getId();
         var payload = new ContactRequestEventDTO.ContactPayload(contact.getId(), contact.getLeadId(),
             contact.getPropertyId(), contact.getContactName(), contact.getContactEmail(),
-            contact.getContactPhone(), contact.getMessage());
+            contact.getContactPhone(), contact.getMessage(), validation.normalize(address.getAddress()),
+            validation.normalize(address.getCity()));
         var event = new ContactRequestEventDTO(eventId, "property-service", 1, "CONTACT_REQUEST",
             professional.getKeycloakUserId(), null, null, contact.getPropertyId(),
             "contact-request:" + contact.getId(), submittedAt, payload);

@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.service;
 
 import java.util.List;
+import com.geointelli.ai.property.service.dto.LenderMemberDTO;
 import com.geointelli.ai.property.service.dto.LenderMemberLookupDTO;
 import com.geointelli.ai.property.service.dto.LenderOrganizationDTO;
 import com.geointelli.ai.property.service.entity.LenderOrganization;
@@ -9,7 +10,18 @@ import com.geointelli.ai.property.service.entity.LenderOrganization;
 public interface LenderOrganizationService {
     LenderOrganizationDTO create(Long actor, String name);
     List<LenderOrganizationDTO> list(Long actor);
-    List<Long> members(Long actor, Long organizationId);
+    /**
+     * Owner and members: everyone of the organization with email and names, the owner first, then the members by
+     * user id. The accounts are read in one query. 404 for an outsider, before any account is read.
+     */
+    List<LenderMemberDTO> members(Long actor, Long organizationId);
+    /**
+     * Owner only: gives an existing account access to the organization. The account must hold the lender (or admin)
+     * realm role in Keycloak, since every lender route needs it: 409 "This account is not a lender account."
+     * otherwise, also when it has no Keycloak id or no longer exists in Keycloak, and 503 when Keycloak cannot be
+     * asked; nobody is added in either case. The owner and existing members are a no-op without asking Keycloak.
+     * 400 invalid userId, 403 member who is not the owner, 404 outsider or unknown account.
+     */
     void addMember(Long actor, Long organizationId, Long userId);
     /**
      * Owner only: the account that uses this email (ignoring case), so the owner can add it as a member. 400 for a

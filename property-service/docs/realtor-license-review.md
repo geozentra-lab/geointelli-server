@@ -5,8 +5,8 @@ SCRUM-39 "Realtor Workspace"). The applicant side (submission, own status, resub
 documented in `realtor-license-verification.md`. Both sides share the table
 `realtor_license_verifications` (migration V37); this ticket adds no migration.
 
-An admin opens the queue of pending submissions, checks the state registry by hand (for Florida, the
-DBPR licensee search), and records the outcome: approve when the name matches and the license is
+An admin opens the queue of pending submissions, checks the registry of the licensing state by hand (for
+example the Florida DBPR or New York DOS licensee search), and records the outcome: approve when the name matches and the license is
 active, reject with a reason the applicant will read, or nothing when the check is inconclusive (the
 row stays pending). A decision is recorded once per submission and stores the reviewer, the decision
 time and the registry source.
@@ -131,10 +131,16 @@ again; the rejected row stays as history and appears in this list with its decis
 the submitted `workEmail`. The `autoCheck*` fields are always null today; they are reserved for a future
 automatic registry check and shown so an admin would see its finding when it exists.
 
+Since SCRUM-252 a submission can come from any U.S. state, DC or territory. No state has an automatic
+registry check yet, so the automatic check shows "Not checked" for every submission, Florida included;
+this is expected. The admin checks the registry of the submission's `licensingState` and writes it in
+`registrySource` as free text (for example "Texas TREC license holder search").
+
 ## Review checklist for the admin
 
 1. Open the pending list, newest first.
-2. For one submission, search the registry (Florida: DBPR licensee search) by license number.
+2. For one submission, search the registry of its `licensingState` by license number
+   (Florida: DBPR licensee search; other states: that state's real estate commission search).
 3. Name matches and license is active: approve, with the registry you used as `registrySource`.
    Approve is refused (409) when the submitted expiration date has passed since the submission.
 4. Name does not match, license inactive or expired, number unknown: reject with a reason the

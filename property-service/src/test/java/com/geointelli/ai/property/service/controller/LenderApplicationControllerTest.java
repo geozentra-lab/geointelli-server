@@ -30,6 +30,7 @@ import com.geointelli.ai.property.service.advice.LenderExceptionHandler;
 import com.geointelli.ai.property.service.dto.*;
 import com.geointelli.ai.property.service.entity.LenderApplicationStage;
 import com.geointelli.ai.property.service.entity.User;
+import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.LenderApplicationImportService;
 import com.geointelli.ai.property.service.service.LenderApplicationService;
@@ -96,12 +97,89 @@ class LenderApplicationControllerTest {
     void importsBindSnapshotAndUseStaticRoute() throws Exception {
         when(imports.importApplications(eq(7L), eq(1L), any())).thenReturn(
             new LenderApplicationImportResult(1, 0, 0, 0, List.of(
-                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null))));
+                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null, null))));
         mvc.perform(post("/api/lender/applications/import?organizationId=1").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"source\":\"PARTNER\",\"rows\":[{\"externalId\":\"A\",\"applicantName\":\"Applicant\","
                     + "\"requestedAmount\":100000,\"currency\":\"USD\",\"stage\":\"DRAFT\"}]}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.created").value(1))
             .andExpect(jsonPath("$.rows[0].applicationId").value(5));
+    }
+
+    private static final String AMOUNT_RULE = "must be positive, at most 100,000,000, with at most two decimals";
+
+    @Test
+    void amountAboveTheLimitIs400OnCreateAndUpdateBeforeTheService() throws Exception {
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":99999999999999}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.error").value("Bad Request"))
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requestedAmount\":99999999999999}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        // Status changes that record an approved or funded amount follow the same rule
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"APPROVED\",\"approvedAmount\":100000000.01}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("approvedAmount: " + AMOUNT_RULE));
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"FUNDED\",\"fundedAmount\":250000000}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("fundedAmount: " + AMOUNT_RULE));
+        verifyNoInteractions(applications);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-10", "0.001", "1.234", "1e2000000"})
+    void otherBrokenAmountsAre400WithTheSameRule(String amount) throws Exception {
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":" + amount + "}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("requestedAmount: " + AMOUNT_RULE));
+        verifyNoInteractions(applications);
+    }
+
+    @Test
+    void theLimitItselfAndOmittedAmountsAreAccepted() throws Exception {
+        when(applications.create(eq(7L), eq(1L), any())).thenReturn(application());
+        mvc.perform(post("/api/lender/applications?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"applicantName\":\"Applicant\",\"requestedAmount\":100000000.00}"))
+            .andExpect(status().isCreated());
+        when(applications.update(eq(7L), eq(1L), eq(5L), any())).thenReturn(application());
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"APPROVED\",\"approvedAmount\":100000000}"))
+            .andExpect(status().isOk());
+        mvc.perform(patch("/api/lender/applications/5?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notes\":\"Amounts omitted\"}"))
+            .andExpect(status().isOk());
+        verify(applications).update(eq(7L), eq(1L), eq(5L), argThat(request -> request.isNotesProvided()
+            && !request.isRequestedAmountProvided() && !request.isApprovedAmountProvided()));
+    }
+
+    @Test
+    void importRowAboveTheLimitDoesNotRejectTheWholeRequest() throws Exception {
+        // The service rejects the row on its own; the request itself is not a 400
+        when(imports.importApplications(eq(7L), eq(1L), any())).thenReturn(
+            new LenderApplicationImportResult(1, 0, 0, 1, List.of(
+                new LenderApplicationImportResult.RowResult(1, "CREATED", 5L, null, null),
+                new LenderApplicationImportResult.RowResult(2, "REJECTED", null, "INVALID_ROW",
+                    "requestedAmount: " + AMOUNT_RULE))));
+        mvc.perform(post("/api/lender/applications/import?organizationId=1").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"source\":\"PARTNER\",\"rows\":["
+                    + "{\"externalId\":\"A\",\"applicantName\":\"Applicant\",\"requestedAmount\":100000,"
+                    + "\"currency\":\"USD\",\"stage\":\"DRAFT\"},"
+                    + "{\"externalId\":\"B\",\"applicantName\":\"Applicant\",\"requestedAmount\":99999999999999,"
+                    + "\"currency\":\"USD\",\"stage\":\"DRAFT\"}]}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.rejected").value(1))
+            .andExpect(jsonPath("$.rows[0].message").doesNotExist())
+            .andExpect(jsonPath("$.rows[1].status").value("REJECTED"))
+            .andExpect(jsonPath("$.rows[1].errorCode").value("INVALID_ROW"))
+            .andExpect(jsonPath("$.rows[1].message").value("requestedAmount: " + AMOUNT_RULE));
+        verify(imports).importApplications(eq(7L), eq(1L), argThat(request -> request.rows().size() == 2
+            && request.rows().get(1).requestedAmount().compareTo(new BigDecimal("99999999999999")) == 0));
     }
 
     @Test
@@ -119,13 +197,58 @@ class LenderApplicationControllerTest {
             .andExpect(jsonPath("$.ownerUserId").value(7));
         when(organizations.list(7L)).thenReturn(List.of(organization));
         mvc.perform(get("/api/lender/organizations")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(1));
-        when(organizations.members(7L, 1L)).thenReturn(List.of(7L, 8L));
-        mvc.perform(get("/api/lender/organizations/1/members")).andExpect(status().isOk()).andExpect(jsonPath("$[1]").value(8));
+        when(organizations.members(7L, 1L)).thenReturn(List.of(
+            new LenderMemberDTO(7L, "o@bank.example", "O", "W", true),
+            new LenderMemberDTO(8L, "m@bank.example", "M", "B", false)));
+        mvc.perform(get("/api/lender/organizations/1/members")).andExpect(status().isOk())
+            .andExpect(jsonPath("$[1].userId").value(8));
         mvc.perform(post("/api/lender/organizations/1/members").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":8}")).andExpect(status().isNoContent());
         mvc.perform(delete("/api/lender/organizations/1/members/8")).andExpect(status().isNoContent());
         verify(organizations).addMember(7L, 1L, 8L);
         verify(organizations).removeMember(7L, 1L, 8L);
+    }
+
+    @Test
+    void membersListGivesEmailAndNamesAndFlagsTheOwner() throws Exception {
+        when(organizations.members(7L, 3L)).thenReturn(List.of(
+            new LenderMemberDTO(7L, "owner@bank.example", "Olga", "Owner", true),
+            new LenderMemberDTO(95L, "colleague@bank.example", "Cleo", "Banks", false),
+            new LenderMemberDTO(96L, null, null, null, false)));
+
+        mvc.perform(get("/api/lender/organizations/3/members"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(3))
+            .andExpect(jsonPath("$[0].userId").value(7))
+            .andExpect(jsonPath("$[0].email").value("owner@bank.example"))
+            .andExpect(jsonPath("$[0].owner").value(true))
+            .andExpect(jsonPath("$[1].userId").value(95))
+            .andExpect(jsonPath("$[1].email").value("colleague@bank.example"))
+            .andExpect(jsonPath("$[1].firstName").value("Cleo"))
+            .andExpect(jsonPath("$[1].lastName").value("Banks"))
+            .andExpect(jsonPath("$[1].owner").value(false))
+            .andExpect(jsonPath("$[2].email").isEmpty())
+            .andExpect(jsonPath("$[1].keycloakUserId").doesNotExist());
+    }
+
+    @Test
+    void accountThatIsNotALenderIs409AndKeycloakDownIs503() throws Exception {
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "This account is not a lender account."))
+            .when(organizations).addMember(7L, 3L, 95L);
+        mvc.perform(post("/api/lender/organizations/3/members").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":95}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.message").value("This account is not a lender account."));
+
+        String unavailable =
+            "The account's lender role cannot be checked right now; nobody was added. Try again later.";
+        doThrow(KeycloakRoleException.unavailable(unavailable)).when(organizations).addMember(7L, 3L, 96L);
+        mvc.perform(post("/api/lender/organizations/3/members").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":96}"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.status").value(503))
+            .andExpect(jsonPath("$.message").value(unavailable));
     }
 
     @ParameterizedTest
