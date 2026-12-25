@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ import com.geointelli.ai.property.service.dto.CrmTaskDTO;
 import com.geointelli.ai.property.service.dto.CrmTaskSummaryDTO;
 import com.geointelli.ai.property.service.dto.CrmTransactionDTO;
 import com.geointelli.ai.property.service.entity.CrmTaskStatus;
+import com.geointelli.ai.property.service.entity.CrmTransactionSide;
 import com.geointelli.ai.property.service.entity.CrmTransactionStage;
 import com.geointelli.ai.property.service.service.CrmTaskService;
 import com.geointelli.ai.property.service.service.CrmTransactionService;
@@ -56,7 +58,52 @@ class CrmWorkControllerTest {
 
     private CrmTransactionDTO deal() {
         return new CrmTransactionDTO(2L, "Deal", null, CrmTransactionStage.PROSPECT, 10L, null, 100L,
-            null, null, null, null);
+            null, null, new BigDecimal("450000.00"), new BigDecimal("3.00"), null, CrmTransactionSide.SELLER, null, null);
+    }
+
+    @Test
+    void dealPriceCommissionAndSideBindOnCreateAndPatch() throws Exception {
+        when(transactions.create(any())).thenReturn(deal());
+        mvc.perform(post("/api/transactions").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Deal\",\"clientId\":10,\"propertyId\":100,\"salePrice\":450000,"
+                    + "\"commissionPercent\":3,\"side\":\"SELLER\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.salePrice").value(450000.00))
+            .andExpect(jsonPath("$.commissionPercent").value(3.00))
+            .andExpect(jsonPath("$.commissionAmount").isEmpty())
+            .andExpect(jsonPath("$.side").value("SELLER"));
+        verify(transactions).create(argThat(body -> body.salePrice().compareTo(new BigDecimal("450000")) == 0
+            && body.commissionPercent().compareTo(new BigDecimal("3")) == 0 && body.commissionAmount() == null
+            && body.side() == CrmTransactionSide.SELLER));
+
+        when(transactions.update(eq(2L), any())).thenReturn(deal());
+        mvc.perform(patch("/api/transactions/2").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"commissionPercent\":null,\"commissionAmount\":13500.5,\"side\":\"BOTH\"}"))
+            .andExpect(status().isOk());
+        verify(transactions).update(eq(2L), argThat(body -> body.isCommissionPercentProvided()
+            && body.getCommissionPercent() == null && body.isCommissionAmountProvided()
+            && body.getCommissionAmount().compareTo(new BigDecimal("13500.5")) == 0
+            && body.isSideProvided() && body.getSide() == CrmTransactionSide.BOTH && !body.isSalePriceProvided()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"side\":\"NEIGHBOR\"}", "{\"salePrice\":\"a lot\"}", "{\"commissionPercent\":[3]}",
+        "{\"commissionAmount\":{}}"})
+    void unreadablePriceOrSideIsA400BeforeTheService(String body) throws Exception {
+        mvc.perform(patch("/api/transactions/2").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/transactions").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void outOfRangeValuesRejectedByTheServiceAre400() throws Exception {
+        when(transactions.create(any())).thenThrow(new IllegalArgumentException("salePrice: must be greater than 0"));
+        mvc.perform(post("/api/transactions").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Deal\",\"clientId\":10,\"propertyId\":100,\"salePrice\":-5}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value("salePrice: must be greater than 0"));
     }
 
     @Test
@@ -95,8 +142,11 @@ class CrmWorkControllerTest {
     void summaryAndPipelineUseTheirStaticRoutesAndExposeCounts() throws Exception {
         when(tasks.summary()).thenReturn(new CrmTaskSummaryDTO(2, 1, 0, 1, 0, 1, Instant.parse("2026-11-04T12:00:00Z")));
         mvc.perform(get("/api/tasks/summary")).andExpect(status().isOk()).andExpect(jsonPath("$.overdue").value(1));
-        when(transactions.pipeline()).thenReturn(new CrmPipelineDTO(1, Map.of(CrmTransactionStage.CLOSED, 1L), Instant.now()));
-        mvc.perform(get("/api/transactions/pipeline")).andExpect(status().isOk()).andExpect(jsonPath("$.stages.CLOSED").value(1));
+        when(transactions.pipeline()).thenReturn(new CrmPipelineDTO(1, Map.of(CrmTransactionStage.CLOSED, 1L),
+            new BigDecimal("750000.00"), 1, Instant.now()));
+        mvc.perform(get("/api/transactions/pipeline")).andExpect(status().isOk()).andExpect(jsonPath("$.stages.CLOSED").value(1))
+            .andExpect(jsonPath("$.openPipelineValue").value(750000.00))
+            .andExpect(jsonPath("$.openDealsWithoutPrice").value(1));
     }
 
     @Test

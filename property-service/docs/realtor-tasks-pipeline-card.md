@@ -7,7 +7,7 @@ The card answers two questions for a realtor:
 
 - **What do I have to do?** Task counts by status, the tasks that are already overdue, and the tasks
   due within a documented date range (default: the next 7 days).
-- **Where are my deals?** Deal counts per pipeline stage.
+- **Where are my deals?** Deal counts per pipeline stage and the value of the open deals.
 
 The counts are the same numbers as `GET /api/tasks/summary` and `GET /api/transactions/pipeline`:
 the card calls those two services instead of recomputing anything. Only the two bounded task lists
@@ -75,6 +75,8 @@ Rules:
 | `pipeline.byStage` | `CrmTransactionService.pipeline()` (= `GET /api/transactions/pipeline`) | one number per stage; all six stages present, 0 when empty |
 | `pipeline.total` | same service | all persisted deals of the user (sum of `byStage`) |
 | `pipeline.open` | `PROSPECT + VIEWING + OFFER + UNDER_CONTRACT` | deals still in progress; `CLOSED` and `CANCELLED` are terminal |
+| `pipeline.openPipelineValue` | same service (`openPipelineValue`) | sum of the sale prices of the open deals, in dollars with two decimals; deals without a price add nothing; `0.00` when there is none. Gross deal value, not the expected commission |
+| `pipeline.openDealsWithoutPrice` | same service | open deals without a sale price; when not 0, `openPipelineValue` is partial |
 
 Each deal is stored in exactly one stage, so nothing is counted twice.
 
@@ -97,7 +99,9 @@ Each deal is stored in exactly one stage, so nothing is counted twice.
   "pipeline": {
     "total": <long>,
     "open": <long>,
-    "byStage": { "PROSPECT": n, "VIEWING": n, "OFFER": n, "UNDER_CONTRACT": n, "CLOSED": n, "CANCELLED": n }
+    "byStage": { "PROSPECT": n, "VIEWING": n, "OFFER": n, "UNDER_CONTRACT": n, "CLOSED": n, "CANCELLED": n },
+    "openPipelineValue": <decimal>,
+    "openDealsWithoutPrice": <long>
   }
 }
 ```
@@ -142,7 +146,9 @@ Empty user (no tasks, no deals):
   "pipeline": {
     "total": 0,
     "open": 0,
-    "byStage": { "PROSPECT": 0, "VIEWING": 0, "OFFER": 0, "UNDER_CONTRACT": 0, "CLOSED": 0, "CANCELLED": 0 }
+    "byStage": { "PROSPECT": 0, "VIEWING": 0, "OFFER": 0, "UNDER_CONTRACT": 0, "CLOSED": 0, "CANCELLED": 0 },
+    "openPipelineValue": 0.00,
+    "openDealsWithoutPrice": 0
   }
 }
 ```
@@ -211,6 +217,10 @@ User with data (real response from the local verification, see below):
 }
 ```
 
+That response was recorded before deals had a sale price. The card now also returns
+`pipeline.openPipelineValue` and `pipeline.openDealsWithoutPrice`; for these three deals, created without a
+price, they are `0.00` and `2`.
+
 ## Errors
 
 | Case | Status | Body |
@@ -266,3 +276,6 @@ What the collection checks, in order:
 | `repository/CrmTaskRepository.java` | added `findByUserIdAndStatusInAndDueAtBeforeOrderByDueAtAsc`, `findByUserIdAndStatusInAndDueAtBetweenOrderByDueAtAsc`, `countByUserIdAndStatusInAndDueAtBetween` |
 
 No new tables, migrations or automated tests (per ticket). The SCRUM-79 services are not modified.
+
+`RealtorDashboardTasksPipelineServiceImplTest` checks that the pipeline section carries the open pipeline value
+and the open deals without a price exactly as `CrmTransactionService.pipeline()` returns them.
