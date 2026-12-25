@@ -70,6 +70,7 @@ class ListingImportServiceImplTest {
         when(sources.findByCodeIgnoreCase("REALTOR_COM")).thenReturn(Optional.of(source));
         when(sources.findByCodeIgnoreCase("realtor_com")).thenReturn(Optional.of(source));
         when(scopes.hasTable("listings")).thenReturn(true);
+        when(scopes.hasTable("listing_observations")).thenReturn(true);
         when(listings.findCountyFips()).thenReturn(Set.of("12086"));
         when(listings.insertImport(any(), anyString())).thenReturn(7L);
     }
