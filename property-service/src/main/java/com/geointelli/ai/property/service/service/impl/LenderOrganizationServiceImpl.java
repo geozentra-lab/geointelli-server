@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -46,6 +47,15 @@ public class LenderOrganizationServiceImpl implements LenderOrganizationService 
         organization.setOwnerUserId(actor);
         organizations.saveAndFlush(organization);
         return dto(organization);
+    }
+
+    @Override
+    public Optional<LenderOrganizationDTO> createForGrantedLender(Long ownerUserId, String name) {
+        if (name == null || name.isBlank() || organizations.existsByOwnerUserId(ownerUserId))
+            return Optional.empty();
+        LenderOrganizationDTO created = create(ownerUserId, name);
+        log.info("Lender organization {} created for user {} from their role request", created.id(), ownerUserId);
+        return Optional.of(created);
     }
 
     @Override

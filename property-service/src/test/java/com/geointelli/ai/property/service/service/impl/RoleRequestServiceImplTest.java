@@ -43,6 +43,7 @@ import com.geointelli.ai.property.service.repository.RoleGrantEventRepository;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
 
 /** Role requests of SCRUM-204: what can be requested, and decisions that call Keycloak first. */
@@ -57,8 +58,9 @@ class RoleRequestServiceImplTest {
     private final OnboardingProperties onboarding = new OnboardingProperties();
     private final OnboardingServiceImpl accountRoles =
         new OnboardingServiceImpl(events, requests, licenses, users, currentUser);
-    private final RoleRequestServiceImpl service =
-        new RoleRequestServiceImpl(requests, users, currentUser, roleGrants, onboarding, accountRoles);
+    private final LenderOrganizationService lenderOrganizations = mock(LenderOrganizationService.class);
+    private final RoleRequestServiceImpl service = new RoleRequestServiceImpl(requests, users, currentUser,
+        roleGrants, onboarding, accountRoles, lenderOrganizations);
 
     private User applicant;
     private User admin;
@@ -440,5 +442,76 @@ class RoleRequestServiceImplTest {
             assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
             assertThat(e.getReason()).contains(text);
         });
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: approving a lender request creates the named organization after the Keycloak grant")
+    void approvedLenderGetsTheOrganization() {
+        when(currentUser.getCurrentUserEntity()).thenReturn(admin);
+        RoleRequest row = pending("lender");
+
+        service.approve(50L, null);
+
+        var order = inOrder(roleGrants, lenderOrganizations, requests);
+        order.verify(roleGrants).grant(any(), eq("lender"), any(), any(), any(), any());
+        order.verify(lenderOrganizations).createForGrantedLender(7L, "Acme Mortgage");
+        order.verify(requests).saveAndFlush(row);
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: an approved investor request creates no organization, even with a name")
+    void approvedInvestorGetsNoOrganization() {
+        when(currentUser.getCurrentUserEntity()).thenReturn(admin);
+        pending("investor").setOrganizationName("Sara Invest");
+
+        service.approve(50L, null);
+
+        verifyNoInteractions(lenderOrganizations);
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: no organization when Keycloak refuses the approval, or when the request is rejected")
+    void ungrantedLenderGetsNoOrganization() {
+        when(currentUser.getCurrentUserEntity()).thenReturn(admin);
+        pending("lender");
+        when(roleGrants.grant(any(), any(), any(), any(), any(), any()))
+            .thenThrow(KeycloakRoleException.unavailable("Keycloak could not be reached; nothing was changed"));
+        assertThatThrownBy(() -> service.approve(50L, null)).isInstanceOf(KeycloakRoleException.class);
+
+        service.reject(50L, "No NMLS number");
+
+        verifyNoInteractions(lenderOrganizations);
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: a self-service lender gets the named organization once the role is granted")
+    void selfServiceLenderGetsTheOrganization() {
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("lender")));
+
+        RoleRequestDTO created = service.create(new RoleRequestCreateRequest("lender", " Acme Mortgage ", null));
+
+        assertThat(created.status()).isEqualTo(RoleRequestStatus.APPROVED);
+        var order = inOrder(roleGrants, lenderOrganizations);
+        order.verify(roleGrants).grant(eq(applicant), eq("lender"), eq(RoleGrantSource.SELF_SERVICE), eq(50L), any(),
+            isNull());
+        order.verify(lenderOrganizations).createForGrantedLender(7L, "Acme Mortgage");
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: no organization while a lender request waits: admin queue, unverified e-mail, Keycloak down")
+    void pendingLenderGetsNoOrganization() {
+        service.create(new RoleRequestCreateRequest("lender", "Acme Mortgage", null));
+
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("lender")));
+        loginWithEmailVerified(false);
+        service.create(new RoleRequestCreateRequest("lender", "Acme Mortgage", null));
+
+        login();
+        when(roleGrants.grant(any(), any(), any(), any(), any(), any()))
+            .thenThrow(KeycloakRoleException.unavailable("Keycloak could not be reached; nothing was changed"));
+        assertThat(service.create(new RoleRequestCreateRequest("lender", "Acme Mortgage", null)).status())
+            .isEqualTo(RoleRequestStatus.PENDING);
+
+        verifyNoInteractions(lenderOrganizations);
     }
 }

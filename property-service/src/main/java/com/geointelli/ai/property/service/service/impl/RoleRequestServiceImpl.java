@@ -33,6 +33,7 @@ import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
 import com.geointelli.ai.property.service.service.RoleRequestService;
@@ -41,7 +42,8 @@ import com.geointelli.ai.property.service.service.RoleRequestService;
  * Role requests of SCRUM-204. Decisions lock the request row, so two admins deciding at the same time, or an admin
  * and the applicant cancelling, are serialised and the second one gets 409. Approval calls Keycloak before writing
  * anything: if Keycloak fails the request stays PENDING. A self-service role is granted at once only when the token's
- * {@code email_verified} claim is true; otherwise the request waits for an admin, like any other.
+ * {@code email_verified} claim is true; otherwise the request waits for an admin, like any other. A granted lender
+ * request with an organization name also creates that lender organization for the applicant (SCRUM-241).
  */
 @Slf4j
 @Service
@@ -63,6 +65,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
     private final RoleGrantService roleGrants;
     private final OnboardingProperties onboarding;
     private final OnboardingService accountRoles;
+    private final LenderOrganizationService lenderOrganizations;
 
     @Override
     public RoleRequestDTO create(RoleRequestCreateRequest request) {
@@ -117,6 +120,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         } else if (selfService) {
             try {
                 roleGrants.grant(user, role, RoleGrantSource.SELF_SERVICE, row.getId(), SELF_SERVICE_REASON, null);
+                createLenderOrganization(row);
                 row.setStatus(RoleRequestStatus.APPROVED);
                 row.setDecisionReason(SELF_SERVICE_REASON);
                 row.setDecidedAt(now());
@@ -213,6 +217,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         // Keycloak first: if it fails nothing below runs and the request stays PENDING
         roleGrants.grant(applicant, row.getRequestedRole(), RoleGrantSource.ROLE_REQUEST, row.getId(),
             decisionReason != null ? decisionReason : "Role request " + row.getId() + " approved", adminId);
+        createLenderOrganization(row);
         row.setStatus(RoleRequestStatus.APPROVED);
         row.setDecisionReason(decisionReason);
         row.setDecidedByUserId(adminId);
@@ -236,6 +241,15 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         row.setDecidedAt(now());
         RoleRequest saved = requests.saveAndFlush(row);
         return toReviewDTO(saved, applicantEmail(saved));
+    }
+
+    /**
+     * SCRUM-241: once the lender role is granted, the organization named in the request is created, owned by the
+     * applicant, unless they already own one. Investor requests and requests without a name create nothing.
+     */
+    private void createLenderOrganization(RoleRequest row) {
+        if (ApplicationRoles.LENDER.equals(row.getRequestedRole()))
+            lenderOrganizations.createForGrantedLender(row.getUserId(), row.getOrganizationName());
     }
 
     private static void requirePending(RoleRequest row) {

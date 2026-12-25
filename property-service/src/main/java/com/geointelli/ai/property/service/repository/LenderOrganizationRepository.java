@@ -13,6 +13,8 @@ public interface LenderOrganizationRepository extends JpaRepository<LenderOrgani
     @Query("SELECT o FROM LenderOrganization o WHERE o.ownerUserId = :actor OR EXISTS "
         + "(SELECT m.id FROM LenderOrganizationMember m WHERE m.organizationId = o.id AND m.userId = :actor) ORDER BY o.id")
     List<LenderOrganization> findAllVisible(@Param("actor") Long actor);
+    /** SCRUM-241: true when the user owns an organization (membership alone does not count). */
+    boolean existsByOwnerUserId(Long ownerUserId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM LenderOrganization o WHERE o.id = :id")
     Optional<LenderOrganization> lockById(@Param("id") Long id);
