@@ -53,6 +53,9 @@ Rules for missing data:
   `missingFields` (for example `facts.yearBuilt`, `scores.schoolScore`);
 - when a whole section is absent the section itself is `null` and its name alone is listed
   (`assessment`, `lastSale`, `valuation`);
+- a valuation that `GET /api/properties/id/{id}/valuation` reports as `unsupported` (also a stored
+  prediction without a valuation status) is absent: its figures are withheld there, so `valuation`
+  is `null` and listed in `missingFields`;
 - a property that lacks a valuation or a score does **not** fail the request; only an unknown id does.
 
 Consistency rules:
@@ -67,7 +70,7 @@ Dates are serialized the way every endpoint of this service serializes `LocalDat
 
 ### Examples
 
-Three properties, all with a valuation (shortened to one column):
+Three properties, all with a supported or limited valuation (shortened to one column):
 
 ```
 POST /api/properties/compare

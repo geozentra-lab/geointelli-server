@@ -359,7 +359,7 @@
 
                                                                  ],
                                                       "url":  "{{notificationUrl}}/api/notifications?page=0\u0026size=20",
-                                                      "description":  "After publisher SENT and consumer processing: CONTACT_REQUEST inbox item, alertRuleId null, propertyId populated and shared details in payload. Requires in-app delivery enabled."
+                                                      "description":  "After publisher SENT and consumer processing: CONTACT_REQUEST inbox item, alertRuleId null, propertyId populated and shared details in payload. Requires in-app delivery enabled. The payload also carries propertyAddress and propertyCity (null when the property has no address). With an address the message names the requester and the address, for example \"Postman requester asked about 13111 SW 82nd St, Miami. Open GeoZentra to view the request and contact details.\"; without one it stays \"A user requested contact about property {propertyId}. Open GeoZentra to view the request and contact details.\" The title stays \"New property contact request\". See docs/contact-request-notifications.md."
                                                   },
                                       "event":  [
                                                     {
@@ -367,7 +367,13 @@
                                                         "script":  {
                                                                        "type":  "text/javascript",
                                                                        "exec":  [
-                                                                                    "pm.test(\"HTTP 200\", () =\u003e pm.response.to.have.status(200));"
+                                                                                    "pm.test(\"HTTP 200\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const contacts = pm.response.json().content.filter(n =\u003e n.eventType === \"CONTACT_REQUEST\");",
+                                                                                    "pm.test(\"Contact message names the address, or the property ID without one\", () =\u003e contacts.forEach(n =\u003e {",
+                                                                                    "    if (n.payload.propertyAddress) pm.expect(n.message).to.include(\" asked about \");",
+                                                                                    "    else pm.expect(n.message).to.eql(\"A user requested contact about property \" + n.propertyId + \". Open GeoZentra to view the request and contact details.\");",
+                                                                                    "    pm.expect(n.title).to.eql(\"New property contact request\");",
+                                                                                    "}));"
                                                                                 ]
                                                                    }
                                                     }

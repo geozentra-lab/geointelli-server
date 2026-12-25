@@ -16,6 +16,7 @@ import com.geointelli.ai.property.service.repository.LenderApplicationRepository
 import com.geointelli.ai.property.service.repository.LenderOrganizationMemberRepository;
 import com.geointelli.ai.property.service.repository.LenderOrganizationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import com.geointelli.ai.property.service.service.LenderApplicationValidationService;
 import com.geointelli.ai.property.service.service.LenderCollateralGeographyService;
 import com.geointelli.ai.property.service.service.ValuationService;
@@ -29,8 +30,9 @@ class LenderOwnershipBoundaryTest {
     private final LenderOrganizationMemberRepository members = mock(LenderOrganizationMemberRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final LenderApplicationRepository applications = mock(LenderApplicationRepository.class);
+    private final KeycloakRoleService keycloak = mock(KeycloakRoleService.class);
     private final LenderOrganizationServiceImpl membership = new LenderOrganizationServiceImpl(organizations, members,
-            users);
+            users, keycloak);
     private final LenderApplicationServiceImpl service = new LenderApplicationServiceImpl(applications, membership,
             mock(LenderApplicationValidationService.class), mock(LenderApplicationMapper.class));
     private final LenderCollateralAnalysisServiceImpl collateral = new LenderCollateralAnalysisServiceImpl(membership,
@@ -72,7 +74,7 @@ class LenderOwnershipBoundaryTest {
         when(members.existsByOrganizationIdAndUserId(10L, 8L)).thenReturn(true);
         forbiddenResource(() -> membership.addMember(8L, 10L, 9L), 403);
         forbiddenResource(() -> membership.removeMember(8L, 10L, 9L), 403);
-        verifyNoInteractions(users);
+        verifyNoInteractions(users, keycloak);
         verify(members, never()).saveAndFlush(any());
         verify(members, never()).delete(any());
     }

@@ -131,6 +131,8 @@ public class LenderApplicationServiceImpl implements LenderApplicationService {
         organizations.requireAccess(actor, organizationId, true);
         source = validation.source(source);
         if (row == null) throw new IllegalArgumentException("Import row is required");
+        // The rows of an import are not cascaded with @Valid, so each row's constraints are checked here
+        validation.validateRequest(row);
         String externalId = validation.externalId(row.externalId());
         LenderApplication value = applications.findByOrganizationIdAndSourceAndExternalId(organizationId, source, externalId)
             .orElse(null);
@@ -163,9 +165,10 @@ public class LenderApplicationServiceImpl implements LenderApplicationService {
         value.setLoanType(loanType(row.loanType()));
         validation.validate(value);
         if (!created && before.equals(mapper.toDTO(value)))
-            return new LenderApplicationImportResult.RowResult(rowNumber, "UNCHANGED", value.getId(), null);
+            return new LenderApplicationImportResult.RowResult(rowNumber, "UNCHANGED", value.getId(), null, null);
         applications.saveAndFlush(value);
-        return new LenderApplicationImportResult.RowResult(rowNumber, created ? "CREATED" : "UPDATED", value.getId(), null);
+        return new LenderApplicationImportResult.RowResult(rowNumber, created ? "CREATED" : "UPDATED", value.getId(),
+            null, null);
     }
 
     private LenderApplication owned(Long organizationId, Long id) {

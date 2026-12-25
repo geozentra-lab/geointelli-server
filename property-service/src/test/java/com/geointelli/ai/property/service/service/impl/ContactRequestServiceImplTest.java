@@ -77,7 +77,7 @@ class ContactRequestServiceImplTest {
             assertTrue(url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/contacts_test"));
             for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
                     "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","realtor_license_verifications",
-                    "role_grant_events","users"))
+                    "role_grant_events","users","addresses"))
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
             jdbc.execute("""
                 CREATE TABLE users(id BIGINT PRIMARY KEY, keycloak_user_id VARCHAR(255) UNIQUE NOT NULL,
@@ -95,6 +95,8 @@ class ContactRequestServiceImplTest {
                     role VARCHAR(20) NOT NULL, action VARCHAR(10) NOT NULL)
                 """);
             jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY)");
+            jdbc.execute("CREATE TABLE addresses(id BIGINT PRIMARY KEY, property_id BIGINT, address VARCHAR(255), "
+                + "city VARCHAR(255))");
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V21__add_clients_leads_and_activity.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V23__add_crm_tasks_and_transactions.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V25__add_property_contact_requests.sql"));
@@ -105,7 +107,7 @@ class ContactRequestServiceImplTest {
     @BeforeEach void setup() {
         for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
                 "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","realtor_license_verifications",
-                    "role_grant_events","users"))
+                    "role_grant_events","users","addresses"))
             jdbc.update("DELETE FROM " + table);
         jdbc.update("INSERT INTO users(id,keycloak_user_id,persona,first_name) VALUES "
             + "(7,'requester','USER','User'),(8,'professional','REALTOR','Realtor'),(9,'outsider','REALTOR','Other')");
@@ -113,6 +115,7 @@ class ContactRequestServiceImplTest {
         jdbc.update("INSERT INTO realtor_license_verifications(user_id,status,license_expiration_date) VALUES "
             + "(8,'VERIFIED',CURRENT_DATE + 30),(9,'PENDING_REVIEW',NULL)");
         jdbc.update("INSERT INTO properties VALUES(100)");
+        jdbc.update("INSERT INTO addresses(id,property_id,address,city) VALUES(1,100,' 13111 SW 82nd St ','Miami')");
         User professional = new User(); professional.setId(8L);
         when(currentUser.getCurrentUserEntity()).thenReturn(professional);
         reset(broker);
@@ -149,7 +152,18 @@ class ContactRequestServiceImplTest {
         assertTrue(event.get("alertRuleId").isNull());
         assertEquals(100,event.get("payload").get("propertyId").asLong());
         assertEquals("person@example.com",event.get("payload").get("contactEmail").asText());
+        assertEquals("13111 SW 82nd St",event.get("payload").get("propertyAddress").asText());
+        assertEquals("Miami",event.get("payload").get("propertyCity").asText());
         verifyNoInteractions(broker);
+    }
+
+    @Test void propertyWithoutAddressSendsNullAddressFields() throws Exception {
+        jdbc.update("DELETE FROM addresses");
+        var result=contacts.submit(7L,request(),"no-address");
+        var payload=json.readTree(outbox.findByRequestId(result.request().id()).orElseThrow().getEventJson())
+            .get("payload");
+        assertTrue(payload.get("propertyAddress").isNull());
+        assertTrue(payload.get("propertyCity").isNull());
     }
 
     @Test void sameKeyReplaysAndDifferentInputConflicts() {
