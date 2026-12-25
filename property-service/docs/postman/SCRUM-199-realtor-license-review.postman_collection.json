@@ -42,6 +42,10 @@
     {
       "key": "adminUserId",
       "value": ""
+    },
+    {
+      "key": "adminEmail",
+      "value": ""
     }
   ],
   "item": [
@@ -270,7 +274,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
-              "pm.test('pending, nothing decided yet', () => { pm.expect(r.status).to.eql('PENDING_REVIEW'); pm.expect(r.decisionMethod).to.eql(null); pm.expect(r.reviewedByUserId).to.eql(null); pm.expect(r.decidedAt).to.eql(null); pm.expect(r.registrySource).to.eql(null); pm.expect(r.rejectionReason).to.eql(null); });",
+              "pm.test('pending, nothing decided yet', () => { pm.expect(r.status).to.eql('PENDING_REVIEW'); pm.expect(r.decisionMethod).to.eql(null); pm.expect(r.reviewedByUserId).to.eql(null); pm.expect(r.reviewedByEmail).to.eql(null); pm.expect(r.decidedAt).to.eql(null); pm.expect(r.registrySource).to.eql(null); pm.expect(r.rejectionReason).to.eql(null); });",
               "pm.test('submitted details present', () => { pm.expect(r.licenseHolderName).to.eql('Jane Doe'); pm.expect(r.licenseNumber).to.eql('SL3456789'); pm.expect(r.submittedAt).to.be.a('string'); });"
             ]
           }
@@ -422,8 +426,9 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
-              "pm.test('verified by this admin', () => { pm.expect(r.status).to.eql('VERIFIED'); pm.expect(r.decisionMethod).to.eql('MANUAL'); pm.expect(r.reviewedByUserId).to.be.a('number'); pm.expect(r.decidedAt).to.be.a('string'); pm.expect(r.registrySource).to.eql('Florida DBPR licensee search'); pm.expect(r.rejectionReason).to.eql(null); });",
-              "pm.collectionVariables.set('adminUserId', r.reviewedByUserId);"
+              "pm.test('verified by this admin', () => { pm.expect(r.status).to.eql('VERIFIED'); pm.expect(r.decisionMethod).to.eql('MANUAL'); pm.expect(r.reviewedByUserId).to.be.a('number'); pm.expect(r.reviewedByEmail).to.be.a('string'); pm.expect(r.decidedAt).to.be.a('string'); pm.expect(r.registrySource).to.eql('Florida DBPR licensee search'); pm.expect(r.rejectionReason).to.eql(null); });",
+              "pm.collectionVariables.set('adminUserId', r.reviewedByUserId);",
+              "pm.collectionVariables.set('adminEmail', r.reviewedByEmail);"
             ]
           }
         }
@@ -628,7 +633,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
-              "pm.test('rejected with reason', () => { pm.expect(r.status).to.eql('REJECTED'); pm.expect(r.decisionMethod).to.eql('MANUAL'); pm.expect(r.rejectionReason).to.eql('Name does not match the registry'); pm.expect(r.reviewedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); pm.expect(r.decidedAt).to.be.a('string'); });"
+              "pm.test('rejected with reason', () => { pm.expect(r.status).to.eql('REJECTED'); pm.expect(r.decisionMethod).to.eql('MANUAL'); pm.expect(r.rejectionReason).to.eql('Name does not match the registry'); pm.expect(r.reviewedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); pm.expect(r.reviewedByEmail).to.eql(pm.collectionVariables.get('adminEmail')); pm.expect(r.decidedAt).to.be.a('string'); });"
             ]
           }
         }
@@ -675,7 +680,7 @@
             "exec": [
               "pm.test('status 200', () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
-              "pm.test('applicant sees REJECTED and the reason, not the reviewer', () => { pm.expect(r.status).to.eql('REJECTED'); pm.expect(r.rejectionReason).to.eql('Name does not match the registry'); pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('registrySource'); });"
+              "pm.test('applicant sees REJECTED and the reason, not the reviewer', () => { pm.expect(r.status).to.eql('REJECTED'); pm.expect(r.rejectionReason).to.eql('Name does not match the registry'); pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('reviewedByEmail'); pm.expect(r).to.not.have.property('registrySource'); });"
             ]
           }
         }

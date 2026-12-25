@@ -6,7 +6,11 @@ import java.time.Instant;
 public record ContactRequestEventDTO(String eventId, String source, int eventVersion, String eventType,
         String userId, Long alertRuleId, Long savedSearchId, Long propertyId,
         String sourceChangeId, Instant occurredAt, ContactPayload payload) {
+    /**
+     * propertyAddress and propertyCity are optional, added within version 1: null when the property has no address.
+     * Consumers ignore fields they do not know, so they can be sent before notification-service reads them.
+     */
     public record ContactPayload(Long contactRequestId, Long leadId, Long propertyId, String contactName,
-        String contactEmail, String contactPhone, String message) {}
+        String contactEmail, String contactPhone, String message, String propertyAddress, String propertyCity) {}
 }
 

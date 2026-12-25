@@ -12,7 +12,8 @@ import com.geointelli.ai.property.service.entity.RoleRequestStatus;
  * @param status           PENDING, APPROVED, REJECTED, CANCELLED or REVOKED
  * @param organizationName organization named in a lender request
  * @param note             the applicant's note
- * @param decisionReason   the admin's reason (always set on REJECTED)
+ * @param decisionReason   the admin's reason (always set on REJECTED); while PENDING, why a self-service role was not
+ *                         granted at once (the e-mail address is not verified), otherwise null
  * @param createdAt        when it was requested
  * @param decidedAt        when it was decided or cancelled; null while PENDING
  */

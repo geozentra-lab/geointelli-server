@@ -2,20 +2,28 @@ package com.geointelli.ai.property.service.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -86,8 +94,17 @@ class RoleRequestServiceImplTest {
         return user;
     }
 
+    /** A token with a verified e-mail, as Keycloak issues once the account confirmed its address. */
     private void login(String... roles) {
-        var claims = Map.<String, Object>of("realm_access", Map.of("roles", List.of(roles)));
+        loginWithEmailVerified(true, roles);
+    }
+
+    /** {@code emailVerified} is the email_verified claim; null leaves the claim out. */
+    private void loginWithEmailVerified(Object emailVerified, String... roles) {
+        Map<String, Object> claims = new HashMap<>(Map.of("realm_access", Map.of("roles", List.of(roles))));
+        if (emailVerified != null) {
+            claims.put("email_verified", emailVerified);
+        }
         Jwt jwt = Jwt.withTokenValue("t").header("alg", "RS256").subject("kc-applicant")
             .claims(c -> c.putAll(claims)).build();
         SecurityContextHolder.getContext()
@@ -235,6 +252,68 @@ class RoleRequestServiceImplTest {
             isNull());
     }
 
+    @ParameterizedTest(name = "email_verified {0}")
+    @ValueSource(strings = {"false", "missing", "the string true"})
+    @DisplayName("Self-service role without a verified e-mail: PENDING with the reason, Keycloak not called")
+    void selfServiceNeedsVerifiedEmail(String claim) {
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("investor", "lender")));
+        loginWithEmailVerified(switch (claim) {
+            case "false" -> false;
+            case "missing" -> null;
+            default -> "true";
+        });
+
+        RoleRequestDTO created = service.create(new RoleRequestCreateRequest("investor", null, null));
+
+        assertThat(created.status()).isEqualTo(RoleRequestStatus.PENDING);
+        assertThat(created.decidedAt()).isNull();
+        assertThat(created.decisionReason()).isEqualTo(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON)
+            .contains("not verified");
+        verifyNoInteractions(roleGrants);
+        // the request still answers the onboarding page
+        assertThat(applicant.getOnboardingCompletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("A role that is not self-service waits without a reason, verified e-mail or not")
+    void notSelfServiceHasNoReason() {
+        loginWithEmailVerified(false);
+        assertThat(service.create(new RoleRequestCreateRequest("investor", null, null)).decisionReason()).isNull();
+        loginWithEmailVerified(true);
+        assertThat(service.create(new RoleRequestCreateRequest("lender", null, null)).decisionReason()).isNull();
+        verifyNoInteractions(roleGrants);
+    }
+
+    @Test
+    @DisplayName("The admin sees why the request waits; approving it replaces the reason with the admin's")
+    void unverifiedRequestInReviewQueue() {
+        onboarding.setSelfServiceRoles(new java.util.ArrayList<>(List.of("investor")));
+        loginWithEmailVerified(false);
+        service.create(new RoleRequestCreateRequest("investor", null, null));
+        ArgumentCaptor<RoleRequest> saved = ArgumentCaptor.forClass(RoleRequest.class);
+        verify(requests).saveAndFlush(saved.capture());
+        RoleRequest row = saved.getValue();
+        when(requests.findByStatusOrderByIdDesc(eq(RoleRequestStatus.PENDING), any()))
+            .thenReturn(new PageImpl<>(List.of(row)));
+        when(users.findAllById(any())).thenReturn(List.of(applicant));
+
+        var queue = service.list(RoleRequestStatus.PENDING, null, 0, 20).content();
+
+        assertThat(queue).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(50L);
+            assertThat(item.applicantEmail()).isEqualTo("applicant@test.invalid");
+            assertThat(item.decisionReason()).isEqualTo(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON);
+        });
+
+        when(currentUser.getCurrentUserEntity()).thenReturn(admin);
+        when(requests.findByIdForUpdate(50L)).thenReturn(Optional.of(row));
+        var decided = service.approve(50L, null);
+        assertThat(decided.status()).isEqualTo(RoleRequestStatus.APPROVED);
+        assertThat(decided.decisionReason()).isNull();
+        verify(roleGrants).grant(applicant, "investor", RoleGrantSource.ROLE_REQUEST, 50L,
+            "Role request 50 approved", 1L);
+    }
+
     @Test
     @DisplayName("Self-service with Keycloak down: the request stays PENDING for an admin")
     void selfServiceKeycloakDown() {
@@ -287,6 +366,8 @@ class RoleRequestServiceImplTest {
         assertThat(decided.decidedByUserId()).isEqualTo(1L);
         assertThat(decided.decisionReason()).isEqualTo("Checked NMLS");
         assertThat(decided.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(decided.decidedByEmail()).isEqualTo("admin@test.invalid");
+        verify(users, never()).findById(1L);
     }
 
     @Test
@@ -331,14 +412,72 @@ class RoleRequestServiceImplTest {
 
         assertThat(decided.status()).isEqualTo(RoleRequestStatus.REJECTED);
         assertThat(decided.decisionReason()).isEqualTo("Organization not found in NMLS");
+        assertThat(decided.decidedByUserId()).isEqualTo(1L);
+        assertThat(decided.decidedByEmail()).isEqualTo("admin@test.invalid");
         verifyNoInteractions(roleGrants);
     }
 
     @Test
-    @DisplayName("The applicant cancels a pending request; another user's request is 404")
+    @DisplayName("SCRUM-239: the review queue names applicants and deciders by e-mail, read in one query")
+    void listNamesDecidersByEmail() {
+        RoleRequest decided = request(51L, 7L, RoleRequestStatus.APPROVED, 1L);
+        RoleRequest waiting = request(52L, 8L, RoleRequestStatus.PENDING, null);
+        RoleRequest automatic = request(53L, 9L, RoleRequestStatus.APPROVED, null);
+        RoleRequest unknownDecider = request(54L, 7L, RoleRequestStatus.REJECTED, 404L);
+        when(requests.findAllByOrderByIdDesc(any())).thenReturn(
+            new PageImpl<>(List.of(decided, waiting, automatic, unknownDecider), PageRequest.of(0, 20), 4));
+        when(users.findAllById(any())).thenReturn(List.of(applicant, admin, user(8L, "kc-8", null)));
+
+        var page = service.list(null, null, 0, 20);
+
+        verify(users).findAllById(Set.of(7L, 8L, 9L, 1L, 404L));
+        verify(users, never()).findById(any());
+        assertThat(page.content()).extracting(r -> r.id(), r -> r.decidedByUserId(), r -> r.decidedByEmail())
+            .containsExactly(
+                tuple(51L, 1L, "admin@test.invalid"),
+                tuple(52L, null, null),
+                tuple(53L, null, null),
+                tuple(54L, 404L, null));
+        assertThat(page.content()).extracting(r -> r.applicantEmail())
+            .containsExactly("applicant@test.invalid", null, null, "applicant@test.invalid");
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: one request names its applicant and decider in one query; a pending one has no decider")
+    void getNamesDeciderByEmail() {
+        when(requests.findById(51L)).thenReturn(Optional.of(request(51L, 7L, RoleRequestStatus.REJECTED, 1L)));
+        when(requests.findById(52L)).thenReturn(Optional.of(request(52L, 7L, RoleRequestStatus.PENDING, null)));
+        when(users.findAllById(Set.of(7L, 1L))).thenReturn(List.of(applicant, admin));
+        when(users.findAllById(Set.of(7L))).thenReturn(List.of(applicant));
+
+        var decided = service.get(51L);
+        var waiting = service.get(52L);
+
+        assertThat(decided.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(decided.decidedByEmail()).isEqualTo("admin@test.invalid");
+        assertThat(waiting.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(waiting.decidedByEmail()).isNull();
+        verify(users, never()).findById(any());
+    }
+
+    private static RoleRequest request(long id, long userId, RoleRequestStatus status, Long decidedBy) {
+        RoleRequest row = new RoleRequest();
+        row.setId(id);
+        row.setUserId(userId);
+        row.setRequestedRole("lender");
+        row.setStatus(status);
+        row.setDecidedByUserId(decidedBy);
+        return row;
+    }
+
+    @Test
+    @DisplayName("The applicant cancels a pending request, which drops the waiting reason; another user's is 404")
     void cancelOwnOnly() {
         RoleRequest row = pending("investor");
-        assertThat(service.cancelMine(50L).status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        row.setDecisionReason(RoleRequestServiceImpl.UNVERIFIED_EMAIL_REASON);
+        RoleRequestDTO cancelled = service.cancelMine(50L);
+        assertThat(cancelled.status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        assertThat(cancelled.decisionReason()).isNull();
         assertThat(row.getDecidedByUserId()).isEqualTo(7L);
 
         RoleRequest foreign = pending("investor");
@@ -346,6 +485,30 @@ class RoleRequestServiceImplTest {
         assertThatThrownBy(() -> service.cancelMine(50L))
             .isInstanceOfSatisfying(ResponseStatusException.class,
                 e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("A cancelled request names the applicant as the decider, by id and e-mail, in the admin views")
+    void cancelledRequestNamesApplicantAsDecider() {
+        RoleRequest row = pending("investor");
+        service.cancelMine(50L);
+        when(requests.findById(50L)).thenReturn(Optional.of(row));
+        when(requests.findByStatusOrderByIdDesc(eq(RoleRequestStatus.CANCELLED), any()))
+            .thenReturn(new PageImpl<>(List.of(row)));
+        when(users.findAllById(Set.of(7L))).thenReturn(List.of(applicant));
+
+        var read = service.get(50L);
+        var listed = service.list(RoleRequestStatus.CANCELLED, null, 0, 20).content();
+
+        assertThat(read.status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        assertThat(read.decidedByUserId()).isEqualTo(7L);
+        assertThat(read.decidedByEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(read.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(listed).singleElement().satisfies(item -> {
+            assertThat(item.decidedByUserId()).isEqualTo(7L);
+            assertThat(item.decidedByEmail()).isEqualTo("applicant@test.invalid");
+        });
+        verify(users, times(2)).findAllById(Set.of(7L));
     }
 
     @Test

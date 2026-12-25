@@ -2,11 +2,12 @@ package com.geointelli.ai.property.service.service.impl;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,6 +16,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,7 +41,8 @@ import com.geointelli.ai.property.service.service.RoleRequestService;
 /**
  * Role requests of SCRUM-204. Decisions lock the request row, so two admins deciding at the same time, or an admin
  * and the applicant cancelling, are serialised and the second one gets 409. Approval calls Keycloak before writing
- * anything: if Keycloak fails the request stays PENDING.
+ * anything: if Keycloak fails the request stays PENDING. A self-service role is granted at once only when the token's
+ * {@code email_verified} claim is true; otherwise the request waits for an admin, like any other.
  */
 @Slf4j
 @Service
@@ -49,6 +52,10 @@ public class RoleRequestServiceImpl implements RoleRequestService {
 
     static final Set<String> REQUESTABLE_ROLES = Set.of(ApplicationRoles.INVESTOR, ApplicationRoles.LENDER);
     static final String SELF_SERVICE_REASON = "Granted on request: self-service role";
+    /** Kept on a PENDING request of a self-service role whose token has no verified e-mail; shown to both sides. */
+    static final String UNVERIFIED_EMAIL_REASON =
+        "Waiting for an admin's approval: the e-mail address of this account is not verified";
+    static final String EMAIL_VERIFIED_CLAIM = "email_verified";
     private static final int MAX_PAGE_SIZE = 100;
 
     private final RoleRequestRepository requests;
@@ -86,11 +93,17 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         // one professional role per account: another held or pending role refuses this one (409)
         accountRoles.requireNoOtherProfessionalRole(user, role, held);
 
+        boolean selfService = onboarding.isSelfService(role);
+        boolean emailVerified = emailVerified(authentication);
         RoleRequest row = new RoleRequest();
         row.setUserId(user.getId());
         row.setRequestedRole(role);
         row.setOrganizationName(organization);
         row.setNote(trimToNull(request.note()));
+        if (selfService && !emailVerified) {
+            // no instant access without a verified e-mail: the request joins the admin queue, which shows why
+            row.setDecisionReason(UNVERIFIED_EMAIL_REASON);
+        }
         try {
             row = requests.saveAndFlush(row);
         } catch (DataIntegrityViolationException e) {
@@ -100,7 +113,9 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         // choosing investor or lender answers the onboarding page, whatever the decision
         accountRoles.markCompleted(user);
 
-        if (onboarding.isSelfService(role)) {
+        if (selfService && !emailVerified) {
+            log.info("Self-service {} request {} left PENDING for an admin: e-mail not verified", role, row.getId());
+        } else if (selfService) {
             try {
                 roleGrants.grant(user, role, RoleGrantSource.SELF_SERVICE, row.getId(), SELF_SERVICE_REASON, null);
                 row.setStatus(RoleRequestStatus.APPROVED);
@@ -138,6 +153,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             .orElseThrow(() -> notFound(id));
         requirePending(row);
         row.setStatus(RoleRequestStatus.CANCELLED);
+        // a note on why the request was waiting no longer applies
+        row.setDecisionReason(null);
         row.setDecidedByUserId(userId);
         row.setDecidedAt(now());
         return toDTO(requests.saveAndFlush(row));
@@ -170,24 +187,23 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         } else {
             rows = requests.findAllByOrderByIdDesc(pageable);
         }
-        // one query for the applicant e-mails of the whole page instead of one per row
-        Map<Long, String> emails = users.findAllById(
-                rows.getContent().stream().map(RoleRequest::getUserId).collect(Collectors.toSet()))
-            .stream().filter(u -> u.getEmail() != null)
-            .collect(Collectors.toMap(User::getId, User::getEmail, (a, b) -> a));
-        return PageResponse.from(rows.map(row -> toReviewDTO(row, emails.get(row.getUserId()))));
+        // one query for the e-mails of the whole page (applicants and, SCRUM-239, deciders) instead of one per row
+        Map<Long, String> emails = EmailsByUserId.byId(users, rows.getContent().stream()
+            .flatMap(row -> Stream.of(row.getUserId(), row.getDecidedByUserId())).toList());
+        return PageResponse.from(rows.map(row -> toReviewDTO(row, emails)));
     }
 
     @Override
     @Transactional(readOnly = true)
     public RoleRequestReviewDTO get(Long id) {
         RoleRequest row = requests.findById(requirePositive(id)).orElseThrow(() -> notFound(id));
-        return toReviewDTO(row, applicantEmail(row));
+        return toReviewDTO(row, EmailsByUserId.byId(users, Arrays.asList(row.getUserId(), row.getDecidedByUserId())));
     }
 
     @Override
     public RoleRequestReviewDTO approve(Long id, String reason) {
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         RoleRequest row = requests.findByIdForUpdate(requirePositive(id)).orElseThrow(() -> notFound(id));
         requirePending(row);
         User applicant = users.findById(row.getUserId())
@@ -202,7 +218,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         row.setDecidedByUserId(adminId);
         row.setDecidedAt(now());
         RoleRequest saved = requests.saveAndFlush(row);
-        return toReviewDTO(saved, applicant.getEmail());
+        // the deciding admin is the current user: their e-mail is already loaded
+        return toReviewDTO(saved, applicant.getEmail(), admin.getEmail());
     }
 
     @Override
@@ -211,7 +228,8 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         if (decisionReason == null) {
             throw new IllegalArgumentException("reason is required when rejecting; the applicant will read it");
         }
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         RoleRequest row = requests.findByIdForUpdate(requirePositive(id)).orElseThrow(() -> notFound(id));
         requirePending(row);
         row.setStatus(RoleRequestStatus.REJECTED);
@@ -219,7 +237,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
         row.setDecidedByUserId(adminId);
         row.setDecidedAt(now());
         RoleRequest saved = requests.saveAndFlush(row);
-        return toReviewDTO(saved, applicantEmail(saved));
+        return toReviewDTO(saved, applicantEmail(saved), admin.getEmail());
     }
 
     private static void requirePending(RoleRequest row) {
@@ -242,6 +260,12 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             throw new IllegalArgumentException("id must be a positive number");
         }
         return id;
+    }
+
+    /** Only the boolean {@code true} counts: a missing claim, false or a string is not a verified e-mail. */
+    private static boolean emailVerified(Authentication authentication) {
+        return authentication instanceof JwtAuthenticationToken token
+            && Boolean.TRUE.equals(token.getToken().getClaims().get(EMAIL_VERIFIED_CLAIM));
     }
 
     private static String normalizeRole(String role) {
@@ -269,9 +293,14 @@ public class RoleRequestServiceImpl implements RoleRequestService {
             row.getNote(), row.getDecisionReason(), row.getCreatedAt(), row.getDecidedAt());
     }
 
-    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, String applicantEmail) {
+    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, Map<Long, String> emails) {
+        return toReviewDTO(row, EmailsByUserId.of(emails, row.getUserId()),
+            EmailsByUserId.of(emails, row.getDecidedByUserId()));
+    }
+
+    private static RoleRequestReviewDTO toReviewDTO(RoleRequest row, String applicantEmail, String decidedByEmail) {
         return new RoleRequestReviewDTO(row.getId(), row.getUserId(), applicantEmail, row.getRequestedRole(),
             row.getStatus(), row.getOrganizationName(), row.getNote(), row.getDecisionReason(),
-            row.getDecidedByUserId(), row.getCreatedAt(), row.getDecidedAt());
+            row.getDecidedByUserId(), decidedByEmail, row.getCreatedAt(), row.getDecidedAt());
     }
 }

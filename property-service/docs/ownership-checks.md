@@ -58,9 +58,9 @@ owner or a member before anything else; an unknown organization and a foreign on
 |---|---|---|
 | `POST /api/lender/organizations` | any lender | created with the caller as owner |
 | `GET /api/lender/organizations` | any lender | only the organizations the caller owns or belongs to |
-| `GET /api/lender/organizations/{organizationId}/members` | owner and members | membership, else 404 |
+| `GET /api/lender/organizations/{organizationId}/members` | owner and members | membership, else 404 before any account is read; lists userId, email, names and `owner` of everyone in the organization |
 | `GET /api/lender/organizations/{organizationId}/members/lookup?email=` | owner | exact email only; 403 for a member, 404 for an outsider, before any account is read |
-| `POST /api/lender/organizations/{organizationId}/members`, `DELETE .../members/{userId}` | owner | 403 for a member, 404 for an outsider; the owner cannot be removed (409) |
+| `POST /api/lender/organizations/{organizationId}/members`, `DELETE .../members/{userId}` | owner | 403 for a member, 404 for an outsider; the owner cannot be removed (409); a new member must hold the `lender` (or `admin`) role in Keycloak, else 409 "This account is not a lender account." (503 when Keycloak cannot be asked; see `docs/onboarding-role-grants.md`) |
 | `POST/GET /api/lender/applications`, `GET/PATCH /api/lender/applications/{id}`, `POST /api/lender/applications/import`, `GET /api/lender/pipeline` | owner and members | membership, then `findByIdAndOrganizationId(id, organizationId)`: an application of another organization is 404 |
 | `GET /api/lender/applications/{id}/collateral-analysis` | owner and members | membership, then the application must be in that organization |
 | `GET /api/dashboards/lender/application-pipeline`, `/approved-funded`, `/collateral-exposure` | owner and members | membership before any query; every query is filtered by that `organizationId` |
@@ -105,6 +105,8 @@ No other gap was found: every ID-based read or update and every list listed abov
 * `LenderOwnershipBoundaryTest`: an outsider cannot read, list, create, update, analyze collateral, look up accounts
   or list members (404, nothing read); a member cannot manage members or look up accounts (403); a removed member gets
   404 at the next request.
+* `LenderOrganizationServiceImplTest`: only an account with the lender (or admin) role in Keycloak is added (409
+  otherwise, 503 when Keycloak cannot be asked, nothing stored); the members list gives email and names in one query.
 * `CrmOwnershipBoundaryTest`: foreign clients, leads, tasks and transactions (SCRUM-94).
 * `UserEmailLookupControllerTest`: `GET .../members/search` answers 405 with no account.
 
