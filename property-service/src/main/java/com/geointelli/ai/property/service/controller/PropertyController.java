@@ -75,7 +75,8 @@ public class PropertyController {
         + "except where the county assesses property by town (Connecticut: the county is the planning region and "
         + "two towns may use the same folio). There, give subdivisionId (the town). Without it, the property is "
         + "returned when only one town uses the folio, otherwise 409 lists the towns to choose from. Counties "
-        + "without towns (Florida, Arizona) need no subdivisionId.")
+        + "without towns (Florida, Arizona) need no subdivisionId. sales holds the qualified (real market) sales "
+        + "only, newest first.")
     @ApiResponse(responseCode = "200", description = "The property")
     @ApiResponse(responseCode = "400", description = "countyId missing, or subdivisionId not a positive number")
     @ApiResponse(responseCode = "404", description = "No property with this folio in the county (and town)")
@@ -107,6 +108,11 @@ public class PropertyController {
      * @return 200 with the property; 400 if the ID is invalid; 404 if not found
      */
     @GetMapping("/id/{id}")
+    @Operation(summary = "Read a property by internal ID", description = "sales holds the qualified (real market) "
+        + "sales only, newest first; non-qualified transfers and sales with an unknown code are left out.")
+    @ApiResponse(responseCode = "200", description = "The property")
+    @ApiResponse(responseCode = "400", description = "id is not a positive number")
+    @ApiResponse(responseCode = "404", description = "No property with this ID")
     public ResponseEntity<PropertyDTO> getPropertyById(@PathVariable Long id) {
         PropertyDTO property = propertyService.getPropertyById(id);
         return ResponseEntity.ok(property);

@@ -165,7 +165,7 @@
               "  pm.expect(r.decidedAt).to.eql(null);",
               "  pm.expect(r.submittedAt).to.be.a('string');",
               "});",
-              "pm.test('no internal fields', () => { pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('registrySource'); pm.expect(r).to.not.have.property('autoCheckResult'); });",
+              "pm.test('no internal fields', () => { pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('reviewedByEmail'); pm.expect(r).to.not.have.property('registrySource'); pm.expect(r).to.not.have.property('autoCheckResult'); });",
               "pm.collectionVariables.set('submissionId', r.id);"
             ]
           }

@@ -2,6 +2,7 @@ package com.geointelli.ai.property.service.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,11 +10,15 @@ import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -44,19 +49,23 @@ class RealtorLicenseReviewServiceImplTest {
     private RealtorLicenseReviewServiceImpl service;
     private RealtorLicenseVerification row;
     private User applicant;
+    private User admin;
+    private UserRepository users;
 
     @BeforeEach
     void setUp() {
         repository = mock(RealtorLicenseVerificationRepository.class);
-        UserRepository users = mock(UserRepository.class);
+        users = mock(UserRepository.class);
         CurrentUserService currentUser = mock(CurrentUserService.class);
         roleGrants = mock(RoleGrantService.class);
-        User admin = new User();
+        admin = new User();
         admin.setId(8L);
+        admin.setEmail("admin@test.invalid");
         when(currentUser.getCurrentUserEntity()).thenReturn(admin);
         applicant = new User();
         applicant.setId(5L);
         applicant.setKeycloakUserId("kc-applicant");
+        applicant.setEmail("applicant@test.invalid");
         when(users.findById(any())).thenReturn(Optional.empty());
         when(users.findById(5L)).thenReturn(Optional.of(applicant));
         service = new RealtorLicenseReviewServiceImpl(repository, users, currentUser, roleGrants,
@@ -101,6 +110,10 @@ class RealtorLicenseReviewServiceImplTest {
         assertThat(decided.status()).isEqualTo(RealtorLicenseVerificationStatus.VERIFIED);
         assertThat(decided.decisionMethod()).isEqualTo(RealtorLicenseDecisionMethod.MANUAL);
         assertThat(decided.reviewedByUserId()).isEqualTo(8L);
+        // SCRUM-239: the reviewer is the current user, so no lookup is needed for their e-mail
+        assertThat(decided.reviewedByEmail()).isEqualTo("admin@test.invalid");
+        assertThat(decided.applicantEmail()).isEqualTo("applicant@test.invalid");
+        verify(users, never()).findById(8L);
     }
 
     @Test
@@ -120,6 +133,7 @@ class RealtorLicenseReviewServiceImplTest {
 
         assertThat(decided.status()).isEqualTo(RealtorLicenseVerificationStatus.REJECTED);
         assertThat(decided.rejectionReason()).isEqualTo("License expired before review.");
+        assertThat(decided.reviewedByEmail()).isEqualTo("admin@test.invalid");
     }
 
     @Test
@@ -164,5 +178,57 @@ class RealtorLicenseReviewServiceImplTest {
             .isInstanceOfSatisfying(ResponseStatusException.class,
                 error -> assertThat(error.getReason()).contains("already decided"));
         verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: the review queue names applicants and reviewers by e-mail, read in one query")
+    void whenListed_thenReviewerEmailsInOneQuery() {
+        RealtorLicenseVerification manual = submission(42L, 5L, RealtorLicenseVerificationStatus.VERIFIED, 8L);
+        RealtorLicenseVerification pending = submission(43L, 6L, RealtorLicenseVerificationStatus.PENDING_REVIEW, null);
+        RealtorLicenseVerification automatic = submission(44L, 5L, RealtorLicenseVerificationStatus.VERIFIED, null);
+        when(repository.findAllByOrderByIdDesc(any())).thenReturn(
+            new PageImpl<>(List.of(manual, pending, automatic), PageRequest.of(0, 20), 3));
+        when(users.findAllById(any())).thenReturn(List.of(applicant, admin));
+
+        var page = service.list(null, 0, 20);
+
+        verify(users).findAllById(Set.of(5L, 6L, 8L));
+        verify(users, never()).findById(any());
+        assertThat(page.content()).extracting(r -> r.id(), r -> r.reviewedByUserId(), r -> r.reviewedByEmail())
+            .containsExactly(
+                tuple(42L, 8L, "admin@test.invalid"),
+                tuple(43L, null, null),
+                tuple(44L, null, null));
+        assertThat(page.content()).extracting(r -> r.applicantEmail())
+            .containsExactly("applicant@test.invalid", null, "applicant@test.invalid");
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: one submission names its applicant and reviewer in one query")
+    void whenReadById_thenReviewerEmail() {
+        when(repository.findById(42L))
+            .thenReturn(Optional.of(submission(42L, 5L, RealtorLicenseVerificationStatus.REJECTED, 8L)));
+        when(users.findAllById(Set.of(5L, 8L))).thenReturn(List.of(applicant, admin));
+
+        RealtorLicenseReviewDTO read = service.get(42L);
+
+        assertThat(read.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(read.reviewedByUserId()).isEqualTo(8L);
+        assertThat(read.reviewedByEmail()).isEqualTo("admin@test.invalid");
+        verify(users, never()).findById(any());
+    }
+
+    private static RealtorLicenseVerification submission(long id, long userId, RealtorLicenseVerificationStatus status,
+                                                         Long reviewedBy) {
+        RealtorLicenseVerification submission = new RealtorLicenseVerification();
+        submission.setId(id);
+        submission.setUserId(userId);
+        submission.setLicenseHolderName("Test Applicant");
+        submission.setLicensingState("FL");
+        submission.setLicenseNumber("SL" + id);
+        submission.setStatus(status);
+        submission.setReviewedByUserId(reviewedBy);
+        submission.setDecisionMethod(reviewedBy == null ? null : RealtorLicenseDecisionMethod.MANUAL);
+        return submission;
     }
 }

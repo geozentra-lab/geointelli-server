@@ -255,6 +255,28 @@ The current user's requests, newest first; one of them (404 when missing or anot
 
 All routes are under `/api/users/me/**` and `/api/admin/**`, so the SCRUM-94 route rules cover them unchanged.
 
+### Who decided (SCRUM-239)
+
+A role request in the admin routes carries `decidedByEmail` next to `decidedByUserId`, and a role grant
+history row carries `decidedByEmail` next to its `decidedByUserId`: the account e-mail of that user, so the
+admin pages can show who decided. It is null when `decidedByUserId` is null (a PENDING request, an automatic
+grant, a license expiry revocation) or when that account has no e-mail. For a cancelled request it is the
+applicant's own e-mail. For a `REVOKED` request `decidedByUserId` and `decidedByEmail` (and `decidedAt`) still
+name the admin who approved it: a revocation does not change them. The admin who revoked the role is in the user's
+role grant history (`GET /api/admin/users/{userId}/role-grants`, the `REVOKE` row with source `ADMIN_REVOCATION` and
+its `decidedByEmail`). A held role carries `grantedByEmail` next to `grantedByUserId` in the same way
+([Roles held now](#roles-held-now)). The fields were added; nothing was removed.
+
+```json
+{ "id": 50, "userId": 7, "applicantEmail": "jane@example.test", "role": "lender", "status": "APPROVED",
+  "organizationName": "Acme Mortgage", "note": null, "decisionReason": "Checked NMLS",
+  "decidedByUserId": 1, "decidedByEmail": "admin@example.test",
+  "createdAt": "2026-11-25T10:00:00Z", "decidedAt": "2026-11-25T10:05:00Z" }
+```
+
+The e-mails are read without one query per row: a page of requests, a user's whole history and the roles a user
+holds each read them in one query, and an approve, reject or revoke response uses the e-mail of the signed-in admin.
+
 ## Roles held now
 
 The grant history only knows what GeoZentra did. A role assigned by hand in the Keycloak console has no grant record,
@@ -270,9 +292,9 @@ composite role are not mapped directly and are not listed (the revoke route coul
 ```json
 [
   { "role": "investor", "source": "ROLE_REQUEST", "sourceId": 12, "reason": "NMLS checked",
-    "grantedByUserId": 1, "grantedAt": "2026-11-25T10:00:00Z" },
+    "grantedByUserId": 1, "grantedByEmail": "admin@example.test", "grantedAt": "2026-11-25T10:00:00Z" },
   { "role": "lender", "source": "KEYCLOAK", "sourceId": null, "reason": null,
-    "grantedByUserId": null, "grantedAt": null }
+    "grantedByUserId": null, "grantedByEmail": null, "grantedAt": null }
 ]
 ```
 
@@ -283,9 +305,10 @@ composite role are not mapped directly and are not listed (the revoke route coul
 | `sourceId` | role request id (`ROLE_REQUEST`, `SELF_SERVICE`) or realtor license id (`REALTOR_LICENSE`) of that grant |
 | `reason` | reason recorded with the grant |
 | `grantedByUserId` | admin who approved the grant; null for self-service |
+| `grantedByEmail` | account e-mail of that admin, read for all held roles in one query; null when `grantedByUserId` is null or the account has no e-mail |
 | `grantedAt` | when GeoZentra granted the role |
 
-The four grant fields are null for `KEYCLOAK`; the keys are always present. An empty array means no managed role. A
+The five grant fields are null for `KEYCLOAK`; the keys are always present. An empty array means no managed role. A
 role GeoZentra granted but that was removed in the Keycloak console since is not listed (the history still ends with
 the grant).
 
