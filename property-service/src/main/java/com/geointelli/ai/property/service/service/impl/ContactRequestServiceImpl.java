@@ -72,8 +72,9 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         if (!users.isActiveRealtor(professional.getId(), LocalDate.now(ZoneOffset.UTC))
                 || professional.getKeycloakUserId() == null
                 || professional.getKeycloakUserId().isBlank()) throw professionalNotFound();
-        if (!properties.existsById(value.propertyId()))
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
+        // One query checks that the property exists and reads the address the notification names
+        PropertyRepository.ContactAddressView address = properties.findContactAddress(value.propertyId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found"));
         Instant submittedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         PropertyContact contact = new PropertyContact();
         contact.setRequesterUserId(requester);
@@ -94,7 +95,8 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         String eventId = "property-contact-" + contact.getId();
         var payload = new ContactRequestEventDTO.ContactPayload(contact.getId(), contact.getLeadId(),
             contact.getPropertyId(), contact.getContactName(), contact.getContactEmail(),
-            contact.getContactPhone(), contact.getMessage());
+            contact.getContactPhone(), contact.getMessage(), validation.normalize(address.getAddress()),
+            validation.normalize(address.getCity()));
         var event = new ContactRequestEventDTO(eventId, "property-service", 1, "CONTACT_REQUEST",
             professional.getKeycloakUserId(), null, null, contact.getPropertyId(),
             "contact-request:" + contact.getId(), submittedAt, payload);
