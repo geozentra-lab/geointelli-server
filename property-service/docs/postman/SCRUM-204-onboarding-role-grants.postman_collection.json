@@ -2,7 +2,7 @@
   "info": {
     "name": "SCRUM-204 Onboarding role grants",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 6 revokes the lender role again (200, or 503 with role management off), so the collection can be re-run with the same account with a new access_token from a fresh sign-in: the revocation ends the account's Keycloak sessions, so its refresh token is refused.\n\nData created: role requests and grant history of the ordinary account, kept as history.\n\nFolder 8 (SCRUM-250) checks the realtor directory and contact requests by the property's state; its variables are listed in the folder description."
+    "description": "Onboarding page and Keycloak role grants (docs/onboarding-role-grants.md). The account type is the professional realm role (investor, realtor or lender), one per account; the persona is gone.\n\nVariables: base_url; access_token = an ordinary account WITHOUT a professional role and without a realtor license; admin_token = an account with the realm role admin. Run the folders in order with the Collection Runner.\n\nBy default the lender request waits (PENDING) and the admin approves it in folder 4 (503 with keycloak.role-admin.enabled=false, and the request stays PENDING). With lender listed in ONBOARDING_SELF_SERVICE_ROLES it is APPROVED at once. Checks read lender_status, saved by 'Request lender', and expect the matching answer.\n\nFolder 4 also lists the roles the account holds now (GET /api/admin/users/{id}/roles: lender from the recorded grant once approved) and checks that revoking a role the account does not hold is 409. A role assigned by hand in the Keycloak console is listed with source KEYCLOAK and can be revoked the same way; that case needs a hand-made Keycloak assignment and is not part of this run.\n\nFolder 6 revokes the lender role again (200, 409 when the account does not hold it, or 503 with role management off), so the collection can be re-run with the same account with a new access_token from a fresh sign-in: the revocation ends the account's Keycloak sessions, so its refresh token is refused.\n\nData created: role requests and grant history of the ordinary account, kept as history.\n\nFolder 8 (SCRUM-250) checks the realtor directory and contact requests by the property's state; its variables are listed in the folder description."
   },
   "auth": {
     "type": "bearer",
@@ -666,6 +666,44 @@
           ]
         },
         {
+          "name": "Roles held now",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/users/{{user_id}}/roles",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, or 503 with role management off', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+                  "if (pm.response.code === 200) {",
+                  "  const r = pm.response.json();",
+                  "  pm.test('array of investor, realtor and lender roles only', () => { pm.expect(r).to.be.an('array'); r.forEach(e => pm.expect(['investor', 'realtor', 'lender']).to.include(e.role)); });",
+                  "  pm.test('every entry has the role, its source and the grant fields', () => r.forEach(e => pm.expect(e).to.have.all.keys('role', 'source', 'sourceId', 'reason', 'grantedByUserId', 'grantedAt')));",
+                  "  pm.test('KEYCLOAK entries have no grant fields', () => r.filter(e => e.source === 'KEYCLOAK').forEach(e => pm.expect(e.grantedAt).to.eql(null)));",
+                  "  const lender = r.find(e => e.role === 'lender');",
+                  "  if (pm.collectionVariables.get('lender_status') === 'APPROVED') pm.test('lender held, from the recorded grant', () => { pm.expect(lender).to.be.an('object'); pm.expect(['ROLE_REQUEST', 'SELF_SERVICE']).to.include(lender.source); pm.expect(lender.grantedAt).to.be.a('string'); });",
+                  "  else pm.test('lender not held', () => pm.expect(lender).to.eql(undefined));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Revoke admin: 400",
           "request": {
             "method": "POST",
@@ -742,11 +780,79 @@
           ]
         },
         {
+          "name": "Revoke realtor (not held): 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/users/{{user_id}}/roles/realtor/revoke",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman test: role not held\"\n}"
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 the account does not hold realtor, or 503 with role management off', () => pm.expect(pm.response.code).to.be.oneOf([409, 503]));",
+                  "if (pm.response.code === 409) pm.test('nothing was changed', () => pm.expect(pm.response.json().message).to.include('does not hold the realtor role'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Unknown user: 404",
           "request": {
             "method": "GET",
             "header": [],
             "url": "{{base_url}}/api/admin/users/999999999/role-grants",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Roles of an unknown user: 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/users/999999999/roles",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -865,7 +971,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200 revoked, or 503 with role management off', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));"
+                  "pm.test('200 revoked, 409 when the account does not hold lender, or 503 with role management off', () => pm.expect(pm.response.code).to.be.oneOf([200, 409, 503]));"
                 ]
               }
             }

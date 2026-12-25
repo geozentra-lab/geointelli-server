@@ -112,4 +112,26 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
         """,
             countQuery = "SELECT COUNT(p) FROM Property p WHERE p.parentProperty.id = :parentId")
     Page<Property> findChildPropertiesByParentId(@Param("parentId") Long parentId, Pageable pageable);
+
+    /**
+     * Street address and city named in a contact request, and the property's state through its county, which the
+     * chosen realtor must be licensed in; empty when no property has this ID.
+     */
+    @Query("""
+        SELECT a.address AS address, a.city AS city, s.code AS stateCode
+        FROM Property p LEFT JOIN p.address a LEFT JOIN p.county c LEFT JOIN c.state s
+        WHERE p.id = :id
+        """)
+    Optional<ContactAddressView> findContactAddress(@Param("id") Long id);
+
+    /**
+     * Columns of {@link #findContactAddress}: address and city are null when the property has no address, the state
+     * code when it has no county.
+     */
+    interface ContactAddressView {
+        String getAddress();
+        String getCity();
+        /** Two-letter code of the property's state, e.g. FL; null when the property has no county. */
+        String getStateCode();
+    }
 }
