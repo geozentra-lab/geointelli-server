@@ -273,11 +273,47 @@ The owner of an organization finds the colleague by exact email first, then adds
    case ignored, as `{"userId", "email", "firstName", "lastName", "member"}`, where `member` is true when the account
    is already the owner or a member. 400 missing or malformed email, 403 a member who is not the owner, 404 an
    outsider or no account uses the email.
-2. `POST /api/lender/organizations/{organizationId}/members` `{"userId": ...}` (unchanged, 204).
+2. `POST /api/lender/organizations/{organizationId}/members` `{"userId": ...}` (owner only, 204). The account must
+   be able to use the lender routes, so it must hold the `lender` realm role (or `admin`) in Keycloak; until
+   2026-12-20 any account was added, and an investor added this way got 403 on every lender route while the owner
+   saw a success. The answers, in this order:
+
+   | Case | Answer |
+   |---|---|
+   | invalid `organizationId`, outsider, member who is not the owner | 400 / 404 / 403, as before |
+   | invalid `userId`, no account with this id | 400 / 404 "User not found" |
+   | the owner, or an account that is already a member | 204, nothing changed, Keycloak not asked |
+   | the account has no Keycloak id, no longer exists in Keycloak, or holds neither `lender` nor `admin` | `409` "This account is not a lender account." |
+   | Keycloak cannot be asked (role management off or not configured, unreachable, timed out, refuses) | `503` "The account's lender role cannot be checked right now; nobody was added. Try again later." |
+   | a lender (or admin) account | 204, added |
+
+   Nothing is stored on a 409 or a 503. The 503 does not show the configuration detail of the admin routes
+   ([Roles held now](#roles-held-now)); the server log has it. Keycloak is asked
+   (`GET .../users/{id}/role-mappings/realm`, roles mapped to the user directly) before the organization is locked;
+   the owner and the membership are checked again under the lock. A role the user only gets through a Keycloak
+   group or composite role is not seen there, so such an account is refused; GeoZentra grants its roles directly.
+   Members added before 2026-12-20 who are not lenders stay members until the owner removes them
+   (`DELETE .../members/{userId}`).
 
 Accounts are found only once their owner has signed in to GeoZentra at least once (the account row is created on the
-first call). Both routes are under `/api/lender/**` (lender or admin role); the owner check is in
-`LenderOrganizationServiceImpl`, and neither locks the organization.
+first call). The routes are under `/api/lender/**` (lender or admin role); the owner check is in
+`LenderOrganizationServiceImpl`, and the lookup does not lock the organization.
+
+### Members list
+
+`GET /api/lender/organizations/{organizationId}/members` (owner and members; 404 for anyone else) lists everyone of
+the organization: the owner first (`owner: true`), then the members by user id (`owner: false`). Until 2026-12-20 it
+returned the user ids only (`[7, 95]`); the frontend reads `userId` now.
+
+```json
+[
+  {"userId": 7, "email": "owner@bank.example", "firstName": "Olga", "lastName": "Owner", "owner": true},
+  {"userId": 95, "email": "colleague@bank.example", "firstName": "Cleo", "lastName": "Banks", "owner": false}
+]
+```
+
+`email`, `firstName` and `lastName` are null when the account has none. The accounts are read in one query
+(`findAllById`), whatever the size of the team; the Keycloak id is not returned.
 
 From 2026-11-27 an owner could also search accounts by the first letters of an email or name
 (`GET .../members/search`). Any lender who created an organization could then list other users' names and emails a
