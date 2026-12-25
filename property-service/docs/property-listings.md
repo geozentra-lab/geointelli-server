@@ -150,7 +150,8 @@ every import records what changed in `listing_observations` (V72), in the same t
 - a new listing gets a first entry;
 - a stored listing gets an entry when its **status** or its **asking price** differs from its latest entry;
 - a re-import with the same status and price adds nothing, whatever else changed (HOA fee, address, flags), and so
-  does a file older than the stored listing, which is not written at all.
+  does a file older than the stored listing, which is not written at all;
+- a record with an empty `source_listing_id` (a home never listed at the source) gets no entries: it is not a listing.
 
 The history of a property is the entries of the listings shown by "Which listing is current" rules 1 to 3 (linked with
 `MATCHED`, `AUTHORIZED` source, real listings), so a relisting of the home (new source listing ID) appears as a second
@@ -168,7 +169,11 @@ listing with its own entries.
 | `source` | `code`, `name`, `url`, as in `current.source` |
 
 **Order.** Newest first: by `changedAt`, or `observedAt` when `changedAt` is `null`, then by entry (the order the entries
-were recorded). The same data always gives the same order and the same pages.
+were recorded). The same data always gives the same order and the same pages. `previousAskingPrice` and `change` always
+compare with the entry recorded just before, whatever the order shown. These agree, except when an entry has no
+`changedAt` and the next one of the same listing does: for example, the first entry has no source date and was
+observed on 5 Dec, and the next file, collected on 12 Dec, gives a source date of 20 Nov. The newer entry is then shown
+after the older one, and its `previousAskingPrice` is the price of the entry shown just before it.
 
 **Asking prices only.** `askingPrice` and `previousAskingPrice` are what the seller asks. A completed-sale price is
 never put in the history: a `SOLD` entry keeps the last asking price, because the import keeps the last known asking
@@ -184,9 +189,18 @@ one is `200` with an empty `content` and the true totals.
 
 ## Applying V72
 
-`V72__add_listing_observations.sql`: in one transaction (`psql -1 -f ...`), after V66. It adds the table and one
-first entry per stored listing; it changes no existing row. From then on the listing import refuses to run without it
-(`409`, "apply migration V72 first"), so a price change is never overwritten without being recorded.
+`V72__add_listing_observations.sql`: in one transaction (`psql -1 -f ...`), after V66. It adds the table, one first
+entry per stored listing (records with an empty `source_listing_id`, homes never listed at the source, get none) and
+an index on `listings (last_import_id)`, which lets each import find the listings it wrote without reading the whole
+table. It changes no existing row. From then on the listing import refuses to run without it (`409`, "apply migration
+V72 first"), so a price change is never overwritten without being recorded.
+
+**Deploy order.** Apply V72 right before deploying this code, and run no listing import in between:
+
+- code first, V72 later: until V72 is applied, this endpoint answers `503` for every property and the import `409`;
+- V72 first, then an import by the previous code: that import writes no entries. A listing it created has no history
+  (`current` is shown with an empty history) until a later import writes it again with any changed value, and a price
+  or status change it wrote is lost.
 
 ## Errors
 

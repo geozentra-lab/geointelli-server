@@ -108,8 +108,11 @@ public class ListingJdbcRepository {
     /**
      * Adds an observation (V72, SCRUM-122) for each listing the import wrote whose status or asking price differs from
      * its latest observation, or that has none yet (a new listing). Rows the import only confirmed or marked as seen
-     * keep their {@code last_import_id}, so they are not read here. The values are those stored after the import: an
-     * asking price kept from an earlier record (the UPDATE keeps it when the new record has none) is not a change.
+     * keep their {@code last_import_id}, so they are not read here; the index on {@code last_import_id} (V72) finds
+     * the rows one import wrote without reading the whole table. The values are those stored after the import: an
+     * asking price kept from an earlier record (the UPDATE keeps it when the new record has none) is not a change. A
+     * record with an empty {@code source_listing_id} is a home that was never listed at the source, not a listing,
+     * so it gets no observation (the history never reads it).
      */
     private static final String OBSERVE = """
             INSERT INTO listing_observations (listing_id, import_id, listing_status, asking_price, source_updated_at,
@@ -124,6 +127,7 @@ public class ListingJdbcRepository {
                 LIMIT 1
             ) last ON TRUE
             WHERE l.last_import_id = :importId
+              AND l.source_listing_id <> ''
               AND (last.listing_status IS NULL
                    OR last.listing_status <> l.listing_status
                    OR last.asking_price IS DISTINCT FROM l.asking_price)
