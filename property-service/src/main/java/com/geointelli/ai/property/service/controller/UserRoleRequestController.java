@@ -37,7 +37,8 @@ public class UserRoleRequestController {
 
     @PostMapping
     @Operation(summary = "Request the investor or lender role", description = "Body: role (investor or lender), "
-        + "organizationName (optional, max 160), note (optional, max 1000). 201 with the request: PENDING until an "
+        + "organizationName (optional, max 160; for lender, the lender organization created for you when the role "
+        + "is granted, unless you already own one), note (optional, max 1000). 201 with the request: PENDING until an "
         + "admin approves it (the default for both roles), or APPROVED at once for a role listed in "
         + "onboarding.self-service-roles when the token's email_verified claim is true (refresh the access token). "
         + "Such a role stays PENDING when Keycloak could not be reached, or when the e-mail is not verified "
