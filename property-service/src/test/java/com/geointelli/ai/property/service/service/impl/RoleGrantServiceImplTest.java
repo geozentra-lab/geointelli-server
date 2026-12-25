@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
+import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
 import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
@@ -101,6 +103,8 @@ class RoleGrantServiceImplTest {
         approved.setStatus(RoleRequestStatus.APPROVED);
         when(requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(7L, "lender", RoleRequestStatus.APPROVED))
             .thenReturn(Optional.of(approved));
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "lender"))
+            .thenReturn(Optional.of(event("lender", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST)));
 
         var event = service.revokeByAdmin(7L, " Lender ", " Organization closed ");
 
@@ -163,6 +167,84 @@ class RoleGrantServiceImplTest {
     }
 
     @Test
+    @DisplayName("A role GeoZentra granted is revoked without asking Keycloak first, even if removed there by hand")
+    void recordedGrantIsRevokedWithoutRoleLookup() {
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "realtor"))
+            .thenReturn(Optional.of(event("realtor", RoleGrantAction.GRANT, RoleGrantSource.REALTOR_LICENSE)));
+
+        var event = service.revokeByAdmin(7L, "realtor", "License revoked by the state");
+
+        verify(keycloak, never()).realmRoles(any());
+        verify(keycloak).revokeRealmRole("kc-7", "realtor");
+        assertThat(event.action()).isEqualTo(RoleGrantAction.REVOKE);
+        assertThat(event.source()).isEqualTo(RoleGrantSource.ADMIN_REVOCATION);
+    }
+
+    @Test
+    @DisplayName("A role assigned only in Keycloak (no grant record) is revoked there and the revocation recorded")
+    void keycloakOnlyRoleIsRevokedAndRecorded() {
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("lender", "default-roles-geozentra"));
+
+        var event = service.revokeByAdmin(7L, "lender", " Assigned by mistake ");
+
+        var order = inOrder(keycloak, events);
+        order.verify(keycloak).realmRoles("kc-7");
+        order.verify(keycloak).revokeRealmRole("kc-7", "lender");
+        order.verify(events).save(any());
+        assertThat(event.userId()).isEqualTo(7L);
+        assertThat(event.role()).isEqualTo("lender");
+        assertThat(event.action()).isEqualTo(RoleGrantAction.REVOKE);
+        assertThat(event.source()).isEqualTo(RoleGrantSource.ADMIN_REVOCATION);
+        assertThat(event.sourceId()).isNull();
+        assertThat(event.reason()).isEqualTo("Assigned by mistake");
+        assertThat(event.decidedByUserId()).isEqualTo(1L);
+        assertThat(event.decidedByEmail()).isEqualTo("admin@test.invalid");
+    }
+
+    @Test
+    @DisplayName("A role re-assigned in Keycloak after a recorded revocation is revoked again")
+    void roleReassignedInKeycloakAfterRevocation() {
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "investor"))
+            .thenReturn(Optional.of(event("investor", RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION)));
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("investor"));
+
+        var event = service.revokeByAdmin(7L, "investor", "Wrong account type");
+
+        verify(keycloak).revokeRealmRole("kc-7", "investor");
+        assertThat(event.action()).isEqualTo(RoleGrantAction.REVOKE);
+    }
+
+    @Test
+    @DisplayName("Revoking a role held neither in Keycloak nor by a recorded grant is 409, changes nothing, ends no session")
+    void roleNotHeldIsConflict() {
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "lender"))
+            .thenReturn(Optional.of(event("lender", RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION)));
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("investor", "admin"));
+
+        assertThatThrownBy(() -> service.revokeByAdmin(7L, "lender", "x"))
+            .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                assertThat(e.getReason()).contains("does not hold the lender role");
+            });
+        verify(keycloak, never()).revokeRealmRole(any(), any());
+        verify(keycloak, never()).logoutUserSessions(any());
+        verify(events, never()).save(any());
+        verify(requests, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Revocation with Keycloak down while checking the role is 503 and changes nothing")
+    void roleLookupFailureChangesNothing() {
+        when(keycloak.realmRoles("kc-7")).thenThrow(KeycloakRoleException.unavailable("down"));
+
+        assertThatThrownBy(() -> service.revokeByAdmin(7L, "lender", "x"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        verify(keycloak, never()).revokeRealmRole(any(), any());
+        verify(events, never()).save(any());
+    }
+
+    @Test
     @DisplayName("A revocation ends the user's Keycloak sessions after the role is removed and recorded")
     void revocationEndsSessionsAfterRemovalAndRecord() {
         RoleGrantEvent event = service.revoke(user, "investor", RoleGrantSource.ADMIN_REVOCATION, null, "x", 1L);
@@ -183,6 +265,8 @@ class RoleGrantServiceImplTest {
         when(requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
                 7L, "investor", RoleRequestStatus.APPROVED))
             .thenReturn(Optional.of(approved));
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "investor"))
+            .thenReturn(Optional.of(event("investor", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST)));
         doThrow(KeycloakRoleException.unavailable("Keycloak could not be reached to end the user's sessions"))
             .when(keycloak).logoutUserSessions("kc-7");
         Logger serviceLog = (Logger) LoggerFactory.getLogger(RoleGrantServiceImpl.class);
@@ -222,11 +306,97 @@ class RoleGrantServiceImplTest {
     @Test
     @DisplayName("When removing the role fails no session is ended and nothing is recorded")
     void failedRevocationEndsNoSession() {
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "lender"))
+            .thenReturn(Optional.of(event("lender", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST)));
         doThrow(KeycloakRoleException.unavailable("down")).when(keycloak).revokeRealmRole("kc-7", "lender");
 
         assertThatThrownBy(() -> service.revokeByAdmin(7L, "lender", "x")).isInstanceOf(KeycloakRoleException.class);
         verify(keycloak, never()).logoutUserSessions(any());
         verify(events, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Current roles: a managed role held only in Keycloak is KEYCLOAK; admin and default roles left out")
+    void currentRolesHeldOnlyInKeycloak() {
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("lender", "admin", "offline_access", "uma_authorization",
+            "default-roles-geozentra"));
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of());
+
+        assertThat(service.currentRoles(7L))
+            .containsExactly(new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null, null));
+        verify(users, never()).findAllById(any());
+    }
+
+    @Test
+    @DisplayName("Current roles: a recorded grant is shown with its source; a revocation then a Keycloak assignment is "
+        + "KEYCLOAK; a granted role missing in Keycloak is not listed")
+    void currentRolesWithGrantRecords() {
+        Instant grantedAt = Instant.parse("2026-11-25T10:00:00Z");
+        RoleGrantEvent investorGrant = event("investor", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST);
+        investorGrant.setSourceId(50L);
+        investorGrant.setReason("NMLS checked");
+        investorGrant.setDecidedByUserId(1L);
+        investorGrant.setCreatedAt(grantedAt);
+        RoleGrantEvent lenderRevoke = event("lender", RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION);
+        RoleGrantEvent lenderGrant = event("lender", RoleGrantAction.GRANT, RoleGrantSource.SELF_SERVICE);
+        RoleGrantEvent realtorGrant = event("realtor", RoleGrantAction.GRANT, RoleGrantSource.REALTOR_LICENSE);
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("lender", "investor"));
+        when(events.findByUserIdOrderByIdDesc(7L))
+            .thenReturn(List.of(lenderRevoke, investorGrant, realtorGrant, lenderGrant));
+        when(users.findAllById(Set.of(1L))).thenReturn(List.of(admin));
+
+        assertThat(service.currentRoles(7L)).containsExactly(
+            new HeldRoleDTO("investor", "ROLE_REQUEST", 50L, "NMLS checked", 1L, "admin@test.invalid", grantedAt),
+            new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null, null));
+    }
+
+    @Test
+    @DisplayName("Current roles name the admin who approved each grant by e-mail, read in one query; a self-service "
+        + "grant and an admin without e-mail have none")
+    void currentRolesNameApproversByEmail() {
+        User otherAdmin = new User();
+        otherAdmin.setId(2L);
+        RoleGrantEvent investorGrant = event("investor", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST);
+        investorGrant.setDecidedByUserId(1L);
+        RoleGrantEvent lenderGrant = event("lender", RoleGrantAction.GRANT, RoleGrantSource.SELF_SERVICE);
+        RoleGrantEvent realtorGrant = event("realtor", RoleGrantAction.GRANT, RoleGrantSource.REALTOR_LICENSE);
+        realtorGrant.setDecidedByUserId(2L);
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("investor", "lender", "realtor"));
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(realtorGrant, lenderGrant, investorGrant));
+        when(users.findAllById(any())).thenReturn(List.of(admin, otherAdmin));
+
+        List<HeldRoleDTO> held = service.currentRoles(7L);
+
+        verify(users).findAllById(Set.of(1L, 2L));
+        assertThat(held).extracting(HeldRoleDTO::role, HeldRoleDTO::grantedByUserId, HeldRoleDTO::grantedByEmail)
+            .containsExactly(
+                tuple("investor", 1L, "admin@test.invalid"),
+                tuple("lender", null, null),
+                tuple("realtor", 2L, null));
+    }
+
+    @Test
+    @DisplayName("Current roles: an unknown user is 404 without calling Keycloak; a Keycloak failure is passed on")
+    void currentRolesErrors() {
+        when(users.findById(99L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.currentRoles(99L))
+            .isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        verifyNoInteractions(keycloak);
+
+        when(keycloak.realmRoles("kc-7")).thenThrow(KeycloakRoleException.unavailable("down"));
+        assertThatThrownBy(() -> service.currentRoles(7L))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
+    private static RoleGrantEvent event(String role, RoleGrantAction action, RoleGrantSource source) {
+        RoleGrantEvent event = new RoleGrantEvent();
+        event.setUserId(7L);
+        event.setRole(role);
+        event.setAction(action);
+        event.setSource(source);
+        return event;
     }
 
     @Test

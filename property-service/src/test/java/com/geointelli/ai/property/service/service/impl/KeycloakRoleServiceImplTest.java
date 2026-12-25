@@ -65,6 +65,73 @@ class KeycloakRoleServiceImplTest {
     }
 
     @Test
+    @DisplayName("Realm roles: GET of the user's realm mappings with the token; every mapped role name is returned")
+    void realmRolesReadsMappings() {
+        expectToken("t1");
+        server.expect(once(), requestTo(MAPPING_URL)).andExpect(method(HttpMethod.GET))
+            .andExpect(header("Authorization", "Bearer t1"))
+            .andRespond(withSuccess("[" + ROLE_JSON + ",{\"id\":\"d\",\"name\":\"default-roles-geozentra\","
+                + "\"composite\":true},{\"id\":\"o\",\"name\":\"offline_access\",\"composite\":false}]",
+                MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(MAPPING_URL)).andExpect(header("Authorization", "Bearer t1"))
+            .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        assertThat(service.realmRoles("kc-123"))
+            .containsExactlyInAnyOrder("lender", "default-roles-geozentra", "offline_access");
+        assertThat(service.realmRoles("kc-123")).isEmpty();
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Realm roles: a user missing in Keycloak is 409; missing view-users (403) is 503, never the secret")
+    void realmRolesRefused() {
+        expectToken("t1");
+        server.expect(once(), requestTo(MAPPING_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(once(), requestTo(MAPPING_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThatThrownBy(() -> service.realmRoles("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                assertThat(e.getReason()).contains("no longer exists");
+            });
+        assertThatThrownBy(() -> service.realmRoles("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("view-users").doesNotContain("s3cret");
+            });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Realm roles with Keycloak unreachable are 503")
+    void realmRolesUnreachable() {
+        expectToken("t1");
+        server.expect(once(), requestTo(MAPPING_URL)).andRespond(withException(new IOException("connection refused")));
+
+        assertThatThrownBy(() -> service.realmRoles("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("could not be reached");
+            });
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Realm roles need a Keycloak id and role management on; Keycloak is not called otherwise")
+    void realmRolesPreconditions() {
+        assertThatThrownBy(() -> service.realmRoles(" ")).isInstanceOf(IllegalArgumentException.class);
+        properties.setEnabled(false);
+
+        assertThatThrownBy(() -> service.realmRoles("kc-123"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("not enabled");
+            });
+        server.verify();
+    }
+
+    @Test
     @DisplayName("Grant: client-credentials token, role lookup, then POST of the role to the user's realm mappings")
     void grantPostsRoleMapping() {
         expectToken("t1");

@@ -488,6 +488,30 @@ class RoleRequestServiceImplTest {
     }
 
     @Test
+    @DisplayName("A cancelled request names the applicant as the decider, by id and e-mail, in the admin views")
+    void cancelledRequestNamesApplicantAsDecider() {
+        RoleRequest row = pending("investor");
+        service.cancelMine(50L);
+        when(requests.findById(50L)).thenReturn(Optional.of(row));
+        when(requests.findByStatusOrderByIdDesc(eq(RoleRequestStatus.CANCELLED), any()))
+            .thenReturn(new PageImpl<>(List.of(row)));
+        when(users.findAllById(Set.of(7L))).thenReturn(List.of(applicant));
+
+        var read = service.get(50L);
+        var listed = service.list(RoleRequestStatus.CANCELLED, null, 0, 20).content();
+
+        assertThat(read.status()).isEqualTo(RoleRequestStatus.CANCELLED);
+        assertThat(read.decidedByUserId()).isEqualTo(7L);
+        assertThat(read.decidedByEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(read.applicantEmail()).isEqualTo("applicant@test.invalid");
+        assertThat(listed).singleElement().satisfies(item -> {
+            assertThat(item.decidedByUserId()).isEqualTo(7L);
+            assertThat(item.decidedByEmail()).isEqualTo("applicant@test.invalid");
+        });
+        verify(users, times(2)).findAllById(Set.of(7L));
+    }
+
+    @Test
     @DisplayName("The review queue checks paging and the role filter")
     void listValidation() {
         assertThatThrownBy(() -> service.list(null, null, -1, 20)).isInstanceOf(IllegalArgumentException.class);

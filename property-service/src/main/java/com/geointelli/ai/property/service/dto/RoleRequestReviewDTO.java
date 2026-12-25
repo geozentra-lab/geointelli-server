@@ -18,11 +18,13 @@ import com.geointelli.ai.property.service.entity.RoleRequestStatus;
  * @param decisionReason   the admin's reason; while PENDING, why a self-service role was not granted at once (the
  *                         applicant's e-mail address is not verified), otherwise null
  * @param decidedByUserId  deciding admin (the applicant for a cancellation); null while PENDING or for a
- *                         self-service grant
- * @param decidedByEmail   account e-mail of the user in decidedByUserId (SCRUM-239); null when decidedByUserId is
- *                         null or the account has none
+ *                         self-service grant. A REVOKED request keeps the admin who approved it: the admin who
+ *                         revoked the role is in the user's role grant history
+ *                         ({@code GET /api/admin/users/{userId}/role-grants}, the ADMIN_REVOCATION row)
+ * @param decidedByEmail   account e-mail of the user in decidedByUserId (SCRUM-239), so the approver for a REVOKED
+ *                         request; null when decidedByUserId is null or the account has none
  * @param createdAt        when it was requested
- * @param decidedAt        when it was decided; null while PENDING
+ * @param decidedAt        when it was decided (approved, for a REVOKED request); null while PENDING
  */
 @Schema(description = "A role request in the admin review queue")
 public record RoleRequestReviewDTO(Long id, Long userId, String applicantEmail, String role, RoleRequestStatus status,

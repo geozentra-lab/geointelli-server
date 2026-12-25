@@ -30,6 +30,7 @@ import com.geointelli.ai.property.service.advice.LenderExceptionHandler;
 import com.geointelli.ai.property.service.dto.*;
 import com.geointelli.ai.property.service.entity.LenderApplicationStage;
 import com.geointelli.ai.property.service.entity.User;
+import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.LenderApplicationImportService;
 import com.geointelli.ai.property.service.service.LenderApplicationService;
@@ -196,13 +197,58 @@ class LenderApplicationControllerTest {
             .andExpect(jsonPath("$.ownerUserId").value(7));
         when(organizations.list(7L)).thenReturn(List.of(organization));
         mvc.perform(get("/api/lender/organizations")).andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(1));
-        when(organizations.members(7L, 1L)).thenReturn(List.of(7L, 8L));
-        mvc.perform(get("/api/lender/organizations/1/members")).andExpect(status().isOk()).andExpect(jsonPath("$[1]").value(8));
+        when(organizations.members(7L, 1L)).thenReturn(List.of(
+            new LenderMemberDTO(7L, "o@bank.example", "O", "W", true),
+            new LenderMemberDTO(8L, "m@bank.example", "M", "B", false)));
+        mvc.perform(get("/api/lender/organizations/1/members")).andExpect(status().isOk())
+            .andExpect(jsonPath("$[1].userId").value(8));
         mvc.perform(post("/api/lender/organizations/1/members").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userId\":8}")).andExpect(status().isNoContent());
         mvc.perform(delete("/api/lender/organizations/1/members/8")).andExpect(status().isNoContent());
         verify(organizations).addMember(7L, 1L, 8L);
         verify(organizations).removeMember(7L, 1L, 8L);
+    }
+
+    @Test
+    void membersListGivesEmailAndNamesAndFlagsTheOwner() throws Exception {
+        when(organizations.members(7L, 3L)).thenReturn(List.of(
+            new LenderMemberDTO(7L, "owner@bank.example", "Olga", "Owner", true),
+            new LenderMemberDTO(95L, "colleague@bank.example", "Cleo", "Banks", false),
+            new LenderMemberDTO(96L, null, null, null, false)));
+
+        mvc.perform(get("/api/lender/organizations/3/members"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(3))
+            .andExpect(jsonPath("$[0].userId").value(7))
+            .andExpect(jsonPath("$[0].email").value("owner@bank.example"))
+            .andExpect(jsonPath("$[0].owner").value(true))
+            .andExpect(jsonPath("$[1].userId").value(95))
+            .andExpect(jsonPath("$[1].email").value("colleague@bank.example"))
+            .andExpect(jsonPath("$[1].firstName").value("Cleo"))
+            .andExpect(jsonPath("$[1].lastName").value("Banks"))
+            .andExpect(jsonPath("$[1].owner").value(false))
+            .andExpect(jsonPath("$[2].email").isEmpty())
+            .andExpect(jsonPath("$[1].keycloakUserId").doesNotExist());
+    }
+
+    @Test
+    void accountThatIsNotALenderIs409AndKeycloakDownIs503() throws Exception {
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "This account is not a lender account."))
+            .when(organizations).addMember(7L, 3L, 95L);
+        mvc.perform(post("/api/lender/organizations/3/members").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":95}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.message").value("This account is not a lender account."));
+
+        String unavailable =
+            "The account's lender role cannot be checked right now; nobody was added. Try again later.";
+        doThrow(KeycloakRoleException.unavailable(unavailable)).when(organizations).addMember(7L, 3L, 96L);
+        mvc.perform(post("/api/lender/organizations/3/members").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userId\":96}"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.status").value(503))
+            .andExpect(jsonPath("$.message").value(unavailable));
     }
 
     @ParameterizedTest

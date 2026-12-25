@@ -40,7 +40,7 @@ public class RealtorLicenseVerification extends AuditableEntity {
     private String licenseHolderName;
 
     /**
-     * Two-letter US state code; only FL is accepted for now. V37 made the column CHAR(2), so it is mapped as CHAR:
+     * Two-letter U.S. state, DC or territory code (any of them since SCRUM-252). V37 made the column CHAR(2), so it is mapped as CHAR:
      * as a plain String, ddl-auto=validate expects varchar(2) and refuses to start.
      */
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -95,7 +95,7 @@ public class RealtorLicenseVerification extends AuditableEntity {
     @Column(name = "decided_at")
     private Instant decidedAt;
 
-    /** Registry the admin consulted (for example the Florida DBPR licensee search). */
+    /** Registry the admin consulted (for example the Florida DBPR or New York DOS licensee search). */
     @Column(name = "registry_source", length = 200)
     private String registrySource;
 
