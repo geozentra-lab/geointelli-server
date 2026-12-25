@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -76,7 +78,7 @@ class ContactRequestServiceImplTest {
             String url = connection.getMetaData().getURL();
             assertTrue(url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/contacts_test"));
             for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
-                    "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","realtor_license_verifications",
+                    "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
             jdbc.execute("""
@@ -88,13 +90,17 @@ class ContactRequestServiceImplTest {
             // SCRUM-204: a contactable realtor is an active realtor (verified license valid today, role not revoked)
             jdbc.execute("""
                 CREATE TABLE realtor_license_verifications(id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
-                    status VARCHAR(20) NOT NULL, license_expiration_date DATE)
+                    status VARCHAR(20) NOT NULL, license_expiration_date DATE,
+                    licensing_state CHAR(2) NOT NULL DEFAULT 'FL')
                 """);
             jdbc.execute("""
                 CREATE TABLE role_grant_events(id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
                     role VARCHAR(20) NOT NULL, action VARCHAR(10) NOT NULL)
                 """);
-            jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY)");
+            // SCRUM-250: a property's state comes from its county
+            jdbc.execute("CREATE TABLE states(id BIGINT PRIMARY KEY, code VARCHAR(2) NOT NULL)");
+            jdbc.execute("CREATE TABLE counties(id BIGINT PRIMARY KEY, state_id BIGINT NOT NULL)");
+            jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY, county_id BIGINT)");
             jdbc.execute("CREATE TABLE addresses(id BIGINT PRIMARY KEY, property_id BIGINT, address VARCHAR(255), "
                 + "city VARCHAR(255))");
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V21__add_clients_leads_and_activity.sql"));
@@ -106,15 +112,17 @@ class ContactRequestServiceImplTest {
 
     @BeforeEach void setup() {
         for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
-                "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","realtor_license_verifications",
+                "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
             jdbc.update("DELETE FROM " + table);
         jdbc.update("INSERT INTO users(id,keycloak_user_id,persona,first_name) VALUES "
             + "(7,'requester','USER','User'),(8,'professional','REALTOR','Realtor'),(9,'outsider','REALTOR','Other')");
         // only 8 is an active realtor; 9 keeps the legacy REALTOR persona without a license, which no longer counts
         jdbc.update("INSERT INTO realtor_license_verifications(user_id,status,license_expiration_date) VALUES "
-            + "(8,'VERIFIED',CURRENT_DATE + 30),(9,'PENDING_REVIEW',NULL)");
-        jdbc.update("INSERT INTO properties VALUES(100)");
+            + "(8,'VERIFIED',?),(9,'PENDING_REVIEW',NULL)", today().plusDays(30));
+        jdbc.update("INSERT INTO states VALUES(1,'FL'),(2,'AZ')");
+        jdbc.update("INSERT INTO counties VALUES(10,1),(20,2)");
+        jdbc.update("INSERT INTO properties VALUES(100,10)");
         jdbc.update("INSERT INTO addresses(id,property_id,address,city) VALUES(1,100,' 13111 SW 82nd St ','Miami')");
         User professional = new User(); professional.setId(8L);
         when(currentUser.getCurrentUserEntity()).thenReturn(professional);
@@ -132,6 +140,8 @@ class ContactRequestServiceImplTest {
         return new PropertyContactRequest(r.propertyId(),r.professionalUserId(),r.contactName(),r.contactEmail(),null,message,true,r.consentVersion());
     }
     private long count(String table) { return jdbc.queryForObject("SELECT COUNT(*) FROM "+table,Long.class); }
+    /** The UTC day the service checks licenses on; CURRENT_DATE would follow the session's time zone. */
+    private static LocalDate today() { return LocalDate.now(ZoneOffset.UTC); }
     private void status(HttpStatus expected,Runnable action) {
         assertEquals(expected,assertThrows(ResponseStatusException.class,action::run).getStatusCode());
     }
@@ -208,11 +218,12 @@ class ContactRequestServiceImplTest {
     @Test void missingPropertyAndNonProfessionalDoNotCreateAnything() {
         jdbc.update("DELETE FROM properties");
         status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,request(),"one"));
-        jdbc.update("INSERT INTO properties VALUES(100)");
+        jdbc.update("INSERT INTO properties VALUES(100,10)");
         jdbc.update("INSERT INTO role_grant_events(user_id,role,action) VALUES (8,'realtor','GRANT'),(8,'realtor','REVOKE')");
         status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,request(),"one"));
         jdbc.update("DELETE FROM role_grant_events");
-        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=CURRENT_DATE - 1 WHERE user_id=8");
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=? WHERE user_id=8",
+            today().minusDays(1));
         status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,request(),"one"));
         jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=NULL WHERE user_id=8");
         jdbc.update("INSERT INTO role_grant_events(user_id,role,action) VALUES (8,'realtor','REVOKE'),(8,'realtor','GRANT')");
@@ -333,5 +344,78 @@ class ContactRequestServiceImplTest {
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM contact_request_outbox WHERE status='SENT'",Long.class));
         verify(broker,times(2)).publish(anyString(),anyString());
     }
-}
 
+    /**
+     * SCRUM-250 realtors beside 8 (FL): 10 AZ only, 11 FL and AZ, 12 an expired FL license and a valid AZ one, 13 a
+     * rejected FL license and a valid AZ one. Property 200 lies in Arizona, 300 has no county.
+     */
+    private void realtorsInSeveralStates() {
+        jdbc.update("INSERT INTO users(id,keycloak_user_id,first_name) VALUES "
+            + "(10,'az-only','AzOnly'),(11,'both','Both'),(12,'expired-fl','ExpiredFl'),(13,'rejected-fl','RejectedFl')");
+        jdbc.update("INSERT INTO realtor_license_verifications(user_id,status,license_expiration_date,licensing_state) VALUES "
+            + "(10,'VERIFIED',NULL,'AZ'),(11,'VERIFIED',?,'FL'),(11,'VERIFIED',NULL,'AZ'),"
+            + "(12,'VERIFIED',?,'FL'),(12,'VERIFIED',NULL,'AZ'),"
+            + "(13,'REJECTED',NULL,'FL'),(13,'VERIFIED',NULL,'AZ')", today(), today().minusDays(1));
+        jdbc.update("INSERT INTO properties VALUES(200,20),(300,NULL)");
+    }
+    private List<Long> ids(Long propertyId) {
+        return contacts.professionals(propertyId,0,20).content().stream().map(p -> p.id()).toList();
+    }
+    private PropertyContactRequest about(long propertyId,long professional) {
+        return new PropertyContactRequest(propertyId,professional,"Person","person@example.com",null,null,true,
+            request().consentVersion());
+    }
+
+    @Test void directoryForAPropertyListsOnlyRealtorsLicensedInItsState() {
+        realtorsInSeveralStates();
+        // Florida: never the AZ-only realtor, nor one whose only FL license expired or was rejected
+        assertEquals(List.of(11L,8L),ids(100L));
+        // Arizona: every valid AZ license, whatever happened to their FL license; not the FL-only realtor
+        assertEquals(List.of(13L,12L,11L,10L),ids(200L));
+        // without a property, every active realtor, as before
+        assertEquals(List.of(13L,12L,11L,10L,8L),ids(null));
+        assertEquals(5,contacts.professionals(0,20).totalElements());
+        // a property without a county has no known state: an empty page
+        var none=contacts.professionals(300L,0,20);
+        assertEquals(0,none.totalElements()); assertTrue(none.content().isEmpty());
+        // paging and the response shape are unchanged
+        var page=contacts.professionals(200L,1,2);
+        assertEquals(List.of(11L,10L),page.content().stream().map(p -> p.id()).toList());
+        assertEquals(4,page.totalElements()); assertEquals(2,page.totalPages());
+        assertEquals(1,page.page()); assertEquals(2,page.size());
+        assertEquals("Both",page.content().get(0).name());
+        // the existing active-realtor rules still apply: a revoked role drops 11 from both states
+        jdbc.update("INSERT INTO role_grant_events(user_id,role,action) VALUES (11,'realtor','REVOKE')");
+        assertEquals(List.of(8L),ids(100L));
+        assertEquals(List.of(13L,12L,10L),ids(200L));
+    }
+
+    @Test void directoryRejectsAnInvalidOrUnknownProperty() {
+        assertThrows(IllegalArgumentException.class,()->contacts.professionals(0L,0,20));
+        assertThrows(IllegalArgumentException.class,()->contacts.professionals(-1L,0,20));
+        status(HttpStatus.NOT_FOUND,()->contacts.professionals(999L,0,20));
+        assertThrows(IllegalArgumentException.class,()->contacts.professionals(100L,0,101));
+    }
+
+    @Test void submitRefusesARealtorNotLicensedInThePropertysState() {
+        realtorsInSeveralStates();
+        jdbc.update("INSERT INTO users(id,keycloak_user_id,first_name) VALUES (14,'inactive','Inactive')");
+        var inactive=assertThrows(ResponseStatusException.class,()->contacts.submit(7L,about(100,14),"inactive"));
+        // AZ-only realtor about a Florida property: the same answer as an inactive realtor
+        var azOnly=assertThrows(ResponseStatusException.class,()->contacts.submit(7L,about(100,10),"az-only"));
+        assertEquals(HttpStatus.NOT_FOUND,azOnly.getStatusCode());
+        assertEquals(inactive.getReason(),azOnly.getReason());
+        // FL license expired or rejected, valid only in AZ: refused for Florida
+        status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,about(100,12),"expired-fl"));
+        status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,about(100,13),"rejected-fl"));
+        // FL-only realtor about an Arizona property, and any realtor about a property without a county
+        status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,about(200,8),"fl-only"));
+        status(HttpStatus.NOT_FOUND,()->contacts.submit(7L,about(300,8),"no-county"));
+        assertEquals(0,count("property_contact_requests")); assertEquals(0,count("crm_leads"));
+        // a realtor licensed in both states can be contacted about either property
+        assertTrue(contacts.submit(7L,about(100,11),"both-fl").created());
+        assertTrue(contacts.submit(7L,about(200,11),"both-az").created());
+        assertTrue(contacts.submit(7L,about(200,12),"expired-fl-az").created());
+        assertEquals(3,count("property_contact_requests"));
+    }
+}

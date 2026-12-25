@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.Locale;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -72,9 +73,13 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         if (!users.isActiveRealtor(professional.getId(), LocalDate.now(ZoneOffset.UTC))
                 || professional.getKeycloakUserId() == null
                 || professional.getKeycloakUserId().isBlank()) throw professionalNotFound();
-        // One query checks that the property exists and reads the address the notification names
+        // One query checks that the property exists and reads its state and the address the notification names
         PropertyRepository.ContactAddressView address = properties.findContactAddress(value.propertyId())
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found"));
+        // licensed in the property's state (none without a county): otherwise the same answer as an inactive realtor
+        String state = address.getStateCode();
+        if (state == null || !users.isActiveRealtorLicensedIn(professional.getId(), state, LocalDate.now(ZoneOffset.UTC)))
+            throw professionalNotFound();
         Instant submittedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         PropertyContact contact = new PropertyContact();
         contact.setRequesterUserId(requester);
@@ -119,10 +124,21 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     }
 
     @Override
-    public CrmPageDTO<ContactProfessionalDTO> professionals(int page, int size) {
+    public CrmPageDTO<ContactProfessionalDTO> professionals(Long propertyId, int page, int size) {
         Pageable requested = validation.page(page, size);
-        var result = users.findActiveRealtors(LocalDate.now(ZoneOffset.UTC),
-            PageRequest.of(requested.getPageNumber(), requested.getPageSize()));
+        Pageable unsorted = PageRequest.of(requested.getPageNumber(), requested.getPageSize());
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Page<User> result;
+        if (propertyId == null) {
+            result = users.findActiveRealtors(today, unsorted);
+        } else {
+            if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
+            if (!properties.existsById(propertyId))
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
+            // SCRUM-250: a property without a county has no known state, so no realtor can be shown as licensed there
+            String state = properties.findStateCode(propertyId).orElse(null);
+            result = state == null ? Page.empty(unsorted) : users.findActiveRealtorsLicensedIn(state, today, unsorted);
+        }
         var content = result.map(user -> {
             String name = ((user.getFirstName() == null ? "" : user.getFirstName()) + " "
                 + (user.getLastName() == null ? "" : user.getLastName())).trim();

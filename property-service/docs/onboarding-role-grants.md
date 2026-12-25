@@ -145,6 +145,46 @@ role, not the persona: a user is listed and contactable while they have a VERIFI
 GeoZentra has not revoked their realtor role since. A pending, rejected or expired license, or an admin revocation,
 removes them.
 
+### Licensed in the property's state (SCRUM-250)
+
+A realtor may only represent clients in a state where they hold a license, and the license records that state
+(`realtor_license_verifications.licensing_state`). The property's state comes from its county: `properties.county_id`,
+then `counties.state_id`, then `states.code`.
+
+`GET /api/contact-requests/professionals` takes an optional `propertyId`:
+
+| Request | Answer |
+|---|---|
+| no `propertyId` | every active realtor, as before |
+| `propertyId` of a property in a state | only the active realtors with a VERIFIED license valid today **in that state** |
+| `propertyId` of a property without a county | **an empty page** (200): its state is unknown, so no realtor can be shown as licensed there |
+| unknown `propertyId` | 404 `Property not found` |
+| `propertyId` 0, negative or not a number | 400 |
+
+Paging, the order (newest ID first) and the response (`content` of `id` and `name`, `page`, `size`, `totalElements`,
+`totalPages`) are unchanged.
+
+```
+GET /api/contact-requests/professionals?propertyId=2&page=0&size=20
+```
+
+The state is checked **on the same license** as the other rules: one license must be VERIFIED, valid today and issued
+for the property's state. An expired or rejected Florida license next to a valid Arizona one does not list the realtor
+for a Florida property. A realtor licensed in two states appears for properties in both. The existing rules still
+apply: a revoked realtor role removes the realtor everywhere.
+
+`POST /api/contact-requests` refuses a request about a property when the chosen realtor holds no such license in the
+property's state, or when the property has no county: 404 `Professional not found`, the same answer as for an
+inactive realtor, so the check can't be used to find out where someone is licensed. It runs after the existing checks
+(an unknown property still answers 404 `Property not found`); nothing is created.
+
+The rule is `UserRepository.ACTIVE_REALTOR_IN_STATE` (`findActiveRealtorsLicensedIn`, `isActiveRealtorLicensedIn`).
+The list reads the state with `PropertyRepository.findStateCode`; a contact request reads it in the query that already
+checks the property and reads its address (`PropertyRepository.findContactAddress`, `stateCode`), so it adds no
+property query. No migration. Tests: `ContactRequestServiceImplTest` (PostgreSQL, opt-in with
+`-Dcontact.test.url=jdbc:postgresql://127.0.0.1:<port>/contacts_test`), `ContactRequestEventPayloadTest` and
+`ContactAddressLookupTest`. Postman: folder 8 of `SCRUM-204-onboarding-role-grants.postman_collection.json`.
+
 ## User endpoints (any signed-in account; 401 without a token)
 
 ### `GET /api/users/me/entitlements` (SCRUM-94, changed)
@@ -374,7 +414,7 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 |---|---|
 | Migration | `db/migration/V50__add_onboarding_role_grants.sql` |
 | Entities | `RoleRequest`, `RoleRequestStatus`, `RoleGrantEvent`, `RoleGrantAction`, `RoleGrantSource`; `User.onboardingCompletedAt` (`User.persona` kept, unused) |
-| Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`) |
+| Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`), `findActiveRealtorsLicensedIn` / `isActiveRealtorLicensedIn` and `PropertyRepository.findStateCode` / `findContactAddress` state code (SCRUM-250) |
 | Services | `KeycloakRoleService(Impl)`, `RoleGrantService(Impl)`, `RoleRequestService(Impl)`, `OnboardingService(Impl)` (one role per account, onboarding state); changes in `RealtorLicenseReviewServiceImpl`, `RealtorLicenseVerificationServiceImpl`, `ContactRequestServiceImpl`, `UserProfileServiceImpl`, `UserEntitlementServiceImpl` |
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
 | DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now) |

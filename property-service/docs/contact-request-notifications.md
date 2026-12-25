@@ -32,7 +32,9 @@ The envelope is unchanged. The payload gains two optional fields; everything els
 
 - Both fields are null when the property has no address row, and each is null when its column is empty or blank.
 - They are read in the query that already checked that the property exists (`PropertyRepository.findContactAddress`,
-  a `LEFT JOIN` from `properties` to `addresses`), so a request makes no extra query.
+  a `LEFT JOIN` from `properties` to `addresses`), so a request makes no extra query. The same query reads the
+  property's state through its county (`stateCode`), in which the chosen realtor must be licensed
+  (see `onboarding-role-grants.md`).
 - They are frozen in the outbox event at submission: a later address change does not change a sent or retried event.
 - `eventVersion` stays 1. The fields are additive: notification-service reads events with a mapper that ignores
   unknown fields, and a field that is missing is read as null. They are display text only: a missing, blank or
