@@ -57,6 +57,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ListingImportServiceImpl implements ListingImportService {
 
     static final String TABLE = "listings";
+    /** The asking-price and status history (V72, SCRUM-122), written by every import. */
+    static final String OBSERVATIONS_TABLE = "listing_observations";
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_FILE_NAME = 200;
 
@@ -119,6 +121,11 @@ public class ListingImportServiceImpl implements ListingImportService {
                     + " table");
         }
         requireTable();
+        // without the history table a price change would be overwritten and lost: refuse rather than lose it
+        if (!scopes.hasTable(OBSERVATIONS_TABLE)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "The table " + OBSERVATIONS_TABLE + " is missing: apply migration V72 first");
+        }
 
         String code = source.getCode();
         if (!running.add(code)) {
@@ -234,6 +241,8 @@ public class ListingImportServiceImpl implements ListingImportService {
             long importId = listings.insertImport(counted, json(reasons));
             listings.insert(code, inserts, collectedAt, importId, now);
             listings.update(code, updates, collectedAt, importId, now);
+            // price and status changes go to the history in the same transaction (SCRUM-122)
+            listings.observe(importId, now);
             listings.confirm(confirmed, collectedAt);
             listings.markSeen(seen, collectedAt);
             return new ListingImportResultDTO(importId, counted.sourceCode(), counted.fileName(),
