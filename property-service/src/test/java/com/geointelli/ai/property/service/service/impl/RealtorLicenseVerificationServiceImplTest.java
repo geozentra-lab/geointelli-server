@@ -14,6 +14,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -27,7 +31,7 @@ import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationR
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 
-/** License submission and the one professional role per account rule (SCRUM-204). */
+/** License submission, the one professional role per account rule (SCRUM-204), and the state and number rules (SCRUM-252). */
 class RealtorLicenseVerificationServiceImplTest {
 
     private final RealtorLicenseVerificationRepository verifications = mock(RealtorLicenseVerificationRepository.class);
@@ -82,5 +86,51 @@ class RealtorLicenseVerificationServiceImplTest {
         assertThat(saved.status().name()).isEqualTo("PENDING_REVIEW");
         verify(accountRoles).requireNoOtherProfessionalRole(eq(user), eq("realtor"), anySet());
         verify(accountRoles).markCompleted(user);
+    }
+
+    private RealtorLicenseSubmissionRequest withStateAndNumber(String state, String number) {
+        return new RealtorLicenseSubmissionRequest("Ann Agent", state, number, null, null, null);
+    }
+
+    @ParameterizedTest(name = "state {0}, number \"{1}\" is saved as {2} / {3}")
+    @CsvSource(delimiter = '|', value = {
+        "NY|10401234567|NY|10401234567",
+        "pr|PR-123|PR|PR-123",
+        " tx |0123456|TX|0123456",
+        "DC|BK-12.345|DC|BK-12.345",
+        "CA|' SL 123 '|CA|SL 123"})
+    @DisplayName("Any U.S. state, DC or territory and a well-formed number are accepted and saved upper-cased and trimmed")
+    void anyStateAccepted(String state, String number, String savedState, String savedNumber) {
+        service.submit(withStateAndNumber(state, number));
+
+        ArgumentCaptor<RealtorLicenseVerification> row = ArgumentCaptor.forClass(RealtorLicenseVerification.class);
+        verify(verifications).saveAndFlush(row.capture());
+        assertThat(row.getValue().getLicensingState()).isEqualTo(savedState);
+        assertThat(row.getValue().getLicenseNumber()).isEqualTo(savedNumber);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ZZ", "XX", "zz"})
+    @DisplayName("A code that is not a U.S. state, district or territory is refused (400); nothing is saved")
+    void unknownStateRefused(String state) {
+        assertThatThrownBy(() -> service.submit(withStateAndNumber(state, "SL123")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("licensingState " + state.toUpperCase() + " is not a U.S. state, district or territory code");
+
+        verify(verifications, never()).saveAndFlush(any());
+        verify(accountRoles, never()).markCompleted(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "SL-ABC", "...", "SL#123", "12/34", "SL_123", "12\t34", "SL123!"})
+    @DisplayName("A license number with no digit or a forbidden character is refused (400); nothing is saved")
+    void badLicenseNumberRefused(String number) {
+        assertThatThrownBy(() -> service.submit(withStateAndNumber("NY", number)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("licenseNumber may contain only letters, digits, spaces, hyphens and periods, "
+                + "and must contain at least one digit");
+
+        verify(verifications, never()).saveAndFlush(any());
+        verify(accountRoles, never()).markCompleted(any());
     }
 }

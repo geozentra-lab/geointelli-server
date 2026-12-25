@@ -47,6 +47,7 @@ class PropertyListingServiceImplTest {
     void tablesInstalled() {
         when(scopes.hasTable("listings")).thenReturn(true);
         when(scopes.hasTable("listing_property_matches")).thenReturn(true);
+        when(scopes.hasTable("listing_observations")).thenReturn(true);
     }
 
     private static PropertyListingsDTO.CurrentListing current() {

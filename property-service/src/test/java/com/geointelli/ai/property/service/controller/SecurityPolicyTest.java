@@ -135,6 +135,7 @@ class SecurityPolicyTest {
             "GET,/api/admin/realtor-license-verifications", "POST,/api/admin/realtor-license-verifications/7/approve",
             "GET,/api/admin/role-requests", "POST,/api/admin/role-requests/7/approve",
             "POST,/api/admin/role-requests/7/reject", "GET,/api/admin/users/7/role-grants",
+            "GET,/api/admin/users/7/roles",
             "POST,/api/admin/users/7/roles/lender/revoke", "POST,/api/admin/role-grants/realtor-license-expiry",
             "GET,/api/admin/users?email=a@b.co", "GET,/api/admin/users/search?q=da" })
     void operationsRequireAdminIncludingLegacyRoutes(String method, String path) throws Exception {
@@ -145,6 +146,19 @@ class SecurityPolicyTest {
         }
         mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer admin"))
                 .andExpect(status().isOk());
+    }
+
+    /** SCRUM-251: a realtor's own service ZIPs; admins and the other roles have none. */
+    @ParameterizedTest
+    @CsvSource({ "GET,/api/realtors/me/service-zips", "PUT,/api/realtors/me/service-zips" })
+    void serviceZipsAreForTheRealtorRoleOnly(String method, String path) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
+        mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer realtor"))
+                .andExpect(status().isOk());
+        for (String token : List.of("user", "investor", "lender", "admin", "persona-only", "malformed")) {
+            mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
     }
 
     @Test

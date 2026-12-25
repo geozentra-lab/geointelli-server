@@ -5,7 +5,8 @@ SCRUM-39 "Realtor Workspace"). The admin side (list pending, approve, reject) is
 in `realtor-license-review.md`; it builds on the same table.
 
 A signed-in user who works as a real estate agent submits the details of their license. GeoZentra
-checks the state registry (for Florida, the DBPR licensee search) and records a decision. The user
+checks the registry of the licensing state by hand (for example the Florida DBPR or New York DOS licensee
+search) and records a decision. The user
 can read their status at any time and, after a rejection, submit corrected details as a new record.
 
 Since SCRUM-204 the submission is the realtor choice of the onboarding page: it marks the page as answered, and
@@ -50,8 +51,8 @@ Body:
 | Field | Type | Rule |
 |-------|------|------|
 | `licenseHolderName` | string | required, 1 to 160 characters, trimmed |
-| `licensingState` | string | required, two letters, upper-cased; only `FL` is accepted today |
-| `licenseNumber` | string | required, 1 to 40 characters, trimmed; no format check (the registry check decides) |
+| `licensingState` | string | required, two letters, upper-cased; any U.S. state, DC or territory code (56 codes, for example `FL`, `NY`, `PR`); an unknown code such as `ZZ` gives 400 (SCRUM-252) |
+| `licenseNumber` | string | required, 1 to 40 characters, trimmed; only letters, digits, spaces, hyphens and periods, with at least one digit (SCRUM-252); the registry check decides whether the number exists |
 | `licenseExpirationDate` | date `yyyy-MM-dd` | optional; from today (UTC) to 9999-12-31 |
 | `brokerageName` | string | optional, max 160; blank becomes null |
 | `workEmail` | string | optional, valid e-mail, max 254; an empty string becomes null, spaces only are an invalid e-mail |
@@ -61,7 +62,7 @@ Responses:
 | Status | When |
 |--------|------|
 | 201 | created; body is the submission (see below), `Location: /api/users/me/realtor-license` |
-| 400 | missing or invalid field, unsupported state, expiration date in the past or after 9999-12-31, unreadable JSON, a value the database cannot store (for example a NUL character) |
+| 400 | missing or invalid field, unknown state code, license number with a forbidden character or no digit, expiration date in the past or after 9999-12-31, unreadable JSON, a value the database cannot store (for example a NUL character) |
 | 401 | no bearer token |
 | 409 | the user already has a PENDING_REVIEW submission, or a VERIFIED one whose license has not expired (also when two submissions race) |
 
@@ -155,12 +156,14 @@ the request description, that rejects user A's pending row the way the admin end
 | 05 | GET /api/users/me | 200, `realtorLicenseStatus` = PENDING_REVIEW, no `persona` (SCRUM-204) |
 | 06 | POST again while pending | 409 |
 | 07 | POST missing required fields | 400, message names the fields |
-| 08 | POST state `NY` | 400 |
+| 08 | POST state `ZZ` | 400, message names `ZZ` |
+| 08b | POST license number `abc` (no digit) | 400, message explains the number rule |
+| 08c | POST license number `SL#123` (forbidden sign) | 400, message explains the number rule |
 | 09 | POST expiration date in the past | 400 |
 | 10 | POST invalid e-mail | 400 |
 | 11 | POST without token | 401 |
 | 12 | GET latest as user B | 404 (B does not see A's submission) |
 | 13 | GET history as user B | 200, `[]` |
 | 14 | (after the SQL rejection) GET latest | 200, status REJECTED, `rejectionReason` filled |
-| 15 | POST corrected submission after rejection | 201, new id, PENDING_REVIEW |
+| 15 | POST corrected submission after rejection, as a New York license (`ny`, ` 10401234567 `) | 201, new id, PENDING_REVIEW, saved as `NY` / `10401234567` |
 | 16 | GET history | 200, two rows, newest first, the old one still REJECTED |

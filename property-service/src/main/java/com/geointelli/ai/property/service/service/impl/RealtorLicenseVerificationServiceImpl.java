@@ -7,7 +7,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -24,6 +24,7 @@ import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationR
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.RealtorLicenseVerificationService;
+import com.geointelli.ai.property.service.util.UsStates;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -34,8 +35,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional
 public class RealtorLicenseVerificationServiceImpl implements RealtorLicenseVerificationService {
-    /** States whose registry the team can check today; extend when another registry is supported. */
-    private static final Set<String> SUPPORTED_STATES = Set.of("FL");
+    /**
+     * License number format (SCRUM-252): letters, digits, spaces, hyphens and periods, with at least one digit.
+     * State formats differ (FL "SL3456789", CA "01234567", NY "10401234567"), so only this common shape is checked.
+     */
+    private static final Pattern LICENSE_NUMBER = Pattern.compile("^(?=.*\\d)[A-Za-z0-9 .\\-]+$");
     /** Latest accepted expiration date: a four-digit year (yyyy-MM-dd), which PostgreSQL can always store. */
     private static final LocalDate MAX_EXPIRATION_DATE = LocalDate.of(9999, 12, 31);
 
@@ -49,8 +53,14 @@ public class RealtorLicenseVerificationServiceImpl implements RealtorLicenseVeri
         User user = currentUser.getCurrentUserEntity();
         Long owner = user.getId();
         String state = request.licensingState().trim().toUpperCase(Locale.ROOT);
-        if (!SUPPORTED_STATES.contains(state)) {
-            throw new IllegalArgumentException("licensingState " + state + " is not supported; supported: " + SUPPORTED_STATES);
+        // any U.S. state, DC or territory code is accepted (SCRUM-252); an admin checks the license by hand
+        if (!UsStates.isCode(state)) {
+            throw new IllegalArgumentException("licensingState " + state + " is not a U.S. state, district or territory code");
+        }
+        String licenseNumber = request.licenseNumber().trim();
+        if (!LICENSE_NUMBER.matcher(licenseNumber).matches()) {
+            throw new IllegalArgumentException("licenseNumber may contain only letters, digits, spaces, hyphens and "
+                + "periods, and must contain at least one digit");
         }
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         if (request.licenseExpirationDate() != null && request.licenseExpirationDate().isBefore(today)) {
@@ -74,7 +84,7 @@ public class RealtorLicenseVerificationServiceImpl implements RealtorLicenseVeri
         row.setUserId(owner);
         row.setLicenseHolderName(request.licenseHolderName().trim());
         row.setLicensingState(state);
-        row.setLicenseNumber(request.licenseNumber().trim());
+        row.setLicenseNumber(licenseNumber);
         row.setLicenseExpirationDate(request.licenseExpirationDate());
         row.setBrokerageName(blankToNull(request.brokerageName()));
         row.setWorkEmail(blankToNull(request.workEmail()));

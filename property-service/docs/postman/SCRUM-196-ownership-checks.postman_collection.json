@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SCRUM-196 Ownership and organization checks",
-    "description": "Manual allow / deny checks for record-level access. See docs/ownership-checks.md. Run the folders in order with the Collection Runner. Needs a running property-service (baseUrl), a Keycloak realm (keycloakUrl, clientIdKc) and five accounts that have signed in to GeoZentra once: lender A (creates an organization), lender B (another lender, never a member of A's organization), lender M (A's colleague; emailM is its email), investor IA and investor IB. idFull is an existing property id. Folder 4 also needs at least one active realtor (the contact request goes to the first one listed) and, for the role request checks, a role request of lender A (the request that gave A its role); without them those requests are skipped. Every run creates new records, so the collection can be repeated. Passwords are left empty: set them in your local environment and never commit them.",
+    "description": "Manual allow / deny checks for record-level access. See docs/ownership-checks.md. Run the folders in order with the Collection Runner. Needs a running property-service (baseUrl), a Keycloak realm (keycloakUrl, clientIdKc) and five accounts that have signed in to GeoZentra once: lender A (creates an organization), lender B (another lender, never a member of A's organization), lender M (A's colleague; emailM is its email), investor IA and investor IB. IA holds investor, not lender: folder 1 checks that A cannot add it to the organization (409). idFull is an existing property id. Folder 4 also needs at least one active realtor (the contact request goes to the first one listed) and, for the role request checks, a role request of lender A (the request that gave A its role); without them those requests are skipped. Every run creates new records, so the collection can be repeated. Passwords are left empty: set them in your local environment and never commit them.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -99,6 +99,10 @@
     },
     {
       "key": "userIdM",
+      "value": ""
+    },
+    {
+      "key": "userIdIA",
       "value": ""
     },
     {
@@ -810,6 +814,86 @@
           }
         },
         {
+          "name": "IA's own account: id kept",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('userIdIA', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenIA}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Refused: A adds investor IA: 409, not a lender account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409', () => pm.response.to.have.status(409));",
+                  "pm.test('not a lender account', () => pm.expect(pm.response.json().message).to.eql('This account is not a lender account.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenA}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/lender/organizations/{{organizationA}}/members",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "lender",
+                "organizations",
+                "{{organizationA}}",
+                "members"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"userId\":{{userIdIA}}}"
+            }
+          }
+        },
+        {
           "name": "A adds M: 204",
           "event": [
             {
@@ -854,7 +938,7 @@
           }
         },
         {
-          "name": "A lists the members: owner and M",
+          "name": "A lists the members: owner first, then M, with emails; IA not listed",
           "event": [
             {
               "listen": "test",
@@ -862,7 +946,12 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.test('M is a member', () => pm.expect(pm.response.json()).to.include(Number(pm.collectionVariables.get('userIdM'))));"
+                  "const team = pm.response.json();",
+                  "const m = team.find(p => p.userId === Number(pm.collectionVariables.get('userIdM')));",
+                  "pm.test('the owner first, flagged owner', () => { pm.expect(team[0].owner).to.eql(true); pm.expect(team.filter(p => p.owner)).to.have.lengthOf(1); });",
+                  "pm.test('M is a member with its email', () => { pm.expect(m).to.be.an('object'); pm.expect(m.owner).to.eql(false); pm.expect(m.email.toLowerCase()).to.eql(String(pm.collectionVariables.get('emailM')).toLowerCase()); });",
+                  "pm.test('every entry has userId, email, firstName, lastName and owner', () => team.forEach(p => pm.expect(p).to.have.all.keys('userId', 'email', 'firstName', 'lastName', 'owner')));",
+                  "pm.test('IA was not added', () => pm.expect(team.map(p => p.userId)).to.not.include(Number(pm.collectionVariables.get('userIdIA'))));"
                 ]
               }
             }
