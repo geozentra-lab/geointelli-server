@@ -2,8 +2,11 @@ package com.geointelli.ai.property.service.service.impl;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -80,7 +83,13 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     @Transactional(readOnly = true)
     public List<RoleGrantEventDTO> history(Long userId) {
         requireUser(userId);
-        return events.findByUserIdOrderByIdDesc(userId).stream().map(RoleGrantServiceImpl::toDTO).toList();
+        List<RoleGrantEvent> rows = events.findByUserIdOrderByIdDesc(userId);
+        // SCRUM-239: one query for the e-mails of every deciding admin in the history
+        Map<Long, String> emails = EmailsByUserId.byId(users,
+            rows.stream().map(RoleGrantEvent::getDecidedByUserId).toList());
+        return rows.stream()
+            .map(event -> toDTO(event, EmailsByUserId.of(emails, event.getDecidedByUserId())))
+            .toList();
     }
 
     @Override
@@ -89,8 +98,14 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         User user = requireUser(userId);
         Set<String> held = keycloak.realmRoles(user.getKeycloakUserId());
         List<RoleGrantEvent> newestFirst = events.findByUserIdOrderByIdDesc(userId);
-        return KeycloakRoleService.MANAGED_ROLES.stream().filter(held::contains).sorted()
-            .map(heldRole -> toHeldRole(heldRole, newestFirst)).toList();
+        List<String> roles = KeycloakRoleService.MANAGED_ROLES.stream().filter(held::contains).sorted().toList();
+        // the grant each held role came from; a role assigned in the Keycloak console has none
+        Map<String, RoleGrantEvent> grants = new HashMap<>();
+        roles.forEach(heldRole -> currentGrant(heldRole, newestFirst).ifPresent(grant -> grants.put(heldRole, grant)));
+        // one query for the e-mails of the admins who approved those grants
+        Map<Long, String> emails = EmailsByUserId.byId(users,
+            grants.values().stream().map(RoleGrantEvent::getDecidedByUserId).toList());
+        return roles.stream().map(heldRole -> toHeldRole(heldRole, grants.get(heldRole), emails)).toList();
     }
 
     @Override
@@ -103,7 +118,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("reason is required");
         }
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         User user = requireUser(userId);
         requireHeld(user, normalized);
         // the role request that gave the role, if it came from one (realtor roles come from a license)
@@ -115,7 +131,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             request.setStatus(RoleRequestStatus.REVOKED);
             requests.save(request);
         });
-        return toDTO(event);
+        // the deciding admin is the current user: their e-mail is already loaded
+        return toDTO(event, admin.getEmail());
     }
 
     @Override
@@ -172,13 +189,19 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         }
     }
 
-    /** The role with its grant when GeoZentra's latest record of it is a grant, else as assigned in Keycloak. */
-    private static HeldRoleDTO toHeldRole(String role, List<RoleGrantEvent> newestFirst) {
+    /** GeoZentra's latest record of the role when it is a grant; empty when there is none or it is a revocation. */
+    private static Optional<RoleGrantEvent> currentGrant(String role, List<RoleGrantEvent> newestFirst) {
         return newestFirst.stream().filter(event -> role.equals(event.getRole())).findFirst()
-            .filter(latest -> latest.getAction() == RoleGrantAction.GRANT)
-            .map(grant -> new HeldRoleDTO(role, grant.getSource().name(), grant.getSourceId(), grant.getReason(),
-                grant.getDecidedByUserId(), grant.getCreatedAt()))
-            .orElseGet(() -> new HeldRoleDTO(role, HeldRoleDTO.KEYCLOAK, null, null, null, null));
+            .filter(latest -> latest.getAction() == RoleGrantAction.GRANT);
+    }
+
+    /** The role with its grant and the e-mail of the approving admin, or as assigned in Keycloak without a grant. */
+    private static HeldRoleDTO toHeldRole(String role, RoleGrantEvent grant, Map<Long, String> emails) {
+        if (grant == null) {
+            return new HeldRoleDTO(role, HeldRoleDTO.KEYCLOAK, null, null, null, null, null);
+        }
+        return new HeldRoleDTO(role, grant.getSource().name(), grant.getSourceId(), grant.getReason(),
+            grant.getDecidedByUserId(), EmailsByUserId.of(emails, grant.getDecidedByUserId()), grant.getCreatedAt());
     }
 
     /**
@@ -205,9 +228,9 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User " + userId + " not found"));
     }
 
-    static RoleGrantEventDTO toDTO(RoleGrantEvent event) {
+    static RoleGrantEventDTO toDTO(RoleGrantEvent event, String decidedByEmail) {
         return new RoleGrantEventDTO(event.getId(), event.getUserId(), event.getRole(), event.getAction(),
-            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(),
+            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(), decidedByEmail,
             event.getCreatedAt());
     }
 }

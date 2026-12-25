@@ -53,7 +53,8 @@ public interface RoleGrantService {
      * The roles GeoZentra manages (investor, realtor, lender) that the user holds in Keycloak now, by name. Each comes
      * with the grant GeoZentra recorded for it when the latest record of that role is a grant, or with the source
      * {@link HeldRoleDTO#KEYCLOAK} otherwise (no record, or a revocation followed by an assignment in the Keycloak
-     * console). Other realm roles (admin, the realm's default roles) are left out.
+     * console). A grant names the admin who approved it by id and account e-mail; the e-mails of all listed grants are
+     * read in one query. Other realm roles (admin, the realm's default roles) are left out.
      *
      * @param userId the user
      * @return the held roles; empty when the user holds none of them

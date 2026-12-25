@@ -43,8 +43,9 @@ class AdminRoleGrantControllerTest {
     @DisplayName("Current roles: each role with its source; the grant fields are null for a role assigned in Keycloak")
     void currentRoles() throws Exception {
         when(roleGrants.currentRoles(96L)).thenReturn(List.of(
-            new HeldRoleDTO("investor", "ROLE_REQUEST", 12L, "NMLS checked", 1L, Instant.parse("2026-11-25T10:00:00Z")),
-            new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null)));
+            new HeldRoleDTO("investor", "ROLE_REQUEST", 12L, "NMLS checked", 1L, "admin@test.invalid",
+                Instant.parse("2026-11-25T10:00:00Z")),
+            new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null, null)));
 
         mockMvc.perform(get(ROLES_URL, 96))
             .andExpect(status().isOk())
@@ -54,12 +55,14 @@ class AdminRoleGrantControllerTest {
             .andExpect(jsonPath("$[0].sourceId").value(12))
             .andExpect(jsonPath("$[0].reason").value("NMLS checked"))
             .andExpect(jsonPath("$[0].grantedByUserId").value(1))
+            .andExpect(jsonPath("$[0].grantedByEmail").value("admin@test.invalid"))
             .andExpect(jsonPath("$[0].grantedAt").value("2026-11-25T10:00:00Z"))
             .andExpect(jsonPath("$[1].role").value("lender"))
             .andExpect(jsonPath("$[1].source").value("KEYCLOAK"))
             .andExpect(jsonPath("$[1].sourceId").value(nullValue()))
             .andExpect(jsonPath("$[1].reason").value(nullValue()))
             .andExpect(jsonPath("$[1].grantedByUserId").value(nullValue()))
+            .andExpect(jsonPath("$[1].grantedByEmail").value(nullValue()))
             .andExpect(jsonPath("$[1].grantedAt").value(nullValue()));
     }
 
@@ -101,7 +104,7 @@ class AdminRoleGrantControllerTest {
     void revokeKeycloakOnlyRole() throws Exception {
         when(roleGrants.revokeByAdmin(96L, "lender", "Assigned by mistake")).thenReturn(new RoleGrantEventDTO(31L,
             96L, "lender", RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION, null, "Assigned by mistake", 1L,
-            Instant.parse("2026-12-20T09:00:00Z")));
+            "admin@test.invalid", Instant.parse("2026-12-20T09:00:00Z")));
 
         mockMvc.perform(post(REVOKE_URL, 96, "lender").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reason\":\"Assigned by mistake\"}"))
@@ -109,7 +112,8 @@ class AdminRoleGrantControllerTest {
             .andExpect(jsonPath("$.role").value("lender"))
             .andExpect(jsonPath("$.action").value("REVOKE"))
             .andExpect(jsonPath("$.source").value("ADMIN_REVOCATION"))
-            .andExpect(jsonPath("$.decidedByUserId").value(1));
+            .andExpect(jsonPath("$.decidedByUserId").value(1))
+            .andExpect(jsonPath("$.decidedByEmail").value("admin@test.invalid"));
     }
 
     @Test

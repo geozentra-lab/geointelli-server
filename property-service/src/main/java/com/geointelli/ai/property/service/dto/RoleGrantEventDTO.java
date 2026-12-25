@@ -16,9 +16,12 @@ import com.geointelli.ai.property.service.entity.RoleGrantSource;
  * @param sourceId        id of the deciding record (role request or realtor license); null when there is none
  * @param reason          why
  * @param decidedByUserId admin who decided; null for automatic decisions
+ * @param decidedByEmail  account e-mail of that admin (SCRUM-239); null for automatic decisions or when the account
+ *                        has none
  * @param createdAt       when GeoZentra changed the role in Keycloak
  */
 @Schema(description = "One realm role grant or revocation done by GeoZentra")
 public record RoleGrantEventDTO(Long id, Long userId, String role, RoleGrantAction action, RoleGrantSource source,
-                                Long sourceId, String reason, Long decidedByUserId, Instant createdAt) {
+                                Long sourceId, String reason, Long decidedByUserId, String decidedByEmail,
+                                Instant createdAt) {
 }

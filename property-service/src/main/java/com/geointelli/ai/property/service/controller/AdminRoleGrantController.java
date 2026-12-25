@@ -39,9 +39,9 @@ public class AdminRoleGrantController {
         + "mapped to the user in Keycloak now, ordered by role: role, source (ROLE_REQUEST, SELF_SERVICE or "
         + "REALTOR_LICENSE from the grant GeoZentra recorded, or KEYCLOAK when the role was assigned in the Keycloak "
         + "console and GeoZentra has no current grant record) and, for a recorded grant, sourceId, reason, "
-        + "grantedByUserId and grantedAt. Each listed role can be revoked. admin and the realm's default roles are "
-        + "left out; an empty array when the user holds none. 404 unknown user, 409 the user no longer exists in "
-        + "Keycloak, 503 role management off, or Keycloak refuses or cannot be reached.")
+        + "grantedByUserId, grantedByEmail and grantedAt. Each listed role can be revoked. admin and the realm's "
+        + "default roles are left out; an empty array when the user holds none. 404 unknown user, 409 the user no "
+        + "longer exists in Keycloak, 503 role management off, or Keycloak refuses or cannot be reached.")
     public List<HeldRoleDTO> currentRoles(@PathVariable Long userId) {
         return roleGrants.currentRoles(userId);
     }
@@ -49,8 +49,9 @@ public class AdminRoleGrantController {
     @GetMapping("/users/{userId}/role-grants")
     @Operation(summary = "Role grant history of a user", description = "Every grant and revocation GeoZentra did for "
         + "this user, newest first: role, action, source (ROLE_REQUEST, SELF_SERVICE, REALTOR_LICENSE, "
-        + "ADMIN_REVOCATION, LICENSE_EXPIRY), reason, deciding admin and time. Roles assigned by hand in the Keycloak "
-        + "console are not listed (GET /api/admin/users/{userId}/roles lists them). 404 when the user is unknown.")
+        + "ADMIN_REVOCATION, LICENSE_EXPIRY), reason, deciding admin (id and e-mail) and time. Roles assigned by hand "
+        + "in the Keycloak console are not listed (GET /api/admin/users/{userId}/roles lists them). 404 when the "
+        + "user is unknown.")
     public List<RoleGrantEventDTO> history(@PathVariable Long userId) {
         return roleGrants.history(userId);
     }
