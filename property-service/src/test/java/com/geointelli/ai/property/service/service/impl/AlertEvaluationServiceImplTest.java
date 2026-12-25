@@ -229,6 +229,57 @@ class AlertEvaluationServiceImplTest {
     }
 
     @Test
+    void aSearchChangedDuringACheckIsCountedAgainWhenTheCheckRestarts() {
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(3);
+        when(search.findMatchingIds(filters, 0, 2)).thenReturn(List.of(10L, 20L));
+        service.processNextBatch();
+        assertTrue(state.isRunning());
+        assertEquals(3L, state.getTotalMatches());
+        assertEquals(2, state.getMatchedCount());
+        assertEquals(1, state.getGeneration());
+
+        // the user narrows the search while the check is still running
+        SavedSearchFilters narrower = new SavedSearchFilters();
+        narrower.setCity("Miami Beach");
+        when(definitions.resolve(rule)).thenReturn(new AlertSearchDefinitionDTO(narrower, "narrower", "edited"));
+        when(search.countMatchesUpTo(narrower, 10_001)).thenReturn(1);
+        when(search.findMatchingIds(narrower, 0, 2)).thenReturn(List.of(40L));
+        service.processNextBatch();
+
+        verify(search).countMatchesUpTo(narrower, 10_001);
+        verify(search, times(2)).countMatchesUpTo(any(), anyInt());
+        assertEquals(1L, state.getTotalMatches());
+        assertEquals(1, state.getMatchedCount());
+        assertEquals(2, state.getGeneration());
+        assertEquals("narrower", state.getRunHash());
+        assertEquals("BASELINED", state.getStatus());
+        verify(search, never()).findMatchingIds(narrower, 20, 2);
+        verify(monitoring).addMatches(1, 2, List.of(40L));
+    }
+
+    @Test
+    void aSearchWidenedOverTheLimitDuringACheckIsBlockedAtTheRestart() {
+        when(search.countMatchesUpTo(filters, 10_001)).thenReturn(3);
+        when(search.findMatchingIds(filters, 0, 2)).thenReturn(List.of(10L, 20L));
+        service.processNextBatch();
+        assertEquals(3L, state.getTotalMatches());
+
+        SavedSearchFilters wider = new SavedSearchFilters();
+        wider.setState("FL");
+        when(definitions.resolve(rule)).thenReturn(new AlertSearchDefinitionDTO(wider, "wider", "edited"));
+        when(search.countMatchesUpTo(wider, 10_001)).thenReturn(10_001);
+        service.processNextBatch();
+
+        assertEquals("BLOCKED", state.getStatus());
+        assertEquals("SEARCH_TOO_BROAD", state.getLastErrorCode());
+        assertNull(state.getTotalMatches());
+        assertFalse(state.isRunning());
+        verify(search, never()).findMatchingIds(eq(wider), anyLong(), anyInt());
+        // once when the first check started, once when the widened search was blocked: no partial list is kept
+        verify(monitoring, times(2)).clearStaging(1L, null);
+    }
+
+    @Test
     void disabledMonitoringDoesNotTouchDatabase() {
         settings.setEnabled(false);
         assertFalse(service.processNextBatch());

@@ -50,7 +50,7 @@ Existing fields are unchanged. New fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `totalMatches` | number or null | properties matched when the current or last check started; null before a check and when blocked as too broad |
+| `totalMatches` | number or null | properties matched when the current or last check started; null before a check, after the search or the alert is edited (until the next check counts it again) and when blocked as too broad |
 | `firstRun` | boolean | true while the check only records the current properties and notifies nothing |
 | `note` | string or null | short sentence for the user: the first-check note, or the too-broad reason |
 
@@ -84,9 +84,12 @@ already keep null until their next check starts.
 - `AlertRuleServiceImplTest`: refused over the limit for new-match and valuation alerts, nothing saved; accepted at
   exactly the limit; property alerts and unreadable searches not counted.
 - `AlertEvaluationServiceImplTest`: total counted once per check; a search over the limit is blocked without any
-  batch, with the next check at the daily or weekly cadence; exactly the limit is scanned.
+  batch, with the next check at the daily or weekly cadence; exactly the limit is scanned; a search changed during a
+  check is counted again when the check restarts, and blocked if it now goes over the limit.
 - `ValuationAlertEvaluationServiceImplTest`: same block for valuation alerts on a saved search; a single property
   has a total of 1.
 - `AlertMonitoringServiceImplTest`: the QA case (41,500 of 80,000, first run and note); later check of the same
   search; changed search; too-broad note; no note when paused or blocked for another reason; disabled monitoring.
 - `AlertPropertyScanTest` (H2, real query): the capped count uses the scan filters and stops at the cap.
+- `AlertRescheduleTotalMatchesTest` (H2): editing a saved search clears the total of every alert on it, and only
+  on it. `AlertMonitoringRepositoryTest` (PostgreSQL, opt-in) checks the same for an edited alert.

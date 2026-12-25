@@ -17,8 +17,9 @@ public record AlertMonitoringStatusDTO(Long alertRuleId, boolean monitoringEnabl
     long scannedMatches,
     @Schema(description = "Properties the search matched when the current or last check started, so progress is "
         + "scannedMatches of totalMatches. Counted once at the start, so scannedMatches can end slightly above or "
-        + "below it if properties change during the check. Null before the first check starts and when the search "
-        + "is blocked as too broad (lastErrorCode SEARCH_TOO_BROAD).", example = "80000", nullable = true)
+        + "below it if properties change during the check. Null before the first check starts, after the search or "
+        + "the alert is edited until the next check counts it again, and when the search is blocked as too broad "
+        + "(lastErrorCode SEARCH_TOO_BROAD).", example = "80000", nullable = true)
     Long totalMatches,
     @JsonFormat(shape = JsonFormat.Shape.STRING) Instant lastEvaluatedAt,
     @JsonFormat(shape = JsonFormat.Shape.STRING) Instant nextEvaluationAt,
