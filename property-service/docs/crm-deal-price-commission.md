@@ -69,7 +69,11 @@ Example: OFFER 450,000, VIEWING 300,000, PROSPECT without price, CLOSED 500,000,
 ```
 
 It is the gross value of the deals, not the realtor's expected commission. It is read with the stage counts in the
-same single grouped query. The realtor dashboard card (SCRUM-110) still shows the stage counts only.
+same single grouped query.
+
+The realtor dashboard tasks-and-pipeline card (`GET /api/dashboards/realtor/tasks-pipeline`) shows the same two
+numbers, as `pipeline.openPipelineValue` and `pipeline.openDealsWithoutPrice`, next to its stage counts. It reads
+them from the same service, so the card and `GET /api/transactions/pipeline` always agree.
 
 ## Database (V73)
 
@@ -86,3 +90,5 @@ Flyway is disabled: apply it by hand before deploying the code, since `ddl-auto:
   unpriced and other-owner deals, CHECK constraints.
 - `CrmWorkControllerTest`: JSON binding on create and PATCH, unreadable side or number is 400 before the service,
   service validation errors are 400, pipeline JSON.
+- `RealtorDashboardTasksPipelineServiceImplTest`: the dashboard card carries the open pipeline value and the open
+  deals without a price, as the pipeline service returns them, and `0.00` / `0` for a user without deals.

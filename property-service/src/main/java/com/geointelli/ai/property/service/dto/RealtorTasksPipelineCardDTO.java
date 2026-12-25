@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -42,7 +43,7 @@ public class RealtorTasksPipelineCardDTO {
     @Schema(description = "The user's follow-up tasks")
     private TasksSection tasks;
 
-    @Schema(description = "The user's property deals, counted by stored stage")
+    @Schema(description = "The user's property deals, counted by stored stage, and the value of the open ones")
     private PipelineSection pipeline;
 
     /** Task counts, the applied due window and the two bounded lists. */
@@ -83,12 +84,22 @@ public class RealtorTasksPipelineCardDTO {
         @Schema(description = "Linked deal, or null") Long transactionId) {
     }
 
-    /** Deal counts by stage, same numbers as GET /api/transactions/pipeline. Each deal is in exactly one stage. */
+    /**
+     * Deal counts by stage and the value of the open deals, same numbers as GET /api/transactions/pipeline. Each
+     * deal is in exactly one stage.
+     */
     public record PipelineSection(
         @Schema(description = "All persisted deals of the user (sum of byStage)", example = "6") long total,
         @Schema(description = "Deals still in progress: PROSPECT + VIEWING + OFFER + UNDER_CONTRACT", example = "4") long open,
         @Schema(description = "Count per stage; every stage is present, 0 when empty",
             example = "{\"PROSPECT\": 2, \"VIEWING\": 1, \"OFFER\": 0, \"UNDER_CONTRACT\": 1, \"CLOSED\": 1, \"CANCELLED\": 1}")
-        Map<CrmTransactionStage, Long> byStage) {
+        Map<CrmTransactionStage, Long> byStage,
+        @Schema(description = "Sum of the sale prices of the open deals, in dollars, two decimals; deals without a "
+            + "price add nothing; 0.00 when there is none. Gross deal value, not the expected commission",
+            example = "750000.00")
+        BigDecimal openPipelineValue,
+        @Schema(description = "Open deals without a sale price; when not 0, openPipelineValue is partial",
+            example = "1")
+        long openDealsWithoutPrice) {
     }
 }
