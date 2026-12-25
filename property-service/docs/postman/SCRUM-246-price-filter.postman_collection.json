@@ -1,0 +1,786 @@
+{
+  "info": {
+    "name": "SCRUM-246 Price filter for property search",
+    "description": "GET /api/properties/search with minPrice/maxPrice: only the shown ZentraValue (supported or limited, with a price) matches. Guest read: no token. Local test data: property_value_predictions rows tagged run_id='SCRUM246-TEST' (1: 350k supported, 2: 450k limited, 3: 400k unsupported, 4: 420k no status, 5: 300k supported, 6: 500k limited, 7: 900k supported, 12001: supported without price, 12010 (CT): 380k supported). See docs/property-search-total.md, section 'Price filter (SCRUM-246)'.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Price filter",
+      "item": [
+        {
+          "name": "Florida 300k-500k: supported and limited only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 5, 6]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 5, 6]));",
+                  "pm.test('totalElements 4, exact', () => { pm.expect(b.totalElements).to.eql(4); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "Property 3 (unsupported), 4 (no status), 7 (900k) and 12001 (supported without a price) never match.",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=300000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Florida minPrice only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 5, 6, 7]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 5, 6, 7]));",
+                  "pm.test('totalElements 5, exact', () => { pm.expect(b.totalElements).to.eql(5); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=300000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Florida maxPrice only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 5]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 5]));",
+                  "pm.test('totalElements 2, exact', () => { pm.expect(b.totalElements).to.eql(2); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&maxPrice=350000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "350000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Exactly one price (min = max, inclusive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [6]', () => pm.expect(b.content.map(x => x.id)).to.eql([6]));",
+                  "pm.test('totalElements 1, exact', () => { pm.expect(b.totalElements).to.eql(1); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=500000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "500000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Nothing in range (empty page)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids []', () => pm.expect(b.content.map(x => x.id)).to.eql([]));",
+                  "pm.test('totalElements 0, exact', () => { pm.expect(b.totalElements).to.eql(0); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=20000000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "20000000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Connecticut (another state)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [12010]', () => pm.expect(b.content.map(x => x.id)).to.eql([12010]));",
+                  "pm.test('totalElements 1, exact', () => { pm.expect(b.totalElements).to.eql(1); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=CT&maxPrice=400000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "CT"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "400000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "No place, price only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 5, 6, 12010]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 5, 6, 12010]));",
+                  "pm.test('totalElements 5, exact', () => { pm.expect(b.totalElements).to.eql(5); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?minPrice=300000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Zero range is valid",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids []', () => pm.expect(b.content.map(x => x.id)).to.eql([]));",
+                  "pm.test('totalElements 0, exact', () => { pm.expect(b.totalElements).to.eql(0); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?minPrice=0&maxPrice=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "0"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Combined with other filters",
+      "item": [
+        {
+          "name": "County + price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 6]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 6]));",
+                  "pm.test('totalElements 3, exact', () => { pm.expect(b.totalElements).to.eql(3); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?countyId=1&minPrice=300000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "countyId",
+                  "value": "1"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Picked state + price",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 5, 6]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 5, 6]));",
+                  "pm.test('totalElements 4, exact', () => { pm.expect(b.totalElements).to.eql(4); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?placeType=STATE&placeId=FL&minPrice=300000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "placeType",
+                  "value": "STATE"
+                },
+                {
+                  "key": "placeId",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Price sorted by id descending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [6, 5, 2, 1]', () => pm.expect(b.content.map(x => x.id)).to.eql([6, 5, 2, 1]));",
+                  "pm.test('totalElements 4, exact', () => { pm.expect(b.totalElements).to.eql(4); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=300000&maxPrice=500000&sortBy=id&direction=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                },
+                {
+                  "key": "sortBy",
+                  "value": "id"
+                },
+                {
+                  "key": "direction",
+                  "value": "desc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Price, page 1 of 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [5, 6]', () => pm.expect(b.content.map(x => x.id)).to.eql([5, 6]));",
+                  "pm.test('totalElements 4, exact', () => { pm.expect(b.totalElements).to.eql(4); pm.expect(b.totalElementsExact).to.eql(true); });",
+                  "pm.test('page 1 of 2, last', () => { pm.expect(b.page).to.eql(1); pm.expect(b.totalPages).to.eql(2); pm.expect(b.last).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL&minPrice=300000&maxPrice=500000&page=1&size=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "No price filter: unchanged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('ids [1, 2, 3, 4, 5, 6, 7, 12001, 12002, 12003, 12004, 12005, 12006]', () => pm.expect(b.content.map(x => x.id)).to.eql([1, 2, 3, 4, 5, 6, 7, 12001, 12002, 12003, 12004, 12005, 12006]));",
+                  "pm.test('totalElements 13, exact', () => { pm.expect(b.totalElements).to.eql(13); pm.expect(b.totalElementsExact).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?state=FL",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "FL"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Invalid input",
+      "item": [
+        {
+          "name": "Negative minPrice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "const b = pm.response.json();",
+                  "pm.test('names minPrice', () => pm.expect(b.message).to.match(/^minPrice/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?minPrice=-1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "-1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Negative maxPrice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "const b = pm.response.json();",
+                  "pm.test('names maxPrice', () => pm.expect(b.message).to.match(/^maxPrice/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?maxPrice=-5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "maxPrice",
+                  "value": "-5"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "minPrice above maxPrice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "const b = pm.response.json();",
+                  "pm.test('range message', () => pm.expect(b.message).to.eql('Invalid price range: require 0 <= minimum <= maximum'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?minPrice=600000&maxPrice=500000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "600000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500000"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Price is not a number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400', () => pm.response.to.have.status(400));",
+                  "const b = pm.response.json();",
+                  "pm.test('names maxPrice', () => pm.expect(b.message).to.match(/^maxPrice/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "description": "",
+            "url": {
+              "raw": "{{base_url}}/api/properties/search?maxPrice=abc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "properties",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "maxPrice",
+                  "value": "abc"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

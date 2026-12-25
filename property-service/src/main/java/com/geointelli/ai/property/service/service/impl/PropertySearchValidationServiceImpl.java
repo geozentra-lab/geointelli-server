@@ -45,6 +45,7 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
             throw new IllegalArgumentException("minYearBuilt must not exceed maxYearBuilt");
         }
         checkRange("lot size", request.getMinLotSize(), request.getMaxLotSize());
+        checkRange("price", request.getMinPrice(), request.getMaxPrice());
         checkBoundingBox(request);
         checkPlace(request);
     }
