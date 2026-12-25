@@ -14,8 +14,11 @@ import java.time.Instant;
  * @param propertyId property ID
  * @param status     {@link Status#LISTED} when the property has a linked listing, {@link Status#NO_LISTING} otherwise
  * @param current    the most recent linked listing; null when {@code status} is {@link Status#NO_LISTING}
+ * @param history    one page of the asking-price and status history of the property's listings (SCRUM-122), newest
+ *                   first; empty when {@code status} is {@link Status#NO_LISTING}
  */
-public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing current) {
+public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing current,
+                                  PageResponse<HistoryEntry> history) {
 
     /** Whether the property has a listing. An unknown property is a 404, never one of these. */
     public enum Status {
@@ -32,10 +35,11 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
      * Builds the response of a property without a listing.
      *
      * @param propertyId property ID
+     * @param history    the history page, with no entries
      * @return the response with status {@link Status#NO_LISTING}
      */
-    public static PropertyListingsDTO noListing(Long propertyId) {
-        return new PropertyListingsDTO(propertyId, Status.NO_LISTING, null);
+    public static PropertyListingsDTO noListing(Long propertyId, PageResponse<HistoryEntry> history) {
+        return new PropertyListingsDTO(propertyId, Status.NO_LISTING, null, history);
     }
 
     /**
@@ -43,10 +47,12 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
      *
      * @param propertyId property ID
      * @param current    the most recent linked listing
+     * @param history    one page of the property's listing history
      * @return the response with status {@link Status#LISTED}
      */
-    public static PropertyListingsDTO listed(Long propertyId, CurrentListing current) {
-        return new PropertyListingsDTO(propertyId, Status.LISTED, current);
+    public static PropertyListingsDTO listed(Long propertyId, CurrentListing current,
+                                             PageResponse<HistoryEntry> history) {
+        return new PropertyListingsDTO(propertyId, Status.LISTED, current, history);
     }
 
     /**
@@ -108,5 +114,50 @@ public record PropertyListingsDTO(Long propertyId, Status status, CurrentListing
     public record Freshness(
             @JsonFormat(shape = JsonFormat.Shape.STRING) Instant sourceUpdatedAt,
             @JsonFormat(shape = JsonFormat.Shape.STRING) Instant lastSeenAt) {
+    }
+
+    /** What an entry of the history records. */
+    public enum Change {
+        /**
+         * The first observation of the listing: when it was first imported, or, for a listing stored before the
+         * history existed (migration V72), its values at that time. Not necessarily the original asking price.
+         */
+        FIRST_SEEN,
+        /** The asking price changed; the status stayed the same. */
+        PRICE_CHANGE,
+        /** The status changed (for example FOR_SALE to SOLD); the asking price stayed the same. */
+        STATUS_CHANGE,
+        /** Both the asking price and the status changed in the same import. */
+        PRICE_AND_STATUS_CHANGE
+    }
+
+    /**
+     * One observed change of a listing linked to the property: its status and asking price after the change. Only
+     * asking prices are recorded, never a completed-sale price.
+     *
+     * @param listingId           stored listing ID; a relisting of the home is another listing
+     * @param change              what changed compared with the previous entry of the same listing
+     * @param listingStatus       status at the source after the change
+     * @param askingPrice         price asked by the seller after the change, USD; null when the source never gave one
+     * @param previousAskingPrice asking price of the previous entry of the same listing; null for {@code FIRST_SEEN}
+     * @param changedAt           when the record changed at the source (source last update date); null when the
+     *                            source gives no date
+     * @param observedAt          when the import that observed the change collected its file; always known
+     * @param source              where the listing comes from
+     */
+    public record HistoryEntry(
+            Long listingId,
+            @Schema(example = "PRICE_CHANGE") Change change,
+            @Schema(description = "Status at the source after the change", example = "FOR_SALE",
+                    implementation = String.class,
+                    allowableValues = { "FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER" })
+            ListingStatus listingStatus,
+            @Schema(description = "Asking price after the change, USD; never a sale price", example = "520000.00")
+            BigDecimal askingPrice,
+            @Schema(description = "Asking price before the change, USD; null for FIRST_SEEN", example = "550000.00")
+            BigDecimal previousAskingPrice,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Instant changedAt,
+            @JsonFormat(shape = JsonFormat.Shape.STRING) Instant observedAt,
+            Source source) {
     }
 }
