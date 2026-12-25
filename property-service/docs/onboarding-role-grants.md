@@ -354,9 +354,9 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 | Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`) |
 | Services | `KeycloakRoleService(Impl)`, `RoleGrantService(Impl)`, `RoleRequestService(Impl)`, `OnboardingService(Impl)` (one role per account, onboarding state); changes in `RealtorLicenseReviewServiceImpl`, `RealtorLicenseVerificationServiceImpl`, `ContactRequestServiceImpl`, `UserProfileServiceImpl`, `UserEntitlementServiceImpl` |
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
-| DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now); `LenderMemberDTO` (lender organization members list) |
+| DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now) |
 | Config | `KeycloakRoleAdminProperties`, `OnboardingProperties`, `RealtorLicenseExpiryScheduler`; `application.yml`, `.env.example` |
-| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `LenderOrganizationServiceImplTest` (who may join a lender organization), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest`, `AdminRoleGrantControllerTest` |
+| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest`, `AdminRoleGrantControllerTest` |
 | Postman | `docs/postman/SCRUM-204-onboarding-working-pipeline.postman_collection.json`: success path only, home buyer, investor, lender, realtor and an admin account change, with its own Keycloak logins (an admin and four fresh accounts per run); `docs/postman/SCRUM-204-onboarding-role-grants.postman_collection.json`: full checks with the error cases, one account |
 
 ## Verification log
@@ -504,22 +504,3 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
   `ADMIN_REVOCATION`; `GET .../roles` is then empty and a second revoke is 409.
 - **With the session logout:** a `409` revoke ends no session, and a revoke whose logout failed cannot be repeated
   to retry it (the role is no longer held); end those sessions in the Keycloak admin console.
-
-### 2026-12-20: only lenders join a lender organization; the members list names everyone
-
-- **Change:** `POST /api/lender/organizations/{organizationId}/members` refuses an account without the `lender` (or
-  `admin`) realm role with `409` "This account is not a lender account." and answers `503` when Keycloak cannot be
-  asked; `GET .../members` returns `userId`, `email`, `firstName`, `lastName` and `owner` per person instead of the
-  user ids (see [Adding a lender organization member](#adding-a-lender-organization-member)). No migration.
-- **Automated:** full suite 2,599 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests without
-  `ENVIRONMENTAL_TEST_DB_URL`). New: `LenderOrganizationServiceImplTest` (11: a lender is added, Keycloak asked
-  before the lock; an admin is added; an investor (user 95, organization 3) is 409 and nothing is stored; no Keycloak
-  id 409 without a call; deleted in Keycloak 409; Keycloak unreachable or role management off 503 without the
-  configuration detail; the owner and an existing member are no-ops without Keycloak; a membership stored meanwhile
-  is not stored twice; 400/403/404 before Keycloak; the members list in one query, owner first; the owner alone),
-  `LenderApplicationControllerTest` (2: JSON of the members list; 409 and 503 bodies) and
-  `LenderApplicationServiceImplTest` on H2 (an investor and Keycloak down leave no membership row; a repeated grant
-  asks Keycloak once; the members list with emails).
-- **Live:** not run. To check by hand: as the owner of organization 3, `POST .../3/members` `{"userId": 95}` (an
-  investor) answers 409 and `GET .../3/members` shows the emails; `docs/postman/SCRUM-196-ownership-checks` folder 1
-  covers both with investor IA.
