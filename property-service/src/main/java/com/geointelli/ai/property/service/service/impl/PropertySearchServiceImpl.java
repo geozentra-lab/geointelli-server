@@ -218,7 +218,9 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * matches are found from {@code property_value_predictions}, a table far smaller than {@code properties} (about
      * 400,000 rows against 13.5 million on RDS), which the single query reads once before looking up the matching
      * properties. County by county, every county read that table again: a whole Florida search took about 31 s on RDS
-     * (67 counties, page and count), against 0.1 s in one query.
+     * (67 counties, page and count), against 0.5 to 3.8 s (count plus page) in one query. Those times were measured
+     * while no stored estimate had a valuation status, so no property matched: they show the cost of reading the
+     * estimates, not of reading and sorting many matching properties (docs/property-search-total.md, "Price filter").
      */
     private boolean filtersByPrice(PropertySearchRequest r) {
         return r.getMinPrice() != null || r.getMaxPrice() != null;

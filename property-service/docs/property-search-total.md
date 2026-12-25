@@ -212,6 +212,12 @@ the size of `property_value_predictions`, not of `properties`. If that table gro
 `(valuation_status, predicted_price)` would let PostgreSQL read only the estimates in the range (about 15 MB today);
 it is not created here.
 
+**To measure again.** These times were taken while no estimate had a `valuation_status` (see below), so no property
+matched: they show the cost of reading the estimates, not of reading and sorting many matching properties. Measure
+again once estimates have a status, at least a wide range over a whole state sorted by another field than `id`
+(`state=FL&minPrice=0&sortBy=bedrooms`) and a state imported after Florida (`state=AZ&minPrice=0`), before the
+frontend offers the filter.
+
 **RDS data on 22 Dec 2026.** All 400,896 estimates on RDS have no `valuation_status` (the newest was written on
 21 Jul 2026, before V31 added the column), so the valuation page shows none of them and every price search returns no
 property. The filter finds properties once estimates are published again with a status; the rule is not widened to
@@ -241,7 +247,10 @@ property. The filter finds properties once estimates are published again with a 
   two states imported one after the other, every sort in both directions compared with one plain query, rare filters,
   totals compared with one count over the whole state, the picked state, the plan of each county's query (it must read
   a V71 index, without a sort), and the cases that keep the single query (typed places, pages past 10,000).
-- `PropertySearchServiceImpl.shownValueInRange` and `filtersByPrice` (SCRUM-246).
+- `PropertySearchServiceImpl.shownValueInRange` and `filtersByPrice` (SCRUM-246). Tests: `PropertySearchPriceFilterTest`
+  (H2, runs in CI): only a supported or limited estimate with a price matches, both bounds inclusive, and a whole state
+  filtered by price is counted with one query while the same state without it is counted county by county;
+  `PropertySearchValidationServiceImplTest` and `PropertyControllerTest`: reversed, negative and non-numeric prices.
 - Postman: `docs/postman/SCRUM-223-property-search-total.postman_collection.json`;
   `docs/postman/SCRUM-225-whole-state-search.postman_collection.json` (states imported after Florida, every sort in
   both directions, rare filters, the picked state, invalid input and empty results);
