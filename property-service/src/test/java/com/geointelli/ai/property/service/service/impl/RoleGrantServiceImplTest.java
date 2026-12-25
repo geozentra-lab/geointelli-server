@@ -2,6 +2,7 @@ package com.geointelli.ai.property.service.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -22,6 +23,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
+import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
 import com.geointelli.ai.property.service.entity.RoleGrantEvent;
 import com.geointelli.ai.property.service.entity.RoleGrantSource;
@@ -50,6 +52,7 @@ class RoleGrantServiceImplTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private RoleGrantServiceImpl service;
     private User user;
+    private User admin;
 
     @BeforeEach
     void setUp() {
@@ -58,8 +61,9 @@ class RoleGrantServiceImplTest {
         user = new User();
         user.setId(7L);
         user.setKeycloakUserId("kc-7");
-        User admin = new User();
+        admin = new User();
         admin.setId(1L);
+        admin.setEmail("admin@test.invalid");
         when(currentUser.getCurrentUserEntity()).thenReturn(admin);
         when(users.findById(7L)).thenReturn(Optional.of(user));
         when(events.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -111,7 +115,55 @@ class RoleGrantServiceImplTest {
         assertThat(event.sourceId()).isEqualTo(50L);
         assertThat(event.reason()).isEqualTo("Organization closed");
         assertThat(event.decidedByUserId()).isEqualTo(1L);
+        // SCRUM-239: the deciding admin is the current user, so their e-mail needs no lookup
+        assertThat(event.decidedByEmail()).isEqualTo("admin@test.invalid");
+        verify(users, never()).findAllById(any());
         assertThat(approved.getStatus()).isEqualTo(RoleRequestStatus.REVOKED);
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: the history names each deciding admin by e-mail in one query; automatic rows have none")
+    void historyNamesDecidersByEmail() {
+        User otherAdmin = new User();
+        otherAdmin.setId(2L);
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(
+            event(13L, RoleGrantAction.REVOKE, RoleGrantSource.LICENSE_EXPIRY, null),
+            event(12L, RoleGrantAction.REVOKE, RoleGrantSource.ADMIN_REVOCATION, 2L),
+            event(11L, RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST, 1L),
+            event(10L, RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST, 1L)));
+        when(users.findAllById(any())).thenReturn(List.of(admin, otherAdmin));
+
+        List<RoleGrantEventDTO> history = service.history(7L);
+
+        verify(users).findAllById(Set.of(1L, 2L));
+        assertThat(history).extracting(RoleGrantEventDTO::id, RoleGrantEventDTO::decidedByUserId,
+                RoleGrantEventDTO::decidedByEmail)
+            .containsExactly(
+                tuple(13L, null, null),
+                tuple(12L, 2L, null),
+                tuple(11L, 1L, "admin@test.invalid"),
+                tuple(10L, 1L, "admin@test.invalid"));
+    }
+
+    @Test
+    @DisplayName("SCRUM-239: a history of automatic decisions only does not query users for e-mails")
+    void historyWithoutDecidersSkipsLookup() {
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(
+            event(13L, RoleGrantAction.REVOKE, RoleGrantSource.LICENSE_EXPIRY, null)));
+
+        assertThat(service.history(7L)).extracting(RoleGrantEventDTO::decidedByEmail).containsExactly((String) null);
+        verify(users, never()).findAllById(any());
+    }
+
+    private static RoleGrantEvent event(long id, RoleGrantAction action, RoleGrantSource source, Long decidedBy) {
+        RoleGrantEvent event = new RoleGrantEvent();
+        event.setId(id);
+        event.setUserId(7L);
+        event.setRole("realtor");
+        event.setAction(action);
+        event.setSource(source);
+        event.setDecidedByUserId(decidedBy);
+        return event;
     }
 
     @Test
@@ -146,6 +198,7 @@ class RoleGrantServiceImplTest {
         assertThat(event.sourceId()).isNull();
         assertThat(event.reason()).isEqualTo("Assigned by mistake");
         assertThat(event.decidedByUserId()).isEqualTo(1L);
+        assertThat(event.decidedByEmail()).isEqualTo("admin@test.invalid");
     }
 
     @Test
@@ -270,7 +323,8 @@ class RoleGrantServiceImplTest {
         when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of());
 
         assertThat(service.currentRoles(7L))
-            .containsExactly(new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null));
+            .containsExactly(new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null, null));
+        verify(users, never()).findAllById(any());
     }
 
     @Test
@@ -289,10 +343,36 @@ class RoleGrantServiceImplTest {
         when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("lender", "investor"));
         when(events.findByUserIdOrderByIdDesc(7L))
             .thenReturn(List.of(lenderRevoke, investorGrant, realtorGrant, lenderGrant));
+        when(users.findAllById(Set.of(1L))).thenReturn(List.of(admin));
 
         assertThat(service.currentRoles(7L)).containsExactly(
-            new HeldRoleDTO("investor", "ROLE_REQUEST", 50L, "NMLS checked", 1L, grantedAt),
-            new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null));
+            new HeldRoleDTO("investor", "ROLE_REQUEST", 50L, "NMLS checked", 1L, "admin@test.invalid", grantedAt),
+            new HeldRoleDTO("lender", HeldRoleDTO.KEYCLOAK, null, null, null, null, null));
+    }
+
+    @Test
+    @DisplayName("Current roles name the admin who approved each grant by e-mail, read in one query; a self-service "
+        + "grant and an admin without e-mail have none")
+    void currentRolesNameApproversByEmail() {
+        User otherAdmin = new User();
+        otherAdmin.setId(2L);
+        RoleGrantEvent investorGrant = event("investor", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST);
+        investorGrant.setDecidedByUserId(1L);
+        RoleGrantEvent lenderGrant = event("lender", RoleGrantAction.GRANT, RoleGrantSource.SELF_SERVICE);
+        RoleGrantEvent realtorGrant = event("realtor", RoleGrantAction.GRANT, RoleGrantSource.REALTOR_LICENSE);
+        realtorGrant.setDecidedByUserId(2L);
+        when(keycloak.realmRoles("kc-7")).thenReturn(Set.of("investor", "lender", "realtor"));
+        when(events.findByUserIdOrderByIdDesc(7L)).thenReturn(List.of(realtorGrant, lenderGrant, investorGrant));
+        when(users.findAllById(any())).thenReturn(List.of(admin, otherAdmin));
+
+        List<HeldRoleDTO> held = service.currentRoles(7L);
+
+        verify(users).findAllById(Set.of(1L, 2L));
+        assertThat(held).extracting(HeldRoleDTO::role, HeldRoleDTO::grantedByUserId, HeldRoleDTO::grantedByEmail)
+            .containsExactly(
+                tuple("investor", 1L, "admin@test.invalid"),
+                tuple("lender", null, null),
+                tuple("realtor", 2L, null));
     }
 
     @Test

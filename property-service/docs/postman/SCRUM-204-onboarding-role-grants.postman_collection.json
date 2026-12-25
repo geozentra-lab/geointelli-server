@@ -668,7 +668,7 @@
                   "if (pm.response.code === 200) {",
                   "  const r = pm.response.json();",
                   "  pm.test('array of investor, realtor and lender roles only', () => { pm.expect(r).to.be.an('array'); r.forEach(e => pm.expect(['investor', 'realtor', 'lender']).to.include(e.role)); });",
-                  "  pm.test('every entry has the role, its source and the grant fields', () => r.forEach(e => pm.expect(e).to.have.all.keys('role', 'source', 'sourceId', 'reason', 'grantedByUserId', 'grantedAt')));",
+                  "  pm.test('every entry has the role, its source and the grant fields', () => r.forEach(e => pm.expect(e).to.have.all.keys('role', 'source', 'sourceId', 'reason', 'grantedByUserId', 'grantedByEmail', 'grantedAt')));",
                   "  pm.test('KEYCLOAK entries have no grant fields', () => r.filter(e => e.source === 'KEYCLOAK').forEach(e => pm.expect(e.grantedAt).to.eql(null)));",
                   "  const lender = r.find(e => e.role === 'lender');",
                   "  if (pm.collectionVariables.get('lender_status') === 'APPROVED') pm.test('lender held, from the recorded grant', () => { pm.expect(lender).to.be.an('object'); pm.expect(['ROLE_REQUEST', 'SELF_SERVICE']).to.include(lender.source); pm.expect(lender.grantedAt).to.be.a('string'); });",
