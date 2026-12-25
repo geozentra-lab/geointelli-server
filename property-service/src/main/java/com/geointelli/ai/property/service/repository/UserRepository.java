@@ -36,6 +36,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
         """;
 
     /**
+     * Condition of an active realtor licensed in the state :state (SCRUM-250), on users alias u: {@link #ACTIVE_REALTOR}
+     * with the state inside the license check, so one and the same license must be VERIFIED, valid on :today and issued
+     * for :state. A valid license elsewhere and an expired or rejected one in :state do not add up.
+     */
+    String ACTIVE_REALTOR_IN_STATE = """
+        btrim(u.keycloak_user_id) <> ''
+        AND EXISTS (SELECT 1 FROM realtor_license_verifications v
+                    WHERE v.user_id = u.id AND v.status = 'VERIFIED' AND v.licensing_state = :state
+                      AND (v.license_expiration_date IS NULL OR v.license_expiration_date >= :today))
+        AND COALESCE((SELECT MAX(e.id) FROM role_grant_events e
+                      WHERE e.user_id = u.id AND e.role = 'realtor' AND e.action = 'REVOKE'), 0)
+            <= COALESCE((SELECT MAX(g.id) FROM role_grant_events g
+                         WHERE g.user_id = u.id AND g.role = 'realtor' AND g.action = 'GRANT'), 0)
+        """;
+
+    /**
      * Realtors a user can contact, newest first: the active realtors (see {@link #ACTIVE_REALTOR}); the persona is not
      * read. Pass an unsorted page: the order is part of the query.
      */
@@ -47,6 +63,33 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(value = "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = :userId AND " + ACTIVE_REALTOR + ")",
         nativeQuery = true)
     boolean isActiveRealtor(@Param("userId") Long userId, @Param("today") java.time.LocalDate today);
+
+    /**
+     * Active realtors licensed in a state (see {@link #ACTIVE_REALTOR_IN_STATE}), newest first, as
+     * {@link #findActiveRealtors}. Pass an unsorted page: the order is part of the query.
+     *
+     * @param state    two-letter state code, e.g. FL
+     * @param today    the day a license must still be valid on
+     * @param pageable the requested page
+     * @return one page of those realtors
+     */
+    @Query(value = "SELECT u.* FROM users u WHERE " + ACTIVE_REALTOR_IN_STATE + " ORDER BY u.id DESC",
+        countQuery = "SELECT COUNT(*) FROM users u WHERE " + ACTIVE_REALTOR_IN_STATE, nativeQuery = true)
+    Page<User> findActiveRealtorsLicensedIn(@Param("state") String state, @Param("today") java.time.LocalDate today,
+            Pageable pageable);
+
+    /**
+     * Whether the user is an active realtor licensed in a state (see {@link #ACTIVE_REALTOR_IN_STATE}).
+     *
+     * @param userId local user ID
+     * @param state  two-letter state code, e.g. FL
+     * @param today  the day the license must still be valid on
+     * @return true when one verified license of the user, valid on {@code today}, is issued for {@code state}
+     */
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = :userId AND " + ACTIVE_REALTOR_IN_STATE + ")",
+        nativeQuery = true)
+    boolean isActiveRealtorLicensedIn(@Param("userId") Long userId, @Param("state") String state,
+            @Param("today") java.time.LocalDate today);
     Optional<User> findByKeycloakUserId(String keycloakUserId);
     /**
      * The account that uses this email, ignoring case. Emails are not unique here: deleting a Keycloak account and

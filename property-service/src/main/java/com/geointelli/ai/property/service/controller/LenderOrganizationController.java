@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.geointelli.ai.property.service.dto.LenderMemberDTO;
 import com.geointelli.ai.property.service.dto.LenderMemberLookupDTO;
 import com.geointelli.ai.property.service.dto.LenderMemberRequest;
 import com.geointelli.ai.property.service.dto.LenderOrganizationDTO;
@@ -29,7 +30,8 @@ import lombok.RequiredArgsConstructor;
 @SecurityRequirement(name = "bearerAuth")
 @Tag(name = "Lender organizations", description = "Organization membership is enforced now; persona permissions remain "
     + "separate. Creators own their organization. All members can track applications; only the owner can manage "
-    + "membership. No public join by organization ID. Members must already have a local user record.")
+    + "membership. No public join by organization ID. Members must already have a local user record and hold the "
+    + "lender role.")
 public class LenderOrganizationController {
     private final LenderOrganizationService organizations;
     private final CurrentUserService currentUser;
@@ -48,8 +50,10 @@ public class LenderOrganizationController {
     public List<LenderOrganizationDTO> list() { return organizations.list(actor()); }
 
     @GetMapping("/{organizationId}/members")
-    @Operation(summary = "List member user IDs", description = "Includes the owner. Only members of the organization may read this list.")
-    public List<Long> members(@PathVariable Long organizationId) {
+    @Operation(summary = "List the people of the organization", description = "The owner first (owner: true), then "
+        + "the members by user id (owner: false), each with userId, email, firstName and lastName (null when the "
+        + "account has none). Only the owner and members may read this list; 404 for anyone else.")
+    public List<LenderMemberDTO> members(@PathVariable Long organizationId) {
         return organizations.members(actor(), organizationId);
     }
 
@@ -63,7 +67,12 @@ public class LenderOrganizationController {
     }
 
     @PostMapping("/{organizationId}/members")
-    @Operation(summary = "Grant access to an existing user", description = "Owner only. Body: userId (find it with GET /members/search while typing, or by exact email with GET /members/lookup). Repeating the same grant returns 204 without duplicating membership.")
+    @Operation(summary = "Grant access to an existing user", description = "Owner only. Body: userId (find it by "
+        + "exact email with GET /members/lookup). The account must hold the lender role (or admin) in Keycloak, as "
+        + "every lender route needs it: otherwise 409 \"This account is not a lender account.\", also when the "
+        + "account has no Keycloak account any more. 503 when Keycloak cannot be asked right now; nobody is added. "
+        + "Repeating the same grant, or adding the owner, returns 204 without duplicating membership and without "
+        + "asking Keycloak. 400 invalid userId, 403 member who is not the owner, 404 outsider or unknown user.")
     public ResponseEntity<Void> addMember(@PathVariable Long organizationId, @RequestBody LenderMemberRequest request) {
         Long actor = actor();
         if (request == null) throw new IllegalArgumentException("Request body is required");

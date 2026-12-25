@@ -3,6 +3,7 @@ package com.geointelli.ai.property.service.service.impl;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Clock;
@@ -40,6 +41,7 @@ import com.geointelli.ai.property.service.dto.CrmTransactionCreateRequest;
 import com.geointelli.ai.property.service.dto.CrmTransactionUpdateRequest;
 import com.geointelli.ai.property.service.entity.CrmActivityType;
 import com.geointelli.ai.property.service.entity.CrmTaskStatus;
+import com.geointelli.ai.property.service.entity.CrmTransactionSide;
 import com.geointelli.ai.property.service.entity.CrmTransactionStage;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.mapper.CrmWorkMapper;
@@ -99,7 +101,7 @@ class CrmWorkIntegrationTest {
         }
     }
 
-    /** Creates the CRM tables from V21 and V23, as any CRM service test now needs both. */
+    /** Creates the CRM tables from V21, V23 and V73 (deal price, commission and side), as any CRM service test needs them. */
     static void createCrmTables(JdbcTemplate jdbc, Connection connection) throws Exception {
         jdbc.execute("CREATE TABLE users(id BIGINT PRIMARY KEY)");
         jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY)");
@@ -114,6 +116,8 @@ class CrmWorkIntegrationTest {
             ScriptUtils.executeSqlScript(connection, base);
         }
         ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V23__add_crm_tasks_and_transactions.sql"));
+        ScriptUtils.executeSqlScript(connection,
+            new ClassPathResource("db/migration/V73__add_crm_transaction_price_commission_side.sql"));
     }
 
     @BeforeEach
@@ -133,7 +137,7 @@ class CrmWorkIntegrationTest {
 
     private Long deal() {
         return transactions.create(new CrmTransactionCreateRequest(" Deal ", " Description ", clientId, leadId,
-            100L, LocalDate.of(2026, 12, 1))).id();
+            100L, LocalDate.of(2026, 12, 1), null, null, null, null)).id();
     }
 
     private CrmTaskCreateRequest task(Instant due) {
@@ -142,6 +146,132 @@ class CrmWorkIntegrationTest {
 
     private void hasStatus(HttpStatus status, Runnable action) {
         assertEquals(status, assertThrows(ResponseStatusException.class, action::run).getStatusCode());
+    }
+
+    /** SCRUM-243: a deal with a price, commission and side. */
+    private Long pricedDeal(String price, String percent, String amount, CrmTransactionSide side) {
+        return transactions.create(new CrmTransactionCreateRequest("Priced deal", null, clientId, null, 100L, null,
+            amount(price), amount(percent), amount(amount), side)).id();
+    }
+
+    private static BigDecimal amount(String value) { return value == null ? null : new BigDecimal(value); }
+
+    private void moveTo(Long id, CrmTransactionStage... stages) {
+        for (var stage : stages) {
+            CrmTransactionUpdateRequest patch = new CrmTransactionUpdateRequest();
+            patch.setStage(stage);
+            transactions.update(id, patch);
+        }
+    }
+
+    @Test
+    void dealKeepsPriceCommissionAndSideWithTwoDecimals() {
+        Long id = pricedDeal("450000", "3", null, CrmTransactionSide.SELLER);
+        entityManager.clear();
+        var read = transactions.get(id);
+        assertEquals(new BigDecimal("450000.00"), read.salePrice());
+        assertEquals(new BigDecimal("3.00"), read.commissionPercent());
+        assertNull(read.commissionAmount());
+        assertEquals(CrmTransactionSide.SELLER, read.side());
+        var bare = transactions.get(deal());
+        assertNull(bare.salePrice());
+        assertNull(bare.commissionPercent());
+        assertNull(bare.commissionAmount());
+        assertNull(bare.side());
+    }
+
+    @Test
+    void patchChangesClearsAndSwitchesTheCommissionForm() {
+        Long id = pricedDeal("450000", "3", null, CrmTransactionSide.SELLER);
+        CrmTransactionUpdateRequest both = new CrmTransactionUpdateRequest();
+        both.setCommissionAmount(new BigDecimal("13500"));
+        assertThrows(IllegalArgumentException.class, () -> transactions.update(id, both));
+
+        CrmTransactionUpdateRequest switchForm = new CrmTransactionUpdateRequest();
+        switchForm.setCommissionPercent(null);
+        switchForm.setCommissionAmount(new BigDecimal("13500"));
+        switchForm.setSalePrice(new BigDecimal("440000.5"));
+        switchForm.setSide(CrmTransactionSide.BOTH);
+        var updated = transactions.update(id, switchForm);
+        assertNull(updated.commissionPercent());
+        assertEquals(new BigDecimal("13500.00"), updated.commissionAmount());
+        assertEquals(new BigDecimal("440000.50"), updated.salePrice());
+        assertEquals(CrmTransactionSide.BOTH, updated.side());
+        assertTrue(transactions.history(id, 0, 20).content().stream().anyMatch(event -> event.description()
+            .equals("Changed: salePrice, commissionPercent, commissionAmount, side")));
+
+        CrmTransactionUpdateRequest same = new CrmTransactionUpdateRequest();
+        same.setSalePrice(new BigDecimal("440000.500"));
+        transactions.update(id, same);
+        assertEquals(2, transactions.history(id, 0, 20).totalElements(), "the same amount adds no activity");
+
+        CrmTransactionUpdateRequest clear = new CrmTransactionUpdateRequest();
+        clear.setSalePrice(null);
+        clear.setCommissionAmount(null);
+        clear.setSide(null);
+        entityManager.flush();
+        var cleared = transactions.update(id, clear);
+        assertNull(cleared.salePrice());
+        assertNull(cleared.commissionAmount());
+        assertNull(cleared.side());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0|||", "-1|||", "1000000000.01|||", "1.234|||", "|-0.01||", "|100.01||", "|2.555||",
+        "||-1|", "||1000000000.01|", "||1.001|", "|3|100|", "1e999999999|||", "||1e999999999|", "|1e999999999||"})
+    void invalidPriceOrCommissionIsABadRequest(String values) {
+        String[] parts = values.split("\\|", -1);
+        assertThrows(IllegalArgumentException.class, () -> transactions.create(new CrmTransactionCreateRequest("Bad",
+            null, clientId, null, 100L, null, amount(blankToNull(parts[0])), amount(blankToNull(parts[1])),
+            amount(blankToNull(parts[2])), null)));
+        assertEquals(0, transactions.pipeline().total());
+    }
+
+    private static String blankToNull(String value) { return value.isEmpty() ? null : value; }
+
+    @Test
+    void boundaryValuesAreAccepted() {
+        var deal = transactions.get(pricedDeal("1000000000", "100", null, CrmTransactionSide.BUYER));
+        assertEquals(new BigDecimal("1000000000.00"), deal.salePrice());
+        assertEquals(new BigDecimal("0.00"), transactions.get(pricedDeal("0.01", null, "0", null)).commissionAmount());
+        assertEquals(new BigDecimal("0.00"), transactions.get(pricedDeal(null, "0", null, null)).commissionPercent());
+    }
+
+    @Test
+    void pipelineValueSumsOpenDealsOnlyAndCountsOpenDealsWithoutPrice() {
+        var empty = transactions.pipeline();
+        assertEquals(new BigDecimal("0.00"), empty.openPipelineValue());
+        assertEquals(0, empty.openDealsWithoutPrice());
+
+        moveTo(pricedDeal("450000", "3", null, CrmTransactionSide.SELLER),
+            CrmTransactionStage.VIEWING, CrmTransactionStage.OFFER);
+        moveTo(pricedDeal("300000", null, null, CrmTransactionSide.BUYER), CrmTransactionStage.VIEWING);
+        pricedDeal(null, null, null, null);
+        moveTo(pricedDeal("500000", null, null, null), CrmTransactionStage.VIEWING, CrmTransactionStage.OFFER,
+            CrmTransactionStage.UNDER_CONTRACT, CrmTransactionStage.CLOSED);
+        moveTo(pricedDeal("200000", null, null, null), CrmTransactionStage.CANCELLED);
+        asUser(8);
+        Long otherClient = clients.create(new CrmClientCreateRequest("Other", "other8@example.com", null, null)).id();
+        transactions.create(new CrmTransactionCreateRequest("Other owner", null, otherClient, null, 100L, null,
+            new BigDecimal("999999"), null, null, null));
+        asUser(7);
+
+        var pipeline = transactions.pipeline();
+        assertEquals(5, pipeline.total());
+        assertEquals(new BigDecimal("750000.00"), pipeline.openPipelineValue());
+        assertEquals(1, pipeline.openDealsWithoutPrice());
+        assertEquals(1, pipeline.stages().get(CrmTransactionStage.CLOSED));
+    }
+
+    /** One bad write per run: on PostgreSQL a failed statement ends the transaction. */
+    @ParameterizedTest
+    @ValueSource(strings = {"commission_amount = 100", "sale_price = 0", "sale_price = 1000000000.01",
+        "side = 'NEIGHBOR'", "commission_percent = 100.01", "commission_percent = NULL, commission_amount = -1"})
+    void databaseRejectsBothCommissionFormsAndBadValues(String assignment) {
+        Long id = pricedDeal("450000", "3", null, null);
+        entityManager.flush();
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+            "UPDATE crm_transactions SET " + assignment + " WHERE id = ?", id));
     }
 
     @Test
@@ -285,12 +415,12 @@ class CrmWorkIntegrationTest {
         assertThrows(IllegalArgumentException.class, () -> tasks.create(
             new CrmTaskCreateRequest("Bad", null, null, other, leadId, null, null)));
         assertThrows(IllegalArgumentException.class, () -> transactions.create(
-            new CrmTransactionCreateRequest("Bad", null, clientId, leadId, 101L, null)));
+            new CrmTransactionCreateRequest("Bad", null, clientId, leadId, 101L, null, null, null, null, null)));
         hasStatus(HttpStatus.NOT_FOUND, () -> tasks.create(new CrmTaskCreateRequest("Bad", null, null, null, null, 999L, null)));
         Long transactionId = deal();
         asUser(8);
         hasStatus(HttpStatus.NOT_FOUND, () -> tasks.create(new CrmTaskCreateRequest("Bad", null, null, null, null, null, transactionId)));
-        hasStatus(HttpStatus.NOT_FOUND, () -> transactions.create(new CrmTransactionCreateRequest("Bad", null, clientId, null, 100L, null)));
+        hasStatus(HttpStatus.NOT_FOUND, () -> transactions.create(new CrmTransactionCreateRequest("Bad", null, clientId, null, 100L, null, null, null, null, null)));
     }
 
     @Test
@@ -327,7 +457,7 @@ class CrmWorkIntegrationTest {
         Long withTask = clients.create(new CrmClientCreateRequest("Task client", "task@example.com", null, null)).id();
         tasks.create(new CrmTaskCreateRequest("Call", null, null, withTask, null, null, null));
         Long withDeal = clients.create(new CrmClientCreateRequest("Deal client", "deal@example.com", null, null)).id();
-        transactions.create(new CrmTransactionCreateRequest("Deal", null, withDeal, null, 101L, null));
+        transactions.create(new CrmTransactionCreateRequest("Deal", null, withDeal, null, 101L, null, null, null, null, null));
         hasStatus(HttpStatus.CONFLICT, () -> clients.delete(withTask));
         hasStatus(HttpStatus.CONFLICT, () -> clients.delete(withDeal));
         assertNotNull(clients.get(withTask));
@@ -367,7 +497,7 @@ class CrmWorkIntegrationTest {
     @Test
     void nullStatusesAndMissingRequiredValuesAreBadRequests() {
         assertThrows(IllegalArgumentException.class, () -> tasks.create(new CrmTaskCreateRequest(" ", null, null, null, null, null, null)));
-        assertThrows(IllegalArgumentException.class, () -> transactions.create(new CrmTransactionCreateRequest("Bad", null, null, null, 100L, null)));
+        assertThrows(IllegalArgumentException.class, () -> transactions.create(new CrmTransactionCreateRequest("Bad", null, null, null, 100L, null, null, null, null, null)));
         Long id = tasks.create(task(null)).id();
         CrmTaskUpdateRequest patch = new CrmTaskUpdateRequest();
         patch.setStatus(null);

@@ -2,8 +2,12 @@ package com.geointelli.ai.property.service.service.impl;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -12,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.config.ApplicationRoles;
+import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
 import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantAction;
@@ -78,7 +83,29 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     @Transactional(readOnly = true)
     public List<RoleGrantEventDTO> history(Long userId) {
         requireUser(userId);
-        return events.findByUserIdOrderByIdDesc(userId).stream().map(RoleGrantServiceImpl::toDTO).toList();
+        List<RoleGrantEvent> rows = events.findByUserIdOrderByIdDesc(userId);
+        // SCRUM-239: one query for the e-mails of every deciding admin in the history
+        Map<Long, String> emails = EmailsByUserId.byId(users,
+            rows.stream().map(RoleGrantEvent::getDecidedByUserId).toList());
+        return rows.stream()
+            .map(event -> toDTO(event, EmailsByUserId.of(emails, event.getDecidedByUserId())))
+            .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<HeldRoleDTO> currentRoles(Long userId) {
+        User user = requireUser(userId);
+        Set<String> held = keycloak.realmRoles(user.getKeycloakUserId());
+        List<RoleGrantEvent> newestFirst = events.findByUserIdOrderByIdDesc(userId);
+        List<String> roles = KeycloakRoleService.MANAGED_ROLES.stream().filter(held::contains).sorted().toList();
+        // the grant each held role came from; a role assigned in the Keycloak console has none
+        Map<String, RoleGrantEvent> grants = new HashMap<>();
+        roles.forEach(heldRole -> currentGrant(heldRole, newestFirst).ifPresent(grant -> grants.put(heldRole, grant)));
+        // one query for the e-mails of the admins who approved those grants
+        Map<Long, String> emails = EmailsByUserId.byId(users,
+            grants.values().stream().map(RoleGrantEvent::getDecidedByUserId).toList());
+        return roles.stream().map(heldRole -> toHeldRole(heldRole, grants.get(heldRole), emails)).toList();
     }
 
     @Override
@@ -91,8 +118,10 @@ public class RoleGrantServiceImpl implements RoleGrantService {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("reason is required");
         }
-        Long adminId = currentUser.getCurrentUserEntity().getId();
+        User admin = currentUser.getCurrentUserEntity();
+        Long adminId = admin.getId();
         User user = requireUser(userId);
+        requireHeld(user, normalized);
         // the role request that gave the role, if it came from one (realtor roles come from a license)
         var approved = requests.findFirstByUserIdAndRequestedRoleAndStatusOrderByIdDesc(
             userId, normalized, RoleRequestStatus.APPROVED);
@@ -102,7 +131,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             request.setStatus(RoleRequestStatus.REVOKED);
             requests.save(request);
         });
-        return toDTO(event);
+        // the deciding admin is the current user: their e-mail is already loaded
+        return toDTO(event, admin.getEmail());
     }
 
     @Override
@@ -146,10 +176,40 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     }
 
     /**
+     * Refuses to revoke a role the user does not hold. Held means GeoZentra's latest record of the role is a grant
+     * (also when it was removed in the Keycloak console since, so the history ends with the revocation), or Keycloak
+     * maps it to the user (assigned in the Keycloak console, no grant record). Keycloak is asked only without a grant.
+     */
+    private void requireHeld(User user, String role) {
+        boolean granted = events.findFirstByUserIdAndRoleOrderByIdDesc(user.getId(), role)
+            .map(event -> event.getAction() == RoleGrantAction.GRANT).orElse(false);
+        if (!granted && !keycloak.realmRoles(user.getKeycloakUserId()).contains(role)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "The user does not hold the " + role + " role; nothing was changed");
+        }
+    }
+
+    /** GeoZentra's latest record of the role when it is a grant; empty when there is none or it is a revocation. */
+    private static Optional<RoleGrantEvent> currentGrant(String role, List<RoleGrantEvent> newestFirst) {
+        return newestFirst.stream().filter(event -> role.equals(event.getRole())).findFirst()
+            .filter(latest -> latest.getAction() == RoleGrantAction.GRANT);
+    }
+
+    /** The role with its grant and the e-mail of the approving admin, or as assigned in Keycloak without a grant. */
+    private static HeldRoleDTO toHeldRole(String role, RoleGrantEvent grant, Map<Long, String> emails) {
+        if (grant == null) {
+            return new HeldRoleDTO(role, HeldRoleDTO.KEYCLOAK, null, null, null, null, null);
+        }
+        return new HeldRoleDTO(role, grant.getSource().name(), grant.getSourceId(), grant.getReason(),
+            grant.getDecidedByUserId(), EmailsByUserId.of(emails, grant.getDecidedByUserId()), grant.getCreatedAt());
+    }
+
+    /**
      * Ends the user's Keycloak sessions after a revocation, so their refresh token is refused and the next sign-in
      * gives a token without the role. The role is already removed in Keycloak and recorded, so a failure here neither
      * fails nor undoes the revocation: it is logged, and the user keeps the session but still loses the role when the
-     * current access token expires (a refreshed token never carries a removed role). Revoking again retries it.
+     * current access token expires (a refreshed token never carries a removed role). Revoking again does not retry it:
+     * the role is no longer held, so {@link #requireHeld} refuses with 409.
      */
     private void endSessions(User user, String role) {
         try {
@@ -168,9 +228,9 @@ public class RoleGrantServiceImpl implements RoleGrantService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User " + userId + " not found"));
     }
 
-    static RoleGrantEventDTO toDTO(RoleGrantEvent event) {
+    static RoleGrantEventDTO toDTO(RoleGrantEvent event, String decidedByEmail) {
         return new RoleGrantEventDTO(event.getId(), event.getUserId(), event.getRole(), event.getAction(),
-            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(),
+            event.getSource(), event.getSourceId(), event.getReason(), event.getDecidedByUserId(), decidedByEmail,
             event.getCreatedAt());
     }
 }
