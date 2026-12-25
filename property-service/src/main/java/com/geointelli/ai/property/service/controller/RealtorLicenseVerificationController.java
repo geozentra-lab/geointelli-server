@@ -30,7 +30,8 @@ public class RealtorLicenseVerificationController {
 
     @PostMapping
     @Operation(summary = "Submit my license for verification", description = "licenseHolderName (1-160), licensingState "
-        + "(two letters, only FL accepted) and licenseNumber (1-40) are required; licenseExpirationDate (yyyy-MM-dd, "
+        + "(any U.S. state, DC or territory code, e.g. FL, NY, PR; ZZ gives 400) and licenseNumber (1-40; letters, digits, "
+        + "spaces, hyphens and periods, with at least one digit) are required; licenseExpirationDate (yyyy-MM-dd, "
         + "from today to 9999-12-31), brokerageName (max 160) and workEmail (valid e-mail) are optional. Creates a PENDING_REVIEW "
         + "submission (201). Refused with 409 while a submission is pending or a verified license is still valid; "
         + "allowed again after a rejection or once it expired, as a new record that keeps the old one in history. Also "

@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 
 /**
  * Body of POST /api/users/me/realtor-license. The owner is never part of the body; it is the
- * authenticated user. Only Florida (FL) is accepted for now; other states are refused with 400.
+ * authenticated user. Any U.S. state, DC or territory code is accepted (SCRUM-252); an unknown code is refused with 400.
  */
 public record RealtorLicenseSubmissionRequest(
         @NotBlank @Size(max = 160) String licenseHolderName,

@@ -3,6 +3,7 @@ package com.geointelli.ai.property.service.service.impl;
 import com.geointelli.ai.property.service.dto.LenderApprovedFundedCardDTO;
 import com.geointelli.ai.property.service.dto.LenderApprovedFundedCardDTO.LoanMixEntry;
 import com.geointelli.ai.property.service.entity.LenderLoanType;
+import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import com.geointelli.ai.property.service.service.LenderApprovedFundedService;
 import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
@@ -64,6 +66,8 @@ class LenderApprovedFundedServiceImplTest {
     @Autowired private LenderApprovedFundedService approvedFunded;
     @Autowired private LenderOrganizationService organizations;
     @Autowired private JdbcTemplate jdbc;
+    /** Needed by the organization service; no member is added here. */
+    @MockBean private KeycloakRoleService keycloak;
     private Long atlas;
     private Long other;
 
