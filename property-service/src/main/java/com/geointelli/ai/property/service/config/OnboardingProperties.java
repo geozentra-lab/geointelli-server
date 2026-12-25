@@ -7,15 +7,21 @@ import java.util.Set;
 import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
  * Onboarding rules of SCRUM-204. {@code selfServiceRoles} lists the realm roles granted as soon as the user requests
  * them, without an admin. Empty by default: every investor and lender request waits for a GeoZentra admin's approval
- * (product decision of 2026-11-25). Listing investor or lender grants it at once. Realtor is never self-service: it
- * needs an approved license.
+ * (product decision of 2026-11-25). Listing investor or lender grants it at once, but only to a token whose
+ * {@code email_verified} claim is true; any other request for it still waits for an admin. Realtor is never
+ * self-service: it needs an approved license.
+ *
+ * <p>An empty or blank value ({@code ONBOARDING_SELF_SERVICE_ROLES=}), or one made only of commas and spaces, binds to
+ * no role. The effective list is logged at startup.
  */
+@Slf4j
 @Component
 @ConfigurationProperties(prefix = "onboarding")
 @Getter
@@ -26,7 +32,7 @@ public class OnboardingProperties {
 
     private List<String> selfServiceRoles = new ArrayList<>();
 
-    /** Normalises the list and refuses realtor, admin or unknown roles at startup. */
+    /** Normalises the list, skips blank entries and refuses realtor, admin or unknown roles at startup. */
     @PostConstruct
     public void validate() {
         List<String> normalized = new ArrayList<>();
@@ -42,9 +48,14 @@ public class OnboardingProperties {
             normalized.add(value);
         }
         selfServiceRoles = normalized;
+        if (normalized.isEmpty()) {
+            log.info("Onboarding self-service roles: none; every investor and lender request waits for an admin");
+        } else {
+            log.info("Onboarding self-service roles: {}; granted at once only to a verified e-mail", normalized);
+        }
     }
 
-    /** Whether a request for this realm role is granted at once. */
+    /** Whether this realm role is granted at once on request (the caller also needs a verified e-mail). */
     public boolean isSelfService(String role) {
         return selfServiceRoles != null && selfServiceRoles.contains(role);
     }

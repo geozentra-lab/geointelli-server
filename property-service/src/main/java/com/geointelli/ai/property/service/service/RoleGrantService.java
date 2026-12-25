@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.service;
 
 import java.util.List;
+import com.geointelli.ai.property.service.dto.HeldRoleDTO;
 import com.geointelli.ai.property.service.dto.RealtorLicenseExpiryRunDTO;
 import com.geointelli.ai.property.service.dto.RoleGrantEventDTO;
 import com.geointelli.ai.property.service.entity.RoleGrantEvent;
@@ -29,7 +30,10 @@ public interface RoleGrantService {
                          Long decidedByUserId);
 
     /**
-     * Revokes a realm role in Keycloak, then records it. Same parameters and failures as {@link #grant}.
+     * Revokes a realm role in Keycloak, records it, then ends all of the user's Keycloak sessions so their refresh
+     * token is refused; an access token issued before keeps working until it expires. Same parameters and failures as
+     * {@link #grant}. Ending the sessions comes after the role is removed and recorded: when it fails the revocation
+     * still succeeds and the failure is only logged.
      *
      * @return the recorded event
      */
@@ -46,21 +50,39 @@ public interface RoleGrantService {
     List<RoleGrantEventDTO> history(Long userId);
 
     /**
+     * The roles GeoZentra manages (investor, realtor, lender) that the user holds in Keycloak now, by name. Each comes
+     * with the grant GeoZentra recorded for it when the latest record of that role is a grant, or with the source
+     * {@link HeldRoleDTO#KEYCLOAK} otherwise (no record, or a revocation followed by an assignment in the Keycloak
+     * console). Other realm roles (admin, the realm's default roles) are left out.
+     *
+     * @param userId the user
+     * @return the held roles; empty when the user holds none of them
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the user does not exist
+     * @throws com.geointelli.ai.property.service.exception.KeycloakRoleException 503 when role management is off or
+     *         Keycloak refuses or cannot be reached, 409 when the user no longer exists in Keycloak
+     */
+    List<HeldRoleDTO> currentRoles(Long userId);
+
+    /**
      * Revokes a realm role on an admin's decision; the admin is the user behind the bearer token. The newest
-     * approved role request of that user and role, if any, becomes REVOKED.
+     * approved role request of that user and role, if any, becomes REVOKED. A role assigned in the Keycloak console,
+     * without a grant record, is revoked and recorded the same way. The user's Keycloak sessions are ended as in
+     * {@link #revoke}.
      *
      * @param userId the user losing the role
      * @param role   investor, realtor or lender
      * @param reason why; required
      * @return the recorded event
      * @throws IllegalArgumentException if the role is not managed by GeoZentra or the reason is missing
-     * @throws org.springframework.web.server.ResponseStatusException 404 when the user does not exist
+     * @throws org.springframework.web.server.ResponseStatusException 404 when the user does not exist, 409 when the
+     *         user holds the role neither in Keycloak nor by a grant GeoZentra recorded (nothing is changed)
      */
     RoleGrantEventDTO revokeByAdmin(Long userId, String role, String reason);
 
     /**
      * Revokes the realtor role GeoZentra granted to users who no longer have a verified license valid today (UTC).
-     * Each user is handled in its own transaction: one Keycloak failure does not stop the others.
+     * Each user is handled in its own transaction: one Keycloak failure does not stop the others. Each revoked user's
+     * Keycloak sessions are ended as in {@link #revoke}; a user whose sessions could not be ended counts as revoked.
      *
      * @return how many users were checked, revoked and failed
      */

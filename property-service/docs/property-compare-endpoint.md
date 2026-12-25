@@ -42,7 +42,7 @@ Each item of `properties` is a `PropertyComparisonDTO`:
 | `propertyId`, `folio`, `address`, `countyName`, `stateCode` | property | identity of the column |
 | `facts` | property | `bedrooms`, `bathrooms`, `livingAreaSqft`, `lotSizeSqft`, `yearBuilt` (for several buildings, where the county says "Multiple (See Building Info.)", the first building's year), `propertyType` (DOR code + description), `floors`, `units` |
 | `assessment` | property assessments | `year`, `totalValue`, `landValue`, `buildingValue`, `assessedValue` for the common year, or the property's own latest year when there is no common year |
-| `lastSale` | property sales | `date`, `price` of the most recent sale |
+| `lastSale` | property sales | `date`, `price` of the most recent **qualified** (real market) sale; `null` when the property has none (SCRUM-228, `docs/property-sale-history.md`) |
 | `valuation` | stored prediction | `predictedPrice`, `low`, `high`, `growthPercentage`, `confidenceScore`, `predictionDate` |
 | `scores` | analyses | `schoolScore`, `transportationScore` |
 | `missingFields` | computed | names of the values above that are `null` for this property |
@@ -53,6 +53,9 @@ Rules for missing data:
   `missingFields` (for example `facts.yearBuilt`, `scores.schoolScore`);
 - when a whole section is absent the section itself is `null` and its name alone is listed
   (`assessment`, `lastSale`, `valuation`);
+- a valuation that `GET /api/properties/id/{id}/valuation` reports as `unsupported` (also a stored
+  prediction without a valuation status) is absent: its figures are withheld there, so `valuation`
+  is `null` and listed in `missingFields`;
 - a property that lacks a valuation or a score does **not** fail the request; only an unknown id does.
 
 Consistency rules:
@@ -67,7 +70,7 @@ Dates are serialized the way every endpoint of this service serializes `LocalDat
 
 ### Examples
 
-Three properties, all with a valuation (shortened to one column):
+Three properties, all with a supported or limited valuation (shortened to one column):
 
 ```
 POST /api/properties/compare

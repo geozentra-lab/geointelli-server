@@ -2,7 +2,7 @@
   "info": {
     "name": "SCRUM-204 Onboarding: working pipeline",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Success path only of the onboarding page and Keycloak role grants (docs/onboarding-role-grants.md); the error cases are in SCRUM-204-onboarding-role-grants.postman_collection.json. Run the folders in order with the Collection Runner: every token is fetched by the collection itself, including the new token after each grant.\n\nBefore running:\n- the service runs with KEYCLOAK_ROLE_ADMIN_ENABLED=true and KEYCLOAK_ROLE_ADMIN_CLIENT_SECRET set (client geozentra-role-admin), and ONBOARDING_SELF_SERVICE_ROLES empty (the default: the admin approves investor and lender requests, like realtor licenses);\n- five Keycloak accounts with a password and no pending required action: an admin (realm role admin) and four FRESH accounts that never answered the onboarding page and have no professional role: home buyer, investor, lender, realtor. An account keeps its role, so each run needs four new accounts.\n\nUsernames and passwords are left empty: set them in your local environment and never commit them.\n\nFolders: 0 admin login; 1 home buyer; 2 investor and 3 lender (request, admin approval); 4 realtor (license approved by the admin, then listed in the realtor directory); 5 the admin changes the investor account to lender (revoke, the user requests lender, the admin approves)."
+    "description": "Success path only of the onboarding page and Keycloak role grants (docs/onboarding-role-grants.md); the error cases are in SCRUM-204-onboarding-role-grants.postman_collection.json. Run the folders in order with the Collection Runner: every token is fetched by the collection itself, including the new token after each grant.\n\nBefore running:\n- the service runs with KEYCLOAK_ROLE_ADMIN_ENABLED=true and KEYCLOAK_ROLE_ADMIN_CLIENT_SECRET set (client geozentra-role-admin), and ONBOARDING_SELF_SERVICE_ROLES empty (the default: the admin approves investor and lender requests, like realtor licenses);\n- five Keycloak accounts with a password and no pending required action: an admin (realm role admin) and four FRESH accounts that never answered the onboarding page and have no professional role: home buyer, investor, lender, realtor. An account keeps its role, so each run needs four new accounts.\n\nUsernames and passwords are left empty: set them in your local environment and never commit them.\n\nFolders: 0 admin login; 1 home buyer; 2 investor and 3 lender (request, admin approval); 4 realtor (license approved by the admin, then listed in the realtor directory); 5 the admin changes the investor account to lender (roles held now, revoke, the user requests lender, the admin approves, roles held now)."
   },
   "variable": [
     {
@@ -1449,6 +1449,37 @@
           ]
         },
         {
+          "name": "Admin: roles held before",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/admin/users/{{investorUserId}}/roles",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const held = pm.response.json().map(e => e.role + ' ' + e.source);",
+                  "pm.test('investor, from the approved request', () => pm.expect(held).to.eql(['investor ROLE_REQUEST']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Admin: revoke investor",
           "request": {
             "method": "POST",
@@ -1745,6 +1776,37 @@
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const steps = pm.response.json().slice(0, 3).map(e => e.role + ' ' + e.action + ' ' + e.source);",
                   "pm.test('grant, revoke, grant (newest first)', () => pm.expect(steps).to.eql(['lender GRANT ROLE_REQUEST', 'investor REVOKE ADMIN_REVOCATION', 'investor GRANT ROLE_REQUEST']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin: roles held after",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/admin/users/{{investorUserId}}/roles",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const held = pm.response.json().map(e => e.role + ' ' + e.source);",
+                  "pm.test('only lender, from the approved request', () => pm.expect(held).to.eql(['lender ROLE_REQUEST']));"
                 ]
               }
             }
