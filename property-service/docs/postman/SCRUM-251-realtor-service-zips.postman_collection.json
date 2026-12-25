@@ -1,0 +1,1345 @@
+{
+  "info": {
+    "name": "SCRUM-251 Realtor service ZIPs",
+    "description": "GET and PUT /api/realtors/me/service-zips (docs/realtor-service-zips.md). Accounts: realtor_a has a VERIFIED license in home_state, realtor_b only in another state, user_a no professional role, admin the admin role. The default ZIP and county values are local Florida data: Lafayette (3 ZIPs) and Gilchrist (5 ZIPs) share 32008, so with zip_a the list has 8 ZIPs; county 1 (Miami-Dade) has 81. Folders 4 and 5 need a database step before them (see their descriptions); skip them elsewhere.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Log in",
+      "description": "Fill the *_password variables first. Tokens live 5 minutes: run the collection in one go.",
+      "item": [
+        {
+          "name": "Login realtor_a",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token received', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_realtor_a', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{realtor_a_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{realtor_a_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Login realtor_b",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token received', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_realtor_b', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{realtor_b_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{realtor_b_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Login user_a",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token received', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_user_a', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{user_a_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{user_a_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "Login admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('token received', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_admin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{admin_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{admin_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Access",
+      "description": "Realtor role only: no token 401, a normal user and an admin 403.",
+      "item": [
+        {
+          "name": "GET without a token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET as a normal user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET as an admin",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT as a normal user",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_a}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Save and read (realtor_a, licensed in the ZIPs' state)",
+      "description": "",
+      "item": [
+        {
+          "name": "PUT an empty body clears the list",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"empty\", function () { pm.expect(b.zips).to.eql([]); pm.expect(b.count).to.eql(0); });",
+                  "pm.test(\"limit 50\", function () { pm.expect(b.maxZips).to.eql(50); pm.expect(b.skipped).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT two ZIPs, one repeated",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_b}},\n    {{zip_a}},\n    {{zip_b}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"stored once, in ZIP order\", function () { pm.expect(b.zips.map(z => z.zip)).to.eql([pm.variables.get('zip_a'), pm.variables.get('zip_b')].sort()); });",
+                  "pm.test(\"state and counties\", function () { b.zips.forEach(z => { pm.expect(z.stateCode).to.eql(pm.variables.get('home_state')); pm.expect(z.counties.length).to.be.above(0); pm.expect(z.active).to.eql(true); pm.expect(z.addedAt).to.be.a('string'); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT two counties that share a ZIP, plus one ZIP",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_a}}\n  ],\n  \"counties\": [\n    {{county_a}},\n    {{county_b}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"count\", function () { pm.expect(b.count).to.eql(Number(pm.variables.get('counties_zip_count'))); });",
+                  "pm.test(\"shared ZIP stored once\", function () { pm.expect(b.zips.map(z => z.zip).filter(z => z === pm.variables.get('shared_zip')).length).to.eql(1); });",
+                  "pm.test(\"shared ZIP names both counties\", function () { const s = b.zips.find(z => z.zip === pm.variables.get('shared_zip')); pm.expect(s.counties).to.include(pm.variables.get('county_a_name')); pm.expect(s.counties).to.include(pm.variables.get('county_b_name')); });",
+                  "pm.test(\"no ZIP skipped\", function () { pm.expect(b.skipped).to.eql([]); });",
+                  "pm.test(\"remember the count\", function () { pm.collectionVariables.set('expected_count', b.count); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET the list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"same list\", function () { pm.expect(b.count).to.eql(Number(pm.variables.get('expected_count'))); });",
+                  "pm.test(\"all active\", function () { b.zips.forEach(z => pm.expect(z.active).to.eql(true)); });",
+                  "pm.test(\"skipped is empty on GET\", function () { pm.expect(b.skipped).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Refused (400), the list stays as it was",
+      "description": "",
+      "item": [
+        {
+          "name": "ZIP in a state without a license",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_a}},\n    {{other_state_zip}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names pm.variables.get('other_state_zip')\", function () { pm.expect(b.message).to.include(pm.variables.get('other_state_zip')); });",
+                  "pm.test(\"message names ' where you hold no verified, unexpired license'\", function () { pm.expect(b.message).to.include(' where you hold no verified, unexpired license'); });",
+                  "pm.test(\"valid ZIP not named\", function () { pm.expect(b.message).to.not.include(pm.variables.get('zip_a') + ':'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown ZIPs (no ZIP area loaded)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    \"00000\",\n    \"99999\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names '00000: unknown ZIP'\", function () { pm.expect(b.message).to.include(\"00000: unknown ZIP, or its state's ZIP areas are not loaded yet\"); });",
+                  "pm.test(\"message names '99999: unknown ZIP'\", function () { pm.expect(b.message).to.include(\"99999: unknown ZIP, or its state's ZIP areas are not loaded yet\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown county",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"counties\": [\n    999999999\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'county 999999999: not found'\", function () { pm.expect(b.message).to.include('county 999999999: not found'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "More than 50 ZIPs after the county is expanded",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"counties\": [\n    {{big_county}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'At most 50 service ZIPs'\", function () { pm.expect(b.message).to.include('At most 50 service ZIPs'); });",
+                  "pm.test(\"message names 'after the counties were expanded'\", function () { pm.expect(b.message).to.include('after the counties were expanded'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ZIP of four digits",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    \"3310\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'five digits'\", function () { pm.expect(b.message).to.include('five digits'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "County id 0",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"counties\": [\n    0\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'must be positive'\", function () { pm.expect(b.message).to.include('must be positive'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Not JSON",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "not json",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "realtor_b (other state only) and a ZIP of this state",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_b}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_a}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names ' where you hold no verified, unexpired license'\", function () { pm.expect(b.message).to.include(' where you hold no verified, unexpired license'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET: the list is unchanged",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"old list kept\", function () { pm.expect(b.count).to.eql(Number(pm.variables.get('expected_count'))); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. After realtor_a's license expired",
+      "description": "Run after expiring realtor_a's license for home_state on the database; restore it afterwards. The ZIPs are kept but stop counting; the stored list can still be sent back, but adding a ZIP needs a valid license.",
+      "item": [
+        {
+          "name": "GET: kept, not active",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"old list kept\", function () { pm.expect(b.count).to.eql(Number(pm.variables.get('expected_count'))); });",
+                  "pm.test(\"none active\", function () { b.zips.forEach(z => pm.expect(z.active).to.eql(false)); });",
+                  "pm.collectionVariables.set('stored_zips', JSON.stringify(b.zips.map(z => z.zip)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT the stored list back: kept, not active (200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": {{stored_zips}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"same list\", function () { pm.expect(b.zips.map(z => z.zip)).to.eql(JSON.parse(pm.variables.get('stored_zips'))); });",
+                  "pm.test(\"none active\", function () { b.zips.forEach(z => pm.expect(z.active).to.eql(false)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT a new ZIP (409)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{other_state_zip}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', function () { pm.response.to.have.status(409); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'A verified, unexpired realtor license is required'\", function () { pm.expect(b.message).to.include('A verified, unexpired realtor license is required'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET: the list is unchanged",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"old list kept\", function () { pm.expect(b.count).to.eql(Number(pm.variables.get('expected_count'))); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Without any valid license",
+      "description": "Run after expiring every license of realtor_b on the database; restore it afterwards. Adding a ZIP is 409; an empty body still clears the list.",
+      "item": [
+        {
+          "name": "PUT a new ZIP (409)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_b}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\n    {{zip_a}}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', function () { pm.response.to.have.status(409); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message names 'A verified, unexpired realtor license is required'\", function () { pm.expect(b.message).to.include('A verified, unexpired realtor license is required'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT an empty body still clears (200)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_b}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"cleared\", function () { pm.expect(b.count).to.eql(0); pm.expect(b.zips).to.eql([]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Clean up",
+      "description": "",
+      "item": [
+        {
+          "name": "PUT an empty body",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"cleared\", function () { pm.expect(b.count).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloak_url",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "keycloak_realm",
+      "value": "geozentra"
+    },
+    {
+      "key": "keycloak_client_id",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "realtor_a_username",
+      "value": "p194_realtor_a"
+    },
+    {
+      "key": "realtor_a_password",
+      "value": ""
+    },
+    {
+      "key": "token_realtor_a",
+      "value": ""
+    },
+    {
+      "key": "realtor_b_username",
+      "value": "p194_realtor_b"
+    },
+    {
+      "key": "realtor_b_password",
+      "value": ""
+    },
+    {
+      "key": "token_realtor_b",
+      "value": ""
+    },
+    {
+      "key": "user_a_username",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "user_a_password",
+      "value": ""
+    },
+    {
+      "key": "token_user_a",
+      "value": ""
+    },
+    {
+      "key": "admin_username",
+      "value": "lic_admin"
+    },
+    {
+      "key": "admin_password",
+      "value": ""
+    },
+    {
+      "key": "token_admin",
+      "value": ""
+    },
+    {
+      "key": "home_state",
+      "value": "FL"
+    },
+    {
+      "key": "zip_a",
+      "value": "32321"
+    },
+    {
+      "key": "zip_b",
+      "value": "32334"
+    },
+    {
+      "key": "county_a",
+      "value": "387"
+    },
+    {
+      "key": "county_a_name",
+      "value": "Lafayette"
+    },
+    {
+      "key": "county_b",
+      "value": "420"
+    },
+    {
+      "key": "county_b_name",
+      "value": "Gilchrist"
+    },
+    {
+      "key": "shared_zip",
+      "value": "32008"
+    },
+    {
+      "key": "counties_zip_count",
+      "value": "8"
+    },
+    {
+      "key": "big_county",
+      "value": "1"
+    },
+    {
+      "key": "other_state_zip",
+      "value": "85003"
+    },
+    {
+      "key": "expected_count",
+      "value": ""
+    },
+    {
+      "key": "stored_zips",
+      "value": ""
+    }
+  ]
+}
