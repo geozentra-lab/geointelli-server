@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.service.impl;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -74,6 +75,10 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
         transaction.setTitle(value.title());
         transaction.setDescription(value.description());
         transaction.setExpectedCloseDate(value.expectedCloseDate());
+        transaction.setSalePrice(value.salePrice());
+        transaction.setCommissionPercent(value.commissionPercent());
+        transaction.setCommissionAmount(value.commissionAmount());
+        transaction.setSide(value.side());
         transactions.saveAndFlush(transaction);
         record(transaction, CrmActivityType.TRANSACTION_CREATED, "Transaction created in stage PROSPECT");
         return mapper.toDTO(transaction);
@@ -99,7 +104,11 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
             request.isTitleProvided() ? request.getTitle() : transaction.getTitle(),
             request.isDescriptionProvided() ? request.getDescription() : transaction.getDescription(),
             transaction.getClientId(), transaction.getLeadId(), transaction.getPropertyId(),
-            request.isExpectedCloseDateProvided() ? request.getExpectedCloseDate() : transaction.getExpectedCloseDate()));
+            request.isExpectedCloseDateProvided() ? request.getExpectedCloseDate() : transaction.getExpectedCloseDate(),
+            request.isSalePriceProvided() ? request.getSalePrice() : transaction.getSalePrice(),
+            request.isCommissionPercentProvided() ? request.getCommissionPercent() : transaction.getCommissionPercent(),
+            request.isCommissionAmountProvided() ? request.getCommissionAmount() : transaction.getCommissionAmount(),
+            request.isSideProvided() ? request.getSide() : transaction.getSide()));
         validation.validate(value);
         CrmTransactionStage next = request.isStageProvided() ? request.getStage() : transaction.getStage();
         if (next == null) throw new IllegalArgumentException("stage cannot be null");
@@ -111,6 +120,10 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
         if (!Objects.equals(transaction.getTitle(), value.title())) changed.add("title");
         if (!Objects.equals(transaction.getDescription(), value.description())) changed.add("description");
         if (!Objects.equals(transaction.getExpectedCloseDate(), value.expectedCloseDate())) changed.add("expectedCloseDate");
+        if (!sameAmount(transaction.getSalePrice(), value.salePrice())) changed.add("salePrice");
+        if (!sameAmount(transaction.getCommissionPercent(), value.commissionPercent())) changed.add("commissionPercent");
+        if (!sameAmount(transaction.getCommissionAmount(), value.commissionAmount())) changed.add("commissionAmount");
+        if (transaction.getSide() != value.side()) changed.add("side");
         boolean stageChanged = transaction.getStage() != next;
         String transition = "Stage " + transaction.getStage() + " -> " + next;
         if (stageChanged) changed.add("stage");
@@ -118,6 +131,10 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
             transaction.setTitle(value.title());
             transaction.setDescription(value.description());
             transaction.setExpectedCloseDate(value.expectedCloseDate());
+            transaction.setSalePrice(value.salePrice());
+            transaction.setCommissionPercent(value.commissionPercent());
+            transaction.setCommissionAmount(value.commissionAmount());
+            transaction.setSide(value.side());
             if (stageChanged) transaction.setClosedAt(next == CrmTransactionStage.CLOSED ? now() : null);
             transaction.setStage(next);
             transactions.saveAndFlush(transaction);
@@ -134,11 +151,18 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
         var counts = new EnumMap<CrmTransactionStage, Long>(CrmTransactionStage.class);
         for (var stage : CrmTransactionStage.values()) counts.put(stage, 0L);
         long total = 0;
+        // SCRUM-243: value of the open deals; the open stages come from CrmTransactionStage#isOpen
+        BigDecimal openValue = BigDecimal.ZERO.setScale(2);
+        long openWithoutPrice = 0;
         for (var row : transactions.pipeline(owner)) {
             counts.put(row.getStage(), row.getCount());
             total += row.getCount();
+            if (row.getStage().isOpen()) {
+                if (row.getPriceSum() != null) openValue = openValue.add(row.getPriceSum());
+                openWithoutPrice += row.getCount() - row.getPricedCount();
+            }
         }
-        return new CrmPipelineDTO(total, Collections.unmodifiableMap(counts), observedAt);
+        return new CrmPipelineDTO(total, Collections.unmodifiableMap(counts), openValue, openWithoutPrice, observedAt);
     }
 
     @Override
@@ -161,8 +185,30 @@ public class CrmTransactionServiceImpl implements CrmTransactionService {
         if (date != null && (date.getYear() < 1900 || date.getYear() > 2199)) {
             throw new IllegalArgumentException("expectedCloseDate must be within years 1900 to 2199");
         }
+        // SCRUM-243: a commission is a percent of the price or a fixed amount, never both (V73 checks it too)
+        if (value.commissionPercent() != null && value.commissionAmount() != null) {
+            throw new IllegalArgumentException(
+                "commissionPercent and commissionAmount cannot both be set; send the one not used as null");
+        }
         return new CrmTransactionCreateRequest(validation.normalize(value.title()), validation.normalize(value.description()),
-            value.clientId(), value.leadId(), value.propertyId(), date);
+            value.clientId(), value.leadId(), value.propertyId(), date, money(value.salePrice()),
+            money(value.commissionPercent()), money(value.commissionAmount()), value.side());
+    }
+
+    /**
+     * Two decimals, so a response shows what a later read returns (450000 becomes 450000.00). A value with more
+     * decimals or more than 10 integer digits is returned unchanged, for the validation to refuse: rescaling a value
+     * such as 1e999999999 would build a number with a billion digits.
+     */
+    private static BigDecimal money(BigDecimal value) {
+        if (value == null) return null;
+        BigDecimal stripped = value.stripTrailingZeros();
+        boolean fits = stripped.scale() <= 2 && stripped.precision() - stripped.scale() <= 10;
+        return fits ? stripped.setScale(2) : value;
+    }
+
+    private static boolean sameAmount(BigDecimal a, BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
 
     private Instant now() { return clock.instant().truncatedTo(ChronoUnit.MICROS); }
