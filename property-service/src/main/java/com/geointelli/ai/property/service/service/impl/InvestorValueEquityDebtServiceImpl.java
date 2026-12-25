@@ -29,13 +29,10 @@ import java.util.*;
 public class InvestorValueEquityDebtServiceImpl implements InvestorValueEquityDebtService {
 
     static final int MAX_PORTFOLIOS = 100;
-    static final String VALUATION_SUPPORTED = "SUPPORTED_VALUATION_SERVICE";
-    static final String VALUATION_UNAVAILABLE = "UNAVAILABLE_PENDING_SCRUM_58";
+    static final String VALUATION_SUPPORTED = PortfolioValueSummaryDTO.VALUATION_SUPPORTED;
+    static final String VALUATION_UNAVAILABLE = PortfolioValueSummaryDTO.VALUATION_UNAVAILABLE;
     static final String DEBT_SOURCE = "OWNER_REPORTED_FINANCING";
-    static final String NOTE = "Adds up the SCRUM-74 value summaries of the included portfolios. "
-            + "Amounts apply the current ownership share; equity = value - debt only for holdings where both are known. "
-            + "total is null when a holding is not covered; knownTotal is then the partial sum. "
-            + "Missing values or balances are never counted as zero.";
+    static final String NOTE = PortfolioValueSummaryDTO.NOTE;
 
     private final CurrentUserService currentUserService;
     private final PortfolioRepository portfolioRepository;
