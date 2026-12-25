@@ -79,6 +79,7 @@ class ListingDatabaseTest {
                 + "(3, 'No code', NULL)");
         jdbc.execute(Files.readString(Path.of("src/main/resources/db/migration/V45__add_listing_sources.sql")));
         jdbc.execute(Files.readString(Path.of("src/main/resources/db/migration/V66__add_listings.sql")));
+        jdbc.execute(Files.readString(Path.of("src/main/resources/db/migration/V72__add_listing_observations.sql")));
 
         ListingSource source = new ListingSource();
         source.setCode("REALTOR_COM");
@@ -87,6 +88,7 @@ class ListingDatabaseTest {
         when(sources.findByCodeIgnoreCase(anyString())).thenReturn(Optional.of(source));
         ReferenceDataScopeService scopes = mock(ReferenceDataScopeService.class);
         when(scopes.hasTable("listings")).thenReturn(true);
+        when(scopes.hasTable("listing_observations")).thenReturn(true);
         service = new ListingImportServiceImpl(sources,
                 new ListingJdbcRepository(new NamedParameterJdbcTemplate(dataSource)),
                 new ListingNormalizationServiceImpl(), scopes, JSON, new DataSourceTransactionManager(dataSource));
@@ -100,7 +102,7 @@ class ListingDatabaseTest {
 
     @BeforeEach
     void empty() {
-        jdbc.execute("TRUNCATE listings, listing_imports RESTART IDENTITY");
+        jdbc.execute("TRUNCATE listing_observations, listings, listing_imports RESTART IDENTITY");
     }
 
     private static ObjectNode home() throws Exception {

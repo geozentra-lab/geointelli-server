@@ -10,8 +10,9 @@ import com.geointelli.ai.property.service.entity.RoleRequestStatus;
 /**
  * Requests for the investor and lender realm roles from the onboarding page (SCRUM-204). The applicant is
  * always the user behind the bearer token, the reviewer always the admin behind it. A request waits for an admin
- * approval, unless its role is listed in onboarding.self-service-roles (empty by default): then it is granted in
- * Keycloak at once. Realtor access comes from an approved license, never from a request.
+ * approval, unless its role is listed in onboarding.self-service-roles (empty by default) and the token's
+ * email_verified claim is true: then it is granted in Keycloak at once. Realtor access comes from an approved
+ * license, never from a request.
  */
 public interface RoleRequestService {
 
@@ -20,7 +21,8 @@ public interface RoleRequestService {
      *
      * @param request role (investor or lender), optional organization name and note
      * @return the request: APPROVED for a self-service role once Keycloak accepted it, otherwise PENDING (also when
-     *         Keycloak could not be reached: an admin can approve it later)
+     *         Keycloak could not be reached: an admin can approve it later). A self-service role requested without a
+     *         verified e-mail stays PENDING with a decisionReason saying so, and Keycloak is not called
      * @throws IllegalArgumentException 400: role not investor or lender (realtor uses the license submission)
      * @throws org.springframework.web.server.ResponseStatusException 409: the user already has the role's features, or
      *         a request for that role is already pending

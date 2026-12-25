@@ -366,6 +366,20 @@ class NotificationEmailIntegrationTest {
     }
 
     @Test
+    void contactEmailNamesTheBuyerAndTheAddress() throws Exception {
+        authenticate("professional", "professional@example.com", true);
+        preferences.update(
+                new NotificationPreferencesRequest(true, true, Set.of("CONTACT_REQUEST"), EmailCadence.IMMEDIATE));
+        try (var stream = getClass().getResourceAsStream("/contact-request-address-v1.json")) {
+            consumption.consume(decoder.decode(stream.readAllBytes()));
+        }
+        assertTrue(worker.processNext());
+        assertEquals("ACCEPTED", status());
+        verify(ses, times(1)).sendEmail(argThat((SendEmailRequest request) -> request.content().simple().body().text()
+                .data().contains("New property contact request: Jane Doe asked about 13111 SW 82nd St, Miami.")));
+    }
+
+    @Test
     void optingOutOfSavedSearchesDoesNotSuppressPendingContactEmail() throws Exception {
         authenticate("professional", "professional@example.com", true);
         preferences.update(new NotificationPreferencesRequest(true, true, Set.of("NEW_MATCH", "CONTACT_REQUEST"),

@@ -43,6 +43,20 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
      */
     Optional<Property> findByFolioAndCounty_Id(String folio, Long countyId);
 
+    /**
+     * Two-letter code of the state the property lies in, through its county (SCRUM-250).
+     *
+     * @param id property ID
+     * @return the state code, or empty when the property does not exist or has no county
+     */
+    @Query(value = """
+        SELECT s.code FROM properties p
+        JOIN counties c ON c.id = p.county_id
+        JOIN states s ON s.id = c.state_id
+        WHERE p.id = :id
+        """, nativeQuery = true)
+    Optional<String> findStateCode(@Param("id") Long id);
+
     /** Every property of the county with this folio, whatever its town: several only where the county has towns. */
     List<Property> findAllByFolioAndCounty_Id(String folio, Long countyId);
 
@@ -98,4 +112,26 @@ public interface PropertyRepository extends JpaRepository<Property, Long>{
         """,
             countQuery = "SELECT COUNT(p) FROM Property p WHERE p.parentProperty.id = :parentId")
     Page<Property> findChildPropertiesByParentId(@Param("parentId") Long parentId, Pageable pageable);
+
+    /**
+     * Street address and city named in a contact request, and the property's state through its county, which the
+     * chosen realtor must be licensed in; empty when no property has this ID.
+     */
+    @Query("""
+        SELECT a.address AS address, a.city AS city, s.code AS stateCode
+        FROM Property p LEFT JOIN p.address a LEFT JOIN p.county c LEFT JOIN c.state s
+        WHERE p.id = :id
+        """)
+    Optional<ContactAddressView> findContactAddress(@Param("id") Long id);
+
+    /**
+     * Columns of {@link #findContactAddress}: address and city are null when the property has no address, the state
+     * code when it has no county.
+     */
+    interface ContactAddressView {
+        String getAddress();
+        String getCity();
+        /** Two-letter code of the property's state, e.g. FL; null when the property has no county. */
+        String getStateCode();
+    }
 }

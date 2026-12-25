@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SCRUM-200 Realtor license verification",
-    "description": "Manual checks for the applicant side of realtor license verification. Variables: baseUrl (app), access_token (bearer token of user A), access_token_b (bearer token of a second user, for ownership). Run in order: 01-02 before any submission, 03-05 success, 06-11 invalid input and duplicates, 12-13 ownership, then run the SQL in the description of 14 and continue with 14-16 (resubmission after rejection).",
+    "description": "Manual checks for the applicant side of realtor license verification. Variables: baseUrl (app), access_token (bearer token of user A), access_token_b (bearer token of a second user, for ownership). Run in order: 01-02 before any submission, 03-05 success, 06-11 invalid input and duplicates (08-08c: unknown state and license number format, SCRUM-252), 12-13 ownership, then run the SQL in the description of 14 and continue with 14-16 (resubmission after rejection).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -165,7 +165,7 @@
               "  pm.expect(r.decidedAt).to.eql(null);",
               "  pm.expect(r.submittedAt).to.be.a('string');",
               "});",
-              "pm.test('no internal fields', () => { pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('registrySource'); pm.expect(r).to.not.have.property('autoCheckResult'); });",
+              "pm.test('no internal fields', () => { pm.expect(r).to.not.have.property('reviewedByUserId'); pm.expect(r).to.not.have.property('reviewedByEmail'); pm.expect(r).to.not.have.property('registrySource'); pm.expect(r).to.not.have.property('autoCheckResult'); });",
               "pm.collectionVariables.set('submissionId', r.id);"
             ]
           }
@@ -343,7 +343,7 @@
       ]
     },
     {
-      "name": "08 Unsupported state NY (400)",
+      "name": "08 Unknown state ZZ (400)",
       "request": {
         "method": "POST",
         "url": {
@@ -370,7 +370,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"licenseHolderName\": \"  Jane Doe  \",\n  \"licensingState\": \"NY\",\n  \"licenseNumber\": \" SL3456789 \",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "raw": "{\n  \"licenseHolderName\": \"  Jane Doe  \",\n  \"licensingState\": \"ZZ\",\n  \"licenseNumber\": \" SL3456789 \",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -385,7 +385,105 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('status 400', () => pm.response.to.have.status(400));",
-              "pm.test('mentions the state', () => pm.expect(JSON.stringify(pm.response.json())).to.include('NY'));"
+              "pm.test('names the unknown state', () => pm.expect(pm.response.json().message).to.include('licensingState ZZ is not a U.S. state, district or territory code'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08b License number without a digit abc (400)",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/realtor-license",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "realtor-license"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"licenseHolderName\": \"  Jane Doe  \",\n  \"licensingState\": \"NY\",\n  \"licenseNumber\": \"abc\",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('explains the number rule', () => pm.expect(pm.response.json().message).to.include('licenseNumber may contain only letters, digits, spaces, hyphens and periods, and must contain at least one digit'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08c License number with a forbidden sign SL#123 (400)",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/realtor-license",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "realtor-license"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"licenseHolderName\": \"  Jane Doe  \",\n  \"licensingState\": \"NY\",\n  \"licenseNumber\": \"SL#123\",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('explains the number rule', () => pm.expect(pm.response.json().message).to.include('licenseNumber may contain only letters, digits, spaces, hyphens and periods, and must contain at least one digit'));"
             ]
           }
         }
@@ -671,7 +769,7 @@
       ]
     },
     {
-      "name": "15 Resubmit after rejection (201, new row)",
+      "name": "15 Resubmit after rejection as a NY license (201, new row)",
       "request": {
         "method": "POST",
         "url": {
@@ -698,7 +796,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"licenseHolderName\": \"Jane A. Doe\",\n  \"licensingState\": \"fl\",\n  \"licenseNumber\": \" SL3456789 \",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "raw": "{\n  \"licenseHolderName\": \"Jane A. Doe\",\n  \"licensingState\": \"ny\",\n  \"licenseNumber\": \" 10401234567 \",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
           "options": {
             "raw": {
               "language": "json"
@@ -714,6 +812,7 @@
             "exec": [
               "pm.test('status 201', () => pm.response.to.have.status(201));",
               "const r = pm.response.json();",
+              "pm.test('NY accepted, upper-cased and trimmed (SCRUM-252)', () => { pm.expect(r.licensingState).to.eql('NY'); pm.expect(r.licenseNumber).to.eql('10401234567'); });",
               "pm.test('new pending row', () => { pm.expect(r.status).to.eql('PENDING_REVIEW'); pm.expect(r.id).to.not.eql(Number(pm.collectionVariables.get('submissionId'))); pm.expect(r.licenseHolderName).to.eql('Jane A. Doe'); });",
               "pm.collectionVariables.set('resubmissionId', r.id);"
             ]

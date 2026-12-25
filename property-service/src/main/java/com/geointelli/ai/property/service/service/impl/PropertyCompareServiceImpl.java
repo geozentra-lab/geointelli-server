@@ -167,7 +167,8 @@ public class PropertyCompareServiceImpl implements PropertyCompareService {
             track(missing, "lastSale.price", lastSale.getSalePrice());
         }
 
-        if (valuation == null) {
+        // An unsupported valuation (also one stored without a status) has its figures withheld: it counts as absent.
+        if (valuation == null || "unsupported".equals(valuation.getValuationStatus())) {
             missing.add("valuation");
         } else {
             column.setValuation(new PropertyComparisonDTO.Valuation(valuation.getPredictedPrice(),

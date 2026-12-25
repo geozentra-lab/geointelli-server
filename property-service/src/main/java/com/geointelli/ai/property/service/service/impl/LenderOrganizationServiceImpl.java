@@ -1,24 +1,33 @@
 package com.geointelli.ai.property.service.service.impl;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.geointelli.ai.property.service.config.ApplicationRoles;
+import com.geointelli.ai.property.service.dto.LenderMemberDTO;
 import com.geointelli.ai.property.service.dto.LenderMemberLookupDTO;
 import com.geointelli.ai.property.service.dto.LenderOrganizationDTO;
 import com.geointelli.ai.property.service.entity.LenderOrganization;
 import com.geointelli.ai.property.service.entity.LenderOrganizationMember;
 import com.geointelli.ai.property.service.entity.User;
+import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.LenderOrganizationMemberRepository;
 import com.geointelli.ai.property.service.repository.LenderOrganizationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.util.UserEmails;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /** Serializes membership changes and application writes for each organization, across application instances. */
+@Slf4j
 @Service
 @Transactional
 @RequiredArgsConstructor
@@ -26,6 +35,7 @@ public class LenderOrganizationServiceImpl implements LenderOrganizationService 
     private final LenderOrganizationRepository organizations;
     private final LenderOrganizationMemberRepository memberships;
     private final UserRepository users;
+    private final KeycloakRoleService keycloakRoles;
 
     @Override
     public LenderOrganizationDTO create(Long actor, String name) {
@@ -46,21 +56,40 @@ public class LenderOrganizationServiceImpl implements LenderOrganizationService 
     }
 
     @Override
-    public List<Long> members(Long actor, Long organizationId) {
+    @Transactional(readOnly = true)
+    public List<LenderMemberDTO> members(Long actor, Long organizationId) {
         LenderOrganization organization = requireAccess(actor, organizationId, false);
-        List<Long> result = new ArrayList<>();
-        result.add(organization.getOwnerUserId());
+        Long ownerId = organization.getOwnerUserId();
+        List<Long> ids = new ArrayList<>();
+        ids.add(ownerId);
         for (LenderOrganizationMember member : memberships.findByOrganizationIdOrderByUserId(organizationId))
-            result.add(member.getUserId());
+            ids.add(member.getUserId());
+        Map<Long, User> accounts = new HashMap<>();
+        for (User user : users.findAllById(ids)) accounts.put(user.getId(), user);
+        List<LenderMemberDTO> result = new ArrayList<>();
+        for (Long id : ids) {
+            User user = accounts.get(id);
+            boolean owner = id.equals(ownerId);
+            result.add(user == null ? new LenderMemberDTO(id, null, null, null, owner)
+                : new LenderMemberDTO(id, user.getEmail(), user.getFirstName(), user.getLastName(), owner));
+        }
         return result;
     }
 
+    /**
+     * Keycloak is asked before the organization is locked, so a slow answer does not hold up the organization's other
+     * writes; the owner and the membership are checked again under the lock.
+     */
     @Override
     public void addMember(Long actor, Long organizationId, Long userId) {
-        requireOwner(actor, organizationId);
+        requireOwner(actor, organizationId, false);
         if (userId == null || userId <= 0) throw new IllegalArgumentException("userId must be positive");
-        if (!users.existsById(userId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
+        User candidate = users.findById(userId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         if (actor.equals(userId) || memberships.existsByOrganizationIdAndUserId(organizationId, userId)) return;
+        requireLenderAccount(candidate);
+        requireOwner(actor, organizationId);
+        if (memberships.existsByOrganizationIdAndUserId(organizationId, userId)) return;
         LenderOrganizationMember member = new LenderOrganizationMember();
         member.setOrganizationId(organizationId);
         member.setUserId(userId);
@@ -98,6 +127,31 @@ public class LenderOrganizationServiceImpl implements LenderOrganizationService 
             verifyMember(actor, organization);
         }
         return organization;
+    }
+
+    /**
+     * Every lender route needs the lender or admin realm role (SecurityConfig), so a member without either would get
+     * 403 on all of them. The roles live in Keycloak only. An account without a Keycloak id, or one deleted in
+     * Keycloak, cannot sign in and is refused like any other account that is not a lender.
+     */
+    private void requireLenderAccount(User candidate) {
+        String keycloakUserId = candidate.getKeycloakUserId();
+        if (keycloakUserId == null || keycloakUserId.isBlank()) throw notLenderAccount();
+        Set<String> roles;
+        try {
+            roles = keycloakRoles.realmRoles(keycloakUserId);
+        } catch (KeycloakRoleException e) {
+            if (e.getStatusCode().isSameCodeAs(HttpStatus.CONFLICT)) throw notLenderAccount();
+            log.warn("Lender role of user {} not checked: {}", candidate.getId(), e.getReason());
+            throw KeycloakRoleException.unavailable(
+                "The account's lender role cannot be checked right now; nobody was added. Try again later.");
+        }
+        if (!roles.contains(ApplicationRoles.LENDER) && !roles.contains(ApplicationRoles.ADMIN))
+            throw notLenderAccount();
+    }
+
+    private static ResponseStatusException notLenderAccount() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "This account is not a lender account.");
     }
 
     private void verifyMember(Long actor, LenderOrganization organization) {

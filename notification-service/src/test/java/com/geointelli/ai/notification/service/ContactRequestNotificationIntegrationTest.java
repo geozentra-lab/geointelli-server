@@ -57,6 +57,18 @@ class ContactRequestNotificationIntegrationTest {
         assertEquals("professional",value.getRecipientKeycloakId());assertEquals(100L,value.getPropertyId());
         assertEquals(1,notifications.count());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM consumed_alert_events",Integer.class));
+        assertEquals("A user requested contact about property 100. Open GeoZentra to view the request and contact "
+            + "details.",value.getMessage());
+    }
+    @Test void eventWithAddressStoresTheBuyerAndAddressMessage() throws Exception {
+        byte[] body;
+        try(var input=getClass().getResourceAsStream("/contact-request-address-v1.json")) { body=input.readAllBytes(); }
+        var event=decoder.decode(body);
+        assertTrue(consumption.consume(event));
+        var value=notifications.findByEventId(event.envelope().eventId()).orElseThrow();
+        assertEquals("New property contact request",value.getTitle());
+        assertEquals("Jane Doe asked about 13111 SW 82nd St, Miami. Open GeoZentra to view the request and contact "
+            + "details.",value.getMessage());
     }
     @Test void concurrentConsumersStoreOneNotification() throws Exception {
         var event=event(); var pool=Executors.newFixedThreadPool(2);

@@ -6,6 +6,11 @@ import java.time.LocalDate;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+/**
+ * A stored prediction with the status of the valuation endpoint. When that status is unsupported, only propertyId,
+ * valuationStatus, statusReasons and the method fields (valuationMethod, modelVersion, predictionDate, dataThrough)
+ * are set; every other field is null, because the valuation endpoint withholds it.
+ */
 @Data
 public class PropertyValuePredictionDTO {
 
@@ -55,8 +60,13 @@ public class PropertyValuePredictionDTO {
     /** JSON array of display notes. */
     private String notes;
 
-    /** supported / limited / unsupported, with JSON reason codes. */
+    /** supported / limited / unsupported, with JSON reason codes, both as the valuation endpoint reports them. */
+    @Schema(allowableValues = {"supported", "limited", "unsupported"}, description = "Status of the valuation "
+        + "endpoint: unsupported also when the stored status is missing or unknown or there is no predicted price. "
+        + "Never null.")
     private String valuationStatus;
+    @Schema(description = "JSON array of the valuation endpoint's reason codes, e.g. [\"no_estimate\"]",
+        example = "[\"low_confidence\"]")
     private String statusReasons;
     private String valuationMethod;
     /** JSON of baseline value and top factors (see PropertyValuePrediction#valuationFactors). */

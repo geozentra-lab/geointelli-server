@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +67,47 @@ public class KeycloakRoleServiceImpl implements KeycloakRoleService {
         this.realm = hasText(properties.getRealm()) ? properties.getRealm().trim() : issuer[1];
     }
 
+    /** {@code GET /admin/realms/{realm}/users/{id}/role-mappings/realm}: the directly mapped realm roles. */
+    @Override
+    public Set<String> realmRoles(String keycloakUserId) {
+        if (keycloakUserId == null || keycloakUserId.isBlank()) {
+            throw new IllegalArgumentException("The user has no Keycloak id");
+        }
+        requireConfigured();
+        List<Map<String, Object>> mappings;
+        try {
+            mappings = withToken(token -> rest.get()
+                .uri(serverUrl + "/admin/realms/{realm}/users/{id}/role-mappings/realm", realm, keycloakUserId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve().body(new ParameterizedTypeReference<List<Map<String, Object>>>() {
+                }));
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            log.warn("Keycloak realm role lookup failed for user {}: HTTP {}", keycloakUserId, status);
+            if (status == 404) {
+                throw new KeycloakRoleException(HttpStatus.CONFLICT, "The user no longer exists in Keycloak");
+            }
+            if (status == 401 || status == 403) {
+                throw KeycloakRoleException.unavailable("Keycloak refused to list the user's roles; the "
+                    + "role-management client needs the realm-management role view-users");
+            }
+            throw KeycloakRoleException.unavailable("Keycloak answered HTTP " + status + " to the role lookup");
+        } catch (RestClientException e) {
+            log.warn("Keycloak could not be reached to list the realm roles of user {}: {}", keycloakUserId,
+                e.getClass().getSimpleName());
+            throw KeycloakRoleException.unavailable("Keycloak could not be reached; the user's roles are unknown");
+        }
+        Set<String> names = new TreeSet<>();
+        if (mappings != null) {
+            for (Map<String, Object> mapping : mappings) {
+                if (mapping != null && mapping.get("name") instanceof String name) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
+    }
+
     @Override
     public void grantRealmRole(String keycloakUserId, String role) {
         changeMapping(HttpMethod.POST, keycloakUserId, role);
@@ -73,6 +116,41 @@ public class KeycloakRoleServiceImpl implements KeycloakRoleService {
     @Override
     public void revokeRealmRole(String keycloakUserId, String role) {
         changeMapping(HttpMethod.DELETE, keycloakUserId, role);
+    }
+
+    /**
+     * {@code POST /admin/realms/{realm}/users/{id}/logout} with the role-management client's token, no body (Keycloak
+     * answers 204). Keycloak removes the user's sessions and sets a not-before time for the user, which refuses every
+     * refresh and offline token issued before; the service account's manage-users role covers it.
+     */
+    @Override
+    public void logoutUserSessions(String keycloakUserId) {
+        if (keycloakUserId == null || keycloakUserId.isBlank()) {
+            throw new IllegalArgumentException("The user has no Keycloak id");
+        }
+        requireConfigured();
+        try {
+            withToken(token -> rest.post()
+                .uri(serverUrl + "/admin/realms/{realm}/users/{id}/logout", realm, keycloakUserId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .retrieve().toBodilessEntity());
+        } catch (RestClientResponseException e) {
+            int status = e.getStatusCode().value();
+            log.warn("Keycloak session logout failed for user {}: HTTP {}", keycloakUserId, status);
+            if (status == 404) {
+                throw new KeycloakRoleException(HttpStatus.CONFLICT, "The user no longer exists in Keycloak");
+            }
+            if (status == 401 || status == 403) {
+                throw KeycloakRoleException.unavailable("Keycloak refused to end the user's sessions; the "
+                    + "role-management client needs the realm-management role manage-users");
+            }
+            throw KeycloakRoleException.unavailable("Keycloak answered HTTP " + status + " to the session logout");
+        } catch (RestClientException e) {
+            log.warn("Keycloak could not be reached to end the sessions of user {}: {}", keycloakUserId,
+                e.getClass().getSimpleName());
+            throw KeycloakRoleException.unavailable("Keycloak could not be reached to end the user's sessions");
+        }
+        log.info("Keycloak sessions ended for user {}", keycloakUserId);
     }
 
     private void changeMapping(HttpMethod method, String keycloakUserId, String role) {

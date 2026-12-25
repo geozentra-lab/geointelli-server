@@ -25,6 +25,7 @@ import com.geointelli.ai.property.service.repository.CountyRepository;
 import com.geointelli.ai.property.service.repository.MarketEvidenceObservationRepository;
 import com.geointelli.ai.property.service.repository.StateRepository;
 import com.geointelli.ai.property.service.service.MarketEvidenceImportService;
+import com.geointelli.ai.property.service.util.UsStates;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -173,7 +174,7 @@ public class MarketEvidenceImportServiceImpl implements MarketEvidenceImportServ
         State state = null;
         if (stateCode != null) {
             String key = stateCode.toUpperCase(Locale.ROOT);
-            if (!STATE_FORMAT.matcher(key).matches() || !CountyServiceImpl.isUsStateCode(key)) {
+            if (!STATE_FORMAT.matcher(key).matches() || !UsStates.isCode(key)) {
                 throw new IllegalArgumentException((stateRow ? GEOGRAPHY_CODE : STATE_CODE)
                     + ": not a U.S. state code, got '" + shown(stateCode) + "'");
             }

@@ -3,6 +3,8 @@ package com.geointelli.ai.property.service.controller;
 import com.geointelli.ai.property.service.dto.ChildPropertyDTO;
 import com.geointelli.ai.property.service.dto.PageResponse;
 import com.geointelli.ai.property.service.dto.PropertyDTO;
+import com.geointelli.ai.property.service.dto.PropertySearchRequest;
+import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.exception.PropertyNotFoundException;
 import com.geointelli.ai.property.service.service.ExtraFeatureService;
 import com.geointelli.ai.property.service.service.PropertySearchService;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -29,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -356,6 +360,48 @@ public class PropertyControllerTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("id: invalid value"));
             verifyNoInteractions(valuationService);
+        }
+    }
+
+    @Nested
+    @DisplayName("Search by price")
+    class SearchByPriceTest {
+
+        @Test
+        @DisplayName("When minPrice and maxPrice are numbers, then they reach the search as given")
+        void whenPricesAreNumbers_thenPassedToTheSearch() throws Exception {
+            when(propertySearchService.search(any(PropertySearchRequest.class)))
+                    .thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, true, 0, true, true));
+
+            mockMvc.perform(get("/api/properties/search").param("state", "FL")
+                            .param("minPrice", "300000").param("maxPrice", "500000.50"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(0));
+
+            ArgumentCaptor<PropertySearchRequest> request = ArgumentCaptor.forClass(PropertySearchRequest.class);
+            verify(propertySearchService).search(request.capture());
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    new BigDecimal("300000").compareTo(request.getValue().getMinPrice()));
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    new BigDecimal("500000.50").compareTo(request.getValue().getMaxPrice()));
+        }
+
+        @Test
+        @DisplayName("When a price is not a number, then 400 without calling the search")
+        void whenPriceNotNumeric_thenReturn400() throws Exception {
+            mockMvc.perform(get("/api/properties/search").param("minPrice", "abc"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("minPrice: invalid value"));
+            verifyNoInteractions(propertySearchService);
+        }
+
+        @Test
+        @DisplayName("When a price is negative, then 400 without calling the search")
+        void whenPriceNegative_thenReturn400() throws Exception {
+            mockMvc.perform(get("/api/properties/search").param("maxPrice", "-1"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", startsWith("maxPrice: ")));
+            verifyNoInteractions(propertySearchService);
         }
     }
 }
