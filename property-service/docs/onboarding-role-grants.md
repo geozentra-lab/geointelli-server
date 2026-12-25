@@ -273,11 +273,47 @@ The owner of an organization finds the colleague by exact email first, then adds
    case ignored, as `{"userId", "email", "firstName", "lastName", "member"}`, where `member` is true when the account
    is already the owner or a member. 400 missing or malformed email, 403 a member who is not the owner, 404 an
    outsider or no account uses the email.
-2. `POST /api/lender/organizations/{organizationId}/members` `{"userId": ...}` (unchanged, 204).
+2. `POST /api/lender/organizations/{organizationId}/members` `{"userId": ...}` (owner only, 204). The account must
+   be able to use the lender routes, so it must hold the `lender` realm role (or `admin`) in Keycloak; until
+   2026-12-20 any account was added, and an investor added this way got 403 on every lender route while the owner
+   saw a success. The answers, in this order:
+
+   | Case | Answer |
+   |---|---|
+   | invalid `organizationId`, outsider, member who is not the owner | 400 / 404 / 403, as before |
+   | invalid `userId`, no account with this id | 400 / 404 "User not found" |
+   | the owner, or an account that is already a member | 204, nothing changed, Keycloak not asked |
+   | the account has no Keycloak id, no longer exists in Keycloak, or holds neither `lender` nor `admin` | `409` "This account is not a lender account." |
+   | Keycloak cannot be asked (role management off or not configured, unreachable, timed out, refuses) | `503` "The account's lender role cannot be checked right now; nobody was added. Try again later." |
+   | a lender (or admin) account | 204, added |
+
+   Nothing is stored on a 409 or a 503. The 503 does not show the configuration detail of the admin routes
+   ([Roles held now](#roles-held-now)); the server log has it. Keycloak is asked
+   (`GET .../users/{id}/role-mappings/realm`, roles mapped to the user directly) before the organization is locked;
+   the owner and the membership are checked again under the lock. A role the user only gets through a Keycloak
+   group or composite role is not seen there, so such an account is refused; GeoZentra grants its roles directly.
+   Members added before 2026-12-20 who are not lenders stay members until the owner removes them
+   (`DELETE .../members/{userId}`).
 
 Accounts are found only once their owner has signed in to GeoZentra at least once (the account row is created on the
-first call). Both routes are under `/api/lender/**` (lender or admin role); the owner check is in
-`LenderOrganizationServiceImpl`, and neither locks the organization.
+first call). The routes are under `/api/lender/**` (lender or admin role); the owner check is in
+`LenderOrganizationServiceImpl`, and the lookup does not lock the organization.
+
+### Members list
+
+`GET /api/lender/organizations/{organizationId}/members` (owner and members; 404 for anyone else) lists everyone of
+the organization: the owner first (`owner: true`), then the members by user id (`owner: false`). Until 2026-12-20 it
+returned the user ids only (`[7, 95]`); the frontend reads `userId` now.
+
+```json
+[
+  {"userId": 7, "email": "owner@bank.example", "firstName": "Olga", "lastName": "Owner", "owner": true},
+  {"userId": 95, "email": "colleague@bank.example", "firstName": "Cleo", "lastName": "Banks", "owner": false}
+]
+```
+
+`email`, `firstName` and `lastName` are null when the account has none. The accounts are read in one query
+(`findAllById`), whatever the size of the team; the Keycloak id is not returned.
 
 From 2026-11-27 an owner could also search accounts by the first letters of an email or name
 (`GET .../members/search`). Any lender who created an organization could then list other users' names and emails a
@@ -318,9 +354,9 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 | Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`) |
 | Services | `KeycloakRoleService(Impl)`, `RoleGrantService(Impl)`, `RoleRequestService(Impl)`, `OnboardingService(Impl)` (one role per account, onboarding state); changes in `RealtorLicenseReviewServiceImpl`, `RealtorLicenseVerificationServiceImpl`, `ContactRequestServiceImpl`, `UserProfileServiceImpl`, `UserEntitlementServiceImpl` |
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
-| DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now) |
+| DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now); `LenderMemberDTO` (lender organization members list) |
 | Config | `KeycloakRoleAdminProperties`, `OnboardingProperties`, `RealtorLicenseExpiryScheduler`; `application.yml`, `.env.example` |
-| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest`, `AdminRoleGrantControllerTest` |
+| Tests | `KeycloakRoleServiceImplTest` (mocked Keycloak), `LenderOrganizationServiceImplTest` (who may join a lender organization), `OnboardingServiceImplTest`, `RoleRequestServiceImplTest`, `RoleRequestAdminApprovalTest` (request to admin queue through the real filter chain), `OnboardingPropertiesTest`, `RealtorLicenseVerificationServiceImplTest`, `RoleGrantServiceImplTest`, `RealtorLicenseReviewServiceImplTest`, `UserEntitlementServiceImplTest`, `ContactRequestServiceImplTest` (PostgreSQL), `SecurityPolicyTest`, `AdminRoleGrantControllerTest` |
 | Postman | `docs/postman/SCRUM-204-onboarding-working-pipeline.postman_collection.json`: success path only, home buyer, investor, lender, realtor and an admin account change, with its own Keycloak logins (an admin and four fresh accounts per run); `docs/postman/SCRUM-204-onboarding-role-grants.postman_collection.json`: full checks with the error cases, one account |
 
 ## Verification log
@@ -468,3 +504,22 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
   `ADMIN_REVOCATION`; `GET .../roles` is then empty and a second revoke is 409.
 - **With the session logout:** a `409` revoke ends no session, and a revoke whose logout failed cannot be repeated
   to retry it (the role is no longer held); end those sessions in the Keycloak admin console.
+
+### 2026-12-20: only lenders join a lender organization; the members list names everyone
+
+- **Change:** `POST /api/lender/organizations/{organizationId}/members` refuses an account without the `lender` (or
+  `admin`) realm role with `409` "This account is not a lender account." and answers `503` when Keycloak cannot be
+  asked; `GET .../members` returns `userId`, `email`, `firstName`, `lastName` and `owner` per person instead of the
+  user ids (see [Adding a lender organization member](#adding-a-lender-organization-member)). No migration.
+- **Automated:** full suite 2,599 tests, 0 failures, 0 errors, 149 skipped (the opt-in PostgreSQL tests without
+  `ENVIRONMENTAL_TEST_DB_URL`). New: `LenderOrganizationServiceImplTest` (11: a lender is added, Keycloak asked
+  before the lock; an admin is added; an investor (user 95, organization 3) is 409 and nothing is stored; no Keycloak
+  id 409 without a call; deleted in Keycloak 409; Keycloak unreachable or role management off 503 without the
+  configuration detail; the owner and an existing member are no-ops without Keycloak; a membership stored meanwhile
+  is not stored twice; 400/403/404 before Keycloak; the members list in one query, owner first; the owner alone),
+  `LenderApplicationControllerTest` (2: JSON of the members list; 409 and 503 bodies) and
+  `LenderApplicationServiceImplTest` on H2 (an investor and Keycloak down leave no membership row; a repeated grant
+  asks Keycloak once; the members list with emails).
+- **Live:** not run. To check by hand: as the owner of organization 3, `POST .../3/members` `{"userId": 95}` (an
+  investor) answers 409 and `GET .../3/members` shows the emails; `docs/postman/SCRUM-196-ownership-checks` folder 1
+  covers both with investor IA.
