@@ -20,12 +20,23 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> lockForContact(@Param("id") Long id);
 
     /**
+     * A realtor with a full name (SCRUM-240), on users alias u: both a first and a last name with text. A realtor
+     * with only a first name (for example "realtor") or no name is neither listed nor contactable.
+     */
+    String FULL_NAME = """
+        btrim(coalesce(u.first_name, '')) <> '' AND btrim(coalesce(u.last_name, '')) <> ''
+        """;
+
+    /**
      * Condition of an active realtor (SCRUM-204), on users alias u: a VERIFIED license valid on :today (no expiration
      * date, or expiring today or later), and GeoZentra's latest realtor event, if any, is not a revocation (the
-     * newest REVOKE is not after the newest GRANT; no event at all counts as not revoked).
+     * newest REVOKE is not after the newest GRANT; no event at all counts as not revoked), and a full name (see
+     * {@link #FULL_NAME}, SCRUM-240).
      */
     String ACTIVE_REALTOR = """
         btrim(u.keycloak_user_id) <> ''
+        AND (""" + FULL_NAME + """
+        )
         AND EXISTS (SELECT 1 FROM realtor_license_verifications v
                     WHERE v.user_id = u.id AND v.status = 'VERIFIED'
                       AND (v.license_expiration_date IS NULL OR v.license_expiration_date >= :today))
@@ -42,6 +53,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     String ACTIVE_REALTOR_IN_STATE = """
         btrim(u.keycloak_user_id) <> ''
+        AND (""" + FULL_NAME + """
+        )
         AND EXISTS (SELECT 1 FROM realtor_license_verifications v
                     WHERE v.user_id = u.id AND v.status = 'VERIFIED' AND v.licensing_state = :state
                       AND (v.license_expiration_date IS NULL OR v.license_expiration_date >= :today))

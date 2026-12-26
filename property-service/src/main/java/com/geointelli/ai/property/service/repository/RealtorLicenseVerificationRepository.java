@@ -54,4 +54,24 @@ public interface RealtorLicenseVerificationRepository extends JpaRepository<Real
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT v FROM RealtorLicenseVerification v WHERE v.id = :id")
     Optional<RealtorLicenseVerification> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Verified licenses of these users that are valid on {@code today} (no expiration date, or expiring today or
+     * later), for the professionals list (SCRUM-240): one query per page instead of one per realtor.
+     *
+     * @param userIds  the realtors on the page
+     * @param verified {@link RealtorLicenseVerificationStatus#VERIFIED}
+     * @param today    the day the license must still be valid on
+     * @return the shown values of the matching licenses, in no particular order
+     */
+    @Query("""
+            SELECT new com.geointelli.ai.property.service.repository.ValidRealtorLicense(
+                       v.id, v.userId, v.licensingState, v.licenseExpirationDate, v.brokerageName)
+            FROM RealtorLicenseVerification v
+            WHERE v.userId IN :userIds AND v.status = :verified
+              AND (v.licenseExpirationDate IS NULL OR v.licenseExpirationDate >= :today)
+            """)
+    List<ValidRealtorLicense> findValidLicenses(@Param("userIds") java.util.Collection<Long> userIds,
+                                                      @Param("verified") RealtorLicenseVerificationStatus verified,
+                                                      @Param("today") java.time.LocalDate today);
 }
