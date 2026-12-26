@@ -27,6 +27,10 @@ import com.geointelli.ai.property.service.repository.SavedSearchRepository;
 import com.geointelli.ai.property.service.service.AlertRuleService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.AlertEvaluationScheduleService;
+import com.geointelli.ai.property.service.service.AlertSearchDefinitionService;
+import com.geointelli.ai.property.service.service.PropertySearchService;
+import com.geointelli.ai.property.service.config.AlertMonitoringProperties;
+import com.geointelli.ai.property.service.dto.AlertSearchDefinitionDTO;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import jakarta.validation.groups.Default;
@@ -44,10 +48,14 @@ public class AlertRuleServiceImpl implements AlertRuleService {
     private final AlertRuleMapper mapper;
     private final Validator validator;
     private final AlertEvaluationScheduleService evaluationSchedule;
+    private final AlertSearchDefinitionService definitions;
+    private final PropertySearchService propertySearch;
+    private final AlertMonitoringProperties settings;
 
     public AlertRuleServiceImpl(AlertRuleRepository rules, SavedSearchRepository searches,
             PropertyRepository properties, CurrentUserService currentUser, AlertRuleMapper mapper, Validator validator,
-            AlertEvaluationScheduleService evaluationSchedule) {
+            AlertEvaluationScheduleService evaluationSchedule, AlertSearchDefinitionService definitions,
+            PropertySearchService propertySearch, AlertMonitoringProperties settings) {
         this.rules = rules;
         this.searches = searches;
         this.properties = properties;
@@ -55,6 +63,9 @@ public class AlertRuleServiceImpl implements AlertRuleService {
         this.mapper = mapper;
         this.validator = validator;
         this.evaluationSchedule = evaluationSchedule;
+        this.definitions = definitions;
+        this.propertySearch = propertySearch;
+        this.settings = settings;
     }
 
     @Override
@@ -83,6 +94,7 @@ public class AlertRuleServiceImpl implements AlertRuleService {
             }
             rule.setSavedSearch(search);
             rule.setCadence(defaultCadence(search.getCadence()));
+            refuseTooBroad(rule);
         } else {
             if (!properties.existsById(request.getPropertyId())) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
@@ -186,6 +198,24 @@ public class AlertRuleServiceImpl implements AlertRuleService {
         if (cadence == SavedSearchCadence.WEEKLY)
             return AlertCadence.WEEKLY;
         throw new ResponseStatusException(HttpStatus.CONFLICT, "Unsupported saved search cadence");
+    }
+
+    /**
+     * Refuses (400) an alert whose saved search matches more properties than the alert limit, before it is saved
+     * (SCRUM-245). Only the kinds that scan the search are checked. A search that cannot be read here is left to the
+     * background check, which blocks it with its own reason, as before.
+     */
+    private void refuseTooBroad(AlertRule rule) {
+        if (rule.getEventType() != AlertEventType.NEW_MATCH && rule.getEventType() != AlertEventType.VALUATION_CHANGED)
+            return;
+        AlertSearchDefinitionDTO definition;
+        try {
+            definition = definitions.resolve(rule);
+        } catch (IllegalArgumentException unreadable) {
+            return;
+        }
+        if (AlertMatchLimit.count(propertySearch, definition.filters(), settings.getMaxMatches()).isEmpty())
+            throw new IllegalArgumentException(AlertMatchLimit.tooBroadMessage(settings.getMaxMatches()));
     }
 
     private ResponseStatusException duplicate() {

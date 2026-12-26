@@ -49,14 +49,33 @@ public class AlertMonitoringServiceImpl implements AlertMonitoringService {
         boolean paused = paused(rule);
         if (!settings.isEnabled())
             return new AlertMonitoringStatusDTO(ruleId, false, false, paused,
-                    "DISABLED", false, 0, 0, null, null, null, 0, 0, 0);
+                    "DISABLED", false, 0, 0, null, null, null, null, 0, 0, 0, false, null);
         AlertEvaluationState state = states.findById(ruleId).orElse(new AlertEvaluationState());
+        boolean firstRun = firstRun(state);
         return new AlertMonitoringStatusDTO(ruleId, true, settings.getPublisher().isEnabled(), paused,
                 state.getStatus(), state.getBaselineGeneration() != null, state.getGeneration(),
-                state.getMatchedCount(),
+                state.getMatchedCount(), state.getTotalMatches(),
                 state.getLastEvaluatedAt(), state.getNextEvaluationAt(), state.getLastErrorCode(),
                 outbox.countByRuleIdAndStatus(ruleId, "PENDING"), outbox.countByRuleIdAndStatus(ruleId, "SENT"),
-                outbox.countByRuleIdAndStatus(ruleId, "FAILED"));
+                outbox.countByRuleIdAndStatus(ruleId, "FAILED"), firstRun, note(state, firstRun, paused));
+    }
+
+    /**
+     * Whether the current check is a first one, which only records the properties it finds: the alert has no
+     * starting list yet, or a check started for a changed search or rule replaces it (SCRUM-245).
+     */
+    static boolean firstRun(AlertEvaluationState state) {
+        if (state.getBaselineGeneration() == null)
+            return true;
+        return state.isRunning() && state.getRunHash() != null && !state.getRunHash().equals(state.getBaselineHash());
+    }
+
+    /** A short sentence for the user: why the search is refused, or that this check does not notify. */
+    private String note(AlertEvaluationState state, boolean firstRun, boolean paused) {
+        if ("BLOCKED".equals(state.getStatus()))
+            return AlertMatchLimit.SEARCH_TOO_BROAD.equals(state.getLastErrorCode())
+                    ? AlertMatchLimit.tooBroadMessage(settings.getMaxMatches()) : null;
+        return firstRun && !paused ? AlertMonitoringStatusDTO.FIRST_RUN_NOTE : null;
     }
 
     @Override

@@ -79,7 +79,9 @@ class UserOwnershipBoundaryTest {
             mock(PropertySearchService.class), mock(PropertySearchValidationService.class), new ObjectMapper(),
             VALIDATOR, mock(AlertEvaluationScheduleService.class));
     private final AlertRuleServiceImpl ruleService = new AlertRuleServiceImpl(rules, searches, properties, current,
-            new AlertRuleMapper(), VALIDATOR, mock(AlertEvaluationScheduleService.class));
+            new AlertRuleMapper(), VALIDATOR, mock(AlertEvaluationScheduleService.class),
+            mock(com.geointelli.ai.property.service.service.AlertSearchDefinitionService.class),
+            mock(PropertySearchService.class), new com.geointelli.ai.property.service.config.AlertMonitoringProperties());
     private final PortfolioServiceImpl portfolioService = new PortfolioServiceImpl(portfolios, holdings, current,
             mock(PortfolioMapper.class), VALIDATOR);
     private final PortfolioHoldingServiceImpl holdingService = new PortfolioHoldingServiceImpl(portfolios, holdings,

@@ -46,7 +46,9 @@ public class AlertRuleController {
             + "or DAILY for a property; paused defaults to false. The cadence is then stored independently on the rule. "
             + "The linked search's paused setting also pauses its rules. VALUATION_CHANGED supports minimumChangePercent "
             + "(inclusive, default 0 for any nonzero change) and changeDirection (ANY/INCREASE/DECREASE). "
-            + "Compares consecutive frozen supported/limited USD estimates, not sale prices. First observation is silent.")
+            + "Compares consecutive frozen supported/limited USD estimates, not sale prices. First observation is silent."
+            + " A NEW_MATCH or VALUATION_CHANGED alert on a saved search that matches more than alerts.max-matches "
+            + "properties (10,000 by default) returns 400 with the reason; narrow the search first.")
     public ResponseEntity<AlertRuleDTO> create(
             @Validated(AlertRuleCreate.class) @RequestBody AlertRuleRequest request) {
         AlertRuleDTO result = rules.create(request);

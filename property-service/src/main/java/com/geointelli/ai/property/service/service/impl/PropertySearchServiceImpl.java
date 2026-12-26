@@ -71,6 +71,8 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * takes about a second. Not below {@link #INDEX_ORDER_MIN_MATCHES}, so the page's order choice is unchanged.
      */
     private static final long COUNT_LIMIT = 10_000;
+    /** Largest cap accepted by {@link #countMatchesUpTo}: one more than the largest alert match limit (SCRUM-245). */
+    private static final int MAX_COUNT_CAP = 100_001;
     /** Query parameter holding the outline of the picked city, ZIP code area or neighborhood (SCRUM-219). */
     private static final String PLACE_OUTLINE = "placeOutline";
     /** Valuation statuses whose value is shown to users, so the only ones a price filter can match (SCRUM-246). */
@@ -428,6 +430,27 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (afterPropertyId < 0 || limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
+        TypedQuery<Long> query = matchingIdsQuery(request, afterPropertyId);
+        return query == null ? List.of() : query.setMaxResults(limit).getResultList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int countMatchesUpTo(PropertySearchRequest request, int cap) {
+        searchValidation.validate(request);
+        if (cap < 1 || cap > MAX_COUNT_CAP) {
+            throw new IllegalArgumentException("Invalid match count cap");
+        }
+        // reads at most cap IDs instead of counting every match, so a very broad search stays cheap (SCRUM-245)
+        TypedQuery<Long> query = matchingIdsQuery(request, 0);
+        return query == null ? 0 : query.setMaxResults(cap).getResultList().size();
+    }
+
+    /**
+     * The IDs matching the request after the cursor, ordered by ID; null when the request matches nothing because its
+     * state or place is unknown.
+     */
+    private TypedQuery<Long> matchingIdsQuery(PropertySearchRequest request, long afterPropertyId) {
         List<Long> stateCounties;
         PlaceFilter place;
         try {
@@ -436,7 +459,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         } catch (IllegalArgumentException unknownStateOrPlace) {
             // a saved search or alert stored before the state check existed, or whose place is no longer loaded,
             // matched nothing; keep it that way instead of failing the background run
-            return List.of();
+            return null;
         }
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
         var query = cb.createQuery(Long.class);
@@ -446,7 +469,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
                 cb)),
             cb.greaterThan(property.get("id"), afterPropertyId));
         query.orderBy(cb.asc(property.get("id")));
-        return bind(entityManager.createQuery(query), place).setMaxResults(limit).getResultList();
+        return bind(entityManager.createQuery(query), place);
     }
 
     /**

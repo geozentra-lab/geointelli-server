@@ -36,6 +36,11 @@ import com.geointelli.ai.property.service.service.CurrentUserService;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import com.geointelli.ai.property.service.service.AlertEvaluationScheduleService;
+import com.geointelli.ai.property.service.service.AlertSearchDefinitionService;
+import com.geointelli.ai.property.service.service.PropertySearchService;
+import com.geointelli.ai.property.service.config.AlertMonitoringProperties;
+import com.geointelli.ai.property.service.dto.AlertSearchDefinitionDTO;
+import com.geointelli.ai.property.service.dto.SavedSearchFilters;
 
 /**
  * Tests ownership, stable target/trigger identity and effective pause semantics
@@ -47,8 +52,12 @@ class AlertRuleServiceImplTest {
     private final SavedSearchRepository searches = mock(SavedSearchRepository.class);
     private final PropertyRepository properties = mock(PropertyRepository.class);
     private final CurrentUserService currentUser = mock(CurrentUserService.class);
+    private final AlertSearchDefinitionService definitions = mock(AlertSearchDefinitionService.class);
+    private final PropertySearchService propertySearch = mock(PropertySearchService.class);
     private final AlertRuleServiceImpl service = new AlertRuleServiceImpl(rules, searches, properties,
-            currentUser, new AlertRuleMapper(), FACTORY.getValidator(), mock(AlertEvaluationScheduleService.class));
+            currentUser, new AlertRuleMapper(), FACTORY.getValidator(), mock(AlertEvaluationScheduleService.class),
+            definitions, propertySearch, new AlertMonitoringProperties());
+    private final SavedSearchFilters filters = new SavedSearchFilters();
     private SavedSearch search;
     private AlertRule rule;
     private User user;
@@ -80,6 +89,7 @@ class AlertRuleServiceImplTest {
         rule.setSavedSearch(search);
         when(rules.findByIdAndUser_Id(20L, 7L)).thenReturn(Optional.of(rule));
         when(rules.findOwnedForUpdate(20L, 7L)).thenReturn(Optional.of(rule));
+        when(definitions.resolve(any())).thenReturn(new AlertSearchDefinitionDTO(filters, "hash", "stamp"));
         when(rules.saveAndFlush(any())).thenAnswer(call -> {
             AlertRule saved = call.getArgument(0);
             if (saved.getId() == null)
@@ -102,6 +112,42 @@ class AlertRuleServiceImplTest {
         request.setEventType(AlertEventType.LISTING_PRICE_CHANGED);
         request.setPropertyId(100L);
         return request;
+    }
+
+    @Test
+    void refusesAnAlertOnASearchMatchingMoreThanTheLimitBeforeSavingIt() {
+        // SCRUM-245: one more than the limit (10,000) is asked for, so 10,001 means "more than 10,000"
+        when(propertySearch.countMatchesUpTo(filters, 10_001)).thenReturn(10_001);
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> service.create(searchRequest()));
+        assertTrue(refused.getMessage().startsWith("This search matches more than 10,000 properties"),
+                refused.getMessage());
+        assertTrue(refused.getMessage().contains("Narrow it down"));
+        verify(rules, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void valuationAlertsOnABroadSearchAreRefusedToo() {
+        when(propertySearch.countMatchesUpTo(filters, 10_001)).thenReturn(10_001);
+        AlertRuleRequest request = searchRequest();
+        request.setEventType(AlertEventType.VALUATION_CHANGED);
+        assertThrows(IllegalArgumentException.class, () -> service.create(request));
+        verify(rules, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void acceptsASearchAtExactlyTheLimit() {
+        when(propertySearch.countMatchesUpTo(filters, 10_001)).thenReturn(10_000);
+        assertEquals(21L, service.create(searchRequest()).id());
+    }
+
+    @Test
+    void propertyAlertsAndUnreadableSearchesAreNotCounted() {
+        service.create(propertyRequest());
+        when(definitions.resolve(any())).thenThrow(new IllegalArgumentException("INVALID_STORED_FILTERS"));
+        // an unreadable search is still created and blocked later by the background check, as before
+        assertEquals(21L, service.create(searchRequest()).id());
+        verify(propertySearch, never()).countMatchesUpTo(any(), anyInt());
     }
 
     @Test
