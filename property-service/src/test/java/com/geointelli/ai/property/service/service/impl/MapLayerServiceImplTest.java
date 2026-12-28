@@ -50,6 +50,9 @@ public class MapLayerServiceImplTest {
     @Mock
     ReferenceLayerReader referenceLayerReader;
 
+    @Mock
+    com.geointelli.ai.property.service.repository.MapOverlayLayerReader overlayLayerReader;
+
     @InjectMocks
     MapLayerServiceImpl mapLayerService;
 
@@ -479,7 +482,7 @@ public class MapLayerServiceImplTest {
             assertEquals("incorporated filters the cities layer only", assertThrows(IllegalArgumentException.class,
                     () -> mapLayerService.getLayerFeatures("zips", MIAMI, null, null, true)).getMessage());
             String parcelsOnly = "county and incorporated are not supported for parcels: county filters the boundary, "
-                    + "hazard and school layers, incorporated the cities layer";
+                    + "hazard, school and overlay layers, incorporated the cities layer";
             assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,
                     () -> mapLayerService.getLayerFeatures("parcels", MIAMI, "FL", "12086", null)).getMessage());
             assertEquals(parcelsOnly, assertThrows(IllegalArgumentException.class,

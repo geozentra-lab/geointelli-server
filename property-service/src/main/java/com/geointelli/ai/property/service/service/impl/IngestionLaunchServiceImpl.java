@@ -469,7 +469,9 @@ public class IngestionLaunchServiceImpl implements IngestionLaunchService {
             case STORM_EVENTS -> String.format("%2s", first.get("STATE_FIPS").trim()).replace(' ', '0');
             case SCHOOLS, SCHOOL_ZONES -> first.get("fips5");
             case PLACES -> first.get("geoid");
-            case ZCTA, NEIGHBORHOODS -> first.get("state_fips");
+            case ZCTA, NEIGHBORHOODS, BUILDING_PERMITS -> first.get("state_fips");
+            case PLACE_CRIME_RATES -> first.get("place_geoid");
+            case DEVELOPMENT_PERMITS, TRANSIT_STOPS, TRANSIT_ROUTES -> first.get("county_fips5");
             default -> "";
         };
         boolean matches = dataset == IngestionDataset.FLOOD_ZONES ? scope.equals(key.trim()) : key.trim().startsWith(scope);

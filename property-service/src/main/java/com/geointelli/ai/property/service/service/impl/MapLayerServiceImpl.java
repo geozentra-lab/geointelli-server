@@ -11,6 +11,8 @@ import com.geointelli.ai.property.service.repository.ParcelRepository;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader.BoundaryRow;
 import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSummary;
+import com.geointelli.ai.property.service.repository.CountyLayerReader;
+import com.geointelli.ai.property.service.repository.MapOverlayLayerReader;
 import com.geointelli.ai.property.service.repository.ReferenceLayerReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.MapLayerService;
@@ -34,6 +36,7 @@ public class MapLayerServiceImpl implements MapLayerService {
     private final LocationService locationService;
     private final BoundaryLayerReader boundaryLayerReader;
     private final ReferenceLayerReader referenceLayerReader;
+    private final MapOverlayLayerReader overlayLayerReader;
 
     @Override
     public List<MapLayerDTO> getAvailableLayers() {
@@ -55,16 +58,22 @@ public class MapLayerServiceImpl implements MapLayerService {
                         loaded.coverage(), loaded.featureCount(), loaded.lastLoaded()));
             }
         }
-        for (MapLayer reference : MapLayer.REFERENCE_LAYERS) {
-            // Same rule for the hazard and school layers (SCRUM-216): listed once their tables exist and hold rows
-            if (!referenceLayerReader.hasTable(reference)) continue;
-            LayerSummary loaded = referenceLayerReader.summary(reference);
+        // Same rule for the hazard and school layers (SCRUM-216) and the map overlays (SCRUM-218): listed once their
+        // tables exist and hold rows
+        addLoaded(layers, MapLayer.REFERENCE_LAYERS, referenceLayerReader);
+        addLoaded(layers, MapLayer.OVERLAY_LAYERS, overlayLayerReader);
+        return layers;
+    }
+
+    private static void addLoaded(List<MapLayerDTO> layers, List<MapLayer> candidates, CountyLayerReader reader) {
+        for (MapLayer layer : candidates) {
+            if (!reader.hasTable(layer)) continue;
+            LayerSummary loaded = reader.summary(layer);
             if (loaded.featureCount() > 0) {
-                layers.add(new MapLayerDTO(reference.getId(), reference.getName(), reference.getType(),
-                        reference.getSource(), loaded.coverage(), loaded.featureCount(), loaded.lastLoaded()));
+                layers.add(new MapLayerDTO(layer.getId(), layer.getName(), layer.getType(), layer.getSource(),
+                        loaded.coverage(), loaded.featureCount(), loaded.lastLoaded()));
             }
         }
-        return layers;
     }
 
     @Override
@@ -84,11 +93,14 @@ public class MapLayerServiceImpl implements MapLayerService {
             return boundaryFeatures(layer, coordinates, state, county, incorporated);
         }
         if (MapLayer.REFERENCE_LAYERS.contains(layer)) {
-            return referenceFeatures(layer, coordinates, state, county, incorporated);
+            return referenceFeatures(referenceLayerReader, layer, coordinates, state, county, incorporated);
+        }
+        if (MapLayer.OVERLAY_LAYERS.contains(layer)) {
+            return referenceFeatures(overlayLayerReader, layer, coordinates, state, county, incorporated);
         }
         if (county != null || incorporated != null) {
             throw new IllegalArgumentException("county and incorporated are not supported for parcels: county filters "
-                    + "the boundary, hazard and school layers, incorporated the cities layer");
+                    + "the boundary, hazard, school and overlay layers, incorporated the cities layer");
         }
         // unknown state -> 400 before the spatial query runs
         Long stateId = state == null || state.isBlank() ? null : locationService.requireState(state).getId();
@@ -176,10 +188,11 @@ public class MapLayerServiceImpl implements MapLayerService {
      * flood zones are read only in a box of at most {@link MapLayerService#FLOOD_ZONES_MAX_SPAN_DEGREES} (a wider one
      * gets no feature and a message asking to zoom in) and always simplified by span /
      * {@link MapLayerService#SIMPLIFY_SPAN_DIVISOR}. Coverage is the loaded counties the box reaches, with the same
-     * message as the boundary layers when it is empty.
+     * message as the boundary layers when it is empty. The map overlays of SCRUM-218 (crime, building-permits,
+     * development-permits, transit-stops, transit-routes) follow the same rules, read by {@code reader}.
      */
-    private MapLayerFeaturesDTO referenceFeatures(MapLayer layer, double[] box, String state, String county,
-                                                  Boolean incorporated) {
+    private MapLayerFeaturesDTO referenceFeatures(CountyLayerReader reader, MapLayer layer, double[] box, String state,
+                                                  String county, Boolean incorporated) {
         if (state != null) {
             throw new IllegalArgumentException("state is not supported for the " + layer.getId()
                     + " layer: filter by county (five-digit FIPS code)");
@@ -194,7 +207,7 @@ public class MapLayerServiceImpl implements MapLayerService {
         }
 
         int limit = BOUNDARY_FEATURE_LIMIT;
-        if (!referenceLayerReader.hasTable(layer)) {
+        if (!reader.hasTable(layer)) {
             // Migration not applied: the same answer as a layer with nothing loaded, without querying the tables
             return new MapLayerFeaturesDTO(layer.getId(), limit, 0, false, List.of(), List.of(), notLoaded(layer));
         }
@@ -206,7 +219,7 @@ public class MapLayerServiceImpl implements MapLayerService {
                     + " degrees wide";
         } else {
             double tolerance = layer == MapLayer.FLOOD_ZONES ? span(box) / SIMPLIFY_SPAN_DIVISOR : tolerance(box);
-            rows = referenceLayerReader.findWithinBoundingBox(layer, box[0], box[1], box[2], box[3], countyFips,
+            rows = reader.findWithinBoundingBox(layer, box[0], box[1], box[2], box[3], countyFips,
                     tolerance, limit + 1);
         }
         boolean truncated = rows.size() > limit;
@@ -215,10 +228,10 @@ public class MapLayerServiceImpl implements MapLayerService {
                 .map(row -> new MapFeatureDTO(row.id(), null, row.geometry(), row.properties()))
                 .toList();
 
-        List<String> coverage = referenceLayerReader.coverageIn(layer, box[0], box[1], box[2], box[3]);
+        List<String> coverage = reader.coverageIn(layer, box[0], box[1], box[2], box[3]);
         String message = zoomIn;
         if (coverage.isEmpty()) {
-            List<String> loaded = referenceLayerReader.summary(layer).coverage();
+            List<String> loaded = reader.summary(layer).coverage();
             message = loaded.isEmpty()
                     ? notLoaded(layer)
                     : "No " + layer.getId() + " data for this area; the layer covers " + String.join("; ", loaded);

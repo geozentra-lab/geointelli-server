@@ -40,7 +40,8 @@ import lombok.extern.slf4j.Slf4j;
  * transaction: lock the scope, create the staging table, stream the normalised rows into it with PgJDBC COPY, check
  * them, delete the scope's current rows, INSERT ... SELECT into the target table, check what was written and record
  * the load. School files replace the counties or years they contain (schools are upserted, so they keep their id),
- * then re-link zones to schools or rank the grades. Any failure rolls the whole file back, so a scope is either fully
+ * then re-link zones to schools or rank the grades. Map overlay files (SCRUM-218) replace the years, months or sources
+ * they contain within the state; development permits are placed on the parcel of their folio's property. Any failure rolls the whole file back, so a scope is either fully
  * replaced or left as it was.
  */
 @Service
@@ -89,6 +90,14 @@ public class ReferenceDataImportServiceImpl implements ReferenceDataImportServic
             List<String> duplicate = jdbc.queryForList(ReferenceDataSql.duplicateStateSchoolId(), String.class);
             if (!duplicate.isEmpty()) {
                 throw new InvalidReferenceRowException(0, "the state_school_id " + duplicate.get(0) + " is given to several schools");
+            }
+        }
+        String unknownPlaceSql = ReferenceDataSql.unknownPlace(dataset);
+        if (unknownPlaceSql != null) {
+            List<String> unknown = jdbc.queryForList(unknownPlaceSql, String.class);
+            if (!unknown.isEmpty()) {
+                throw new InvalidReferenceRowException(0, "the place " + unknown.get(0)
+                    + " is not in place_boundaries: load the state's places (places dataset) first");
             }
         }
         // School datasets replace the counties or years their file contains; the others replace their scope.

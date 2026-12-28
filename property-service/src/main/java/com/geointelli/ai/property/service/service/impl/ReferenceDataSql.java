@@ -37,6 +37,11 @@ public final class ReferenceDataSql {
             case PLACES -> "place_boundaries";
             case ZCTA -> "zcta_boundaries";
             case NEIGHBORHOODS -> "neighborhood_boundaries";
+            case PLACE_CRIME_RATES -> "place_crime_rates";
+            case BUILDING_PERMITS -> "building_permit_counts";
+            case DEVELOPMENT_PERMITS -> "development_permits";
+            case TRANSIT_STOPS -> "transit_stops";
+            case TRANSIT_ROUTES -> "transit_routes";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -50,6 +55,7 @@ public final class ReferenceDataSql {
         if (dataset == IngestionDataset.PLACES) return "V61";
         if (dataset == IngestionDataset.ZCTA) return "V62";
         if (dataset == IngestionDataset.NEIGHBORHOODS) return "V63";
+        if (IngestionDataset.MAP_OVERLAY_REFERENCE.contains(dataset)) return "V76";
         return null;
     }
 
@@ -79,11 +85,26 @@ public final class ReferenceDataSql {
             case PLACES -> "geoid";
             case ZCTA -> "zcta";
             case NEIGHBORHOODS -> "(source_key || ' ' || source_feature_id)";
+            case PLACE_CRIME_RATES -> "(agency_ori || ' ' || data_year)";
+            case BUILDING_PERMITS -> "(geography_level || ' ' || geography_key || ' ' || period_month)";
+            case DEVELOPMENT_PERMITS -> "(source_key || ' ' || permit_number)";
+            case TRANSIT_STOPS -> "(source_key || ' ' || mode || ' ' || source_stop_id)";
+            case TRANSIT_ROUTES -> "(source_key || ' ' || mode || ' ' || source_route_id)";
             default -> null;
         };
         if (key == null) return null;
         return "SELECT " + key + "::text FROM " + stagingTable(dataset) + " GROUP BY " + key
             + " HAVING count(*) > 1 ORDER BY 1 LIMIT 1";
+    }
+
+    /**
+     * A Census place of the file that is not in {@code place_boundaries} (crime rates and building permits link to
+     * the places of SCRUM-209, which must be loaded first); null for the other datasets.
+     */
+    public static String unknownPlace(IngestionDataset dataset) {
+        if (dataset != IngestionDataset.PLACE_CRIME_RATES && dataset != IngestionDataset.BUILDING_PERMITS) return null;
+        return "SELECT s.place_geoid FROM " + stagingTable(dataset) + " s WHERE s.place_geoid IS NOT NULL "
+            + "AND NOT EXISTS (SELECT 1 FROM place_boundaries p WHERE p.geoid = s.place_geoid) ORDER BY 1 LIMIT 1";
     }
 
     /** A state school id given to two schools of the file (it is unique among schools). */
@@ -169,6 +190,31 @@ public final class ReferenceDataSql {
                   AND t.source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)
                   AND NOT EXISTS (SELECT 1 FROM stage_neighborhood_boundaries s
                                   WHERE s.source_key = t.source_key AND s.source_feature_id = t.source_feature_id)""";
+            // SCRUM-218 (V76). Crime: the state's rows of the years in the file.
+            case PLACE_CRIME_RATES -> """
+                DELETE FROM place_crime_rates
+                WHERE left(place_geoid, 2) = ?
+                  AND data_year IN (SELECT DISTINCT data_year FROM stage_place_crime_rates)""";
+            // Building permits: the state's rows of the levels and months in the file, so the county file and the
+            // place file of the same months replace only their own rows.
+            case BUILDING_PERMITS -> """
+                DELETE FROM building_permit_counts t
+                WHERE t.state_fips = ?
+                  AND EXISTS (SELECT 1 FROM stage_building_permit_counts s
+                              WHERE s.geography_level = t.geography_level AND s.period_month = t.period_month)""";
+            // Permits and transit: the state's rows of the sources in the file; another source is never touched.
+            case DEVELOPMENT_PERMITS -> """
+                DELETE FROM development_permits
+                WHERE left(county_fips5, 2) = ?
+                  AND source_key IN (SELECT DISTINCT source_key FROM stage_development_permits)""";
+            case TRANSIT_STOPS -> """
+                DELETE FROM transit_stops
+                WHERE left(county_fips5, 2) = ?
+                  AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_stops)""";
+            case TRANSIT_ROUTES -> """
+                DELETE FROM transit_routes
+                WHERE left(county_fips5, 2) = ?
+                  AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_routes)""";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -316,19 +362,91 @@ public final class ReferenceDataSql {
                     municipality_geoid = EXCLUDED.municipality_geoid, land_area_m2 = EXCLUDED.land_area_m2,
                     geom = EXCLUDED.geom, source = EXCLUDED.source, source_url = EXCLUDED.source_url,
                     vintage = EXCLUDED.vintage, source_file = EXCLUDED.source_file, loaded_at = CURRENT_TIMESTAMP""";
+            // SCRUM-218 (V76). Parameters: the dataset's source description, then the file name.
+            case PLACE_CRIME_RATES -> """
+                INSERT INTO place_crime_rates (place_geoid, state_code, data_year, agency_ori, agency_name, population,
+                    months_reported, incident_count, person_offense_count, property_offense_count,
+                    society_offense_count, source, source_url, source_file)
+                SELECT s.place_geoid, s.state_code, s.data_year, s.agency_ori, s.agency_name, s.population,
+                    s.months_reported, s.incident_count, s.person_offense_count, s.property_offense_count,
+                    s.society_offense_count, CAST(? AS varchar), s.source_url, CAST(? AS varchar)
+                FROM stage_place_crime_rates s
+                ORDER BY s.source_row""";
+            // The Census monthly file a row comes from (source_file column of the CSV) is kept; the loaded file
+            // name only when the row does not give one.
+            case BUILDING_PERMITS -> """
+                INSERT INTO building_permit_counts (geography_level, geography_key, state_fips, county_fips5, place_geoid,
+                    name, period_month, %1$s, imputed, source, source_file)
+                SELECT s.geography_level, s.geography_key, s.state_fips, s.county_fips5, s.place_geoid, s.name,
+                    s.period_month, %2$s, s.imputed, CAST(? AS varchar), COALESCE(s.source_file, CAST(? AS varchar))
+                FROM stage_building_permit_counts s
+                ORDER BY s.source_row""".formatted(String.join(", ", permitFigures()),
+                    permitFigures().stream().map(c -> "s." + c).collect(Collectors.joining(", ")));
+            // Parameter: the file name. A permit is linked to the stored property of its folio in its county, and
+            // placed on that property's parcel (ST_PointOnSurface, the convention of the risk and comparable
+            // lookups); a permit whose folio is not stored keeps property_id and geom NULL and stays off the map.
+            case DEVELOPMENT_PERMITS -> """
+                INSERT INTO development_permits (source_key, permit_number, county_fips5, folio, property_id, issued_on,
+                    applied_on, permit_type, application_type, is_new_construction, residential_commercial,
+                    proposed_use_code, proposed_use, work_description, estimated_value, square_feet, units, floors,
+                    address, city, completed_on, geom, source_url, source_file)
+                SELECT s.source_key, s.permit_number, s.county_fips5, s.folio, pr.id, s.issued_on, s.applied_on,
+                    s.permit_type, s.application_type, s.is_new_construction, s.residential_commercial,
+                    s.proposed_use_code, s.proposed_use, s.work_description, s.estimated_value, s.square_feet, s.units,
+                    s.floors, s.address, s.city, s.completed_on, pt.geom, s.source_url, CAST(? AS varchar)
+                FROM stage_development_permits s
+                LEFT JOIN counties c ON c.fips_code = s.county_fips5
+                LEFT JOIN properties pr ON pr.county_id = c.id AND pr.folio = s.folio
+                LEFT JOIN LATERAL (
+                    SELECT ST_PointOnSurface(pa.geom)::geometry(Point, 4326) AS geom
+                    FROM parcels pa
+                    WHERE pa.property_id = pr.id
+                      AND pa.geom IS NOT NULL AND NOT ST_IsEmpty(pa.geom)
+                      AND ST_SRID(pa.geom) = 4326 AND ST_IsValid(pa.geom)
+                    ORDER BY pa.fid
+                    LIMIT 1
+                ) pt ON true
+                ORDER BY s.source_row""";
+            // Parameter: the file name. Already in WGS 84.
+            case TRANSIT_STOPS -> """
+                INSERT INTO transit_stops (source_key, mode, source_stop_id, name, county_fips5, municipality, zip,
+                    is_active, wheelchair_accessible, shelters, benches, geom, source_url, source_file)
+                SELECT s.source_key, s.mode, s.source_stop_id, s.name, s.county_fips5, s.municipality, s.zip,
+                    s.is_active, s.wheelchair_accessible, s.shelters, s.benches,
+                    ST_SetSRID(ST_MakePoint(s.longitude, s.latitude), 4326), s.source_url, CAST(? AS varchar)
+                FROM stage_transit_stops s
+                ORDER BY s.source_row""";
+            case TRANSIT_ROUTES -> """
+                INSERT INTO transit_routes (source_key, mode, source_route_id, short_name, name, county_fips5, geom,
+                    source_url, source_file)
+                SELECT s.source_key, s.mode, s.source_route_id, s.short_name, s.name, s.county_fips5,
+                    ST_Multi(ST_GeomFromText(s.geom_wkt, 4326))::geometry(MultiLineString, 4326), s.source_url,
+                    CAST(? AS varchar)
+                FROM stage_transit_routes s
+                ORDER BY s.source_row""";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
 
+    /** The 12 figure columns of building_permit_counts: buildings, units and value per building size. */
+    static List<String> permitFigures() {
+        return MapOverlayReferenceRows.PERMIT_SIZES.stream()
+            .flatMap(size -> java.util.stream.Stream.of("buildings_" + size, "units_" + size, "value_" + size))
+            .toList();
+    }
+
     /** Whether the insert takes the source file name as its parameter. */
     public static boolean insertTakesSourceFile(IngestionDataset dataset) {
-        return dataset == IngestionDataset.FLOOD_ZONES || dataset.isSchoolData();
+        return dataset == IngestionDataset.FLOOD_ZONES || dataset.isSchoolData()
+            || dataset == IngestionDataset.DEVELOPMENT_PERMITS || dataset == IngestionDataset.TRANSIT_STOPS
+            || dataset == IngestionDataset.TRANSIT_ROUTES;
     }
 
     /** Whether the insert takes the dataset's source description, then the source file name, as its parameters. */
     public static boolean insertTakesSourceAndFile(IngestionDataset dataset) {
         return dataset == IngestionDataset.PLACES || dataset == IngestionDataset.ZCTA
-            || dataset == IngestionDataset.NEIGHBORHOODS;
+            || dataset == IngestionDataset.NEIGHBORHOODS || dataset == IngestionDataset.PLACE_CRIME_RATES
+            || dataset == IngestionDataset.BUILDING_PERMITS;
     }
 
     /**
@@ -361,6 +479,21 @@ public final class ReferenceDataSql {
             case NEIGHBORHOODS -> "SELECT count(*) AS loaded, count(*) AS written, "
                 + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM neighborhood_boundaries "
                 + "WHERE state_fips = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)";
+            // SCRUM-218: counted with the scope of deleteScope, so the check compares the file with its own rows.
+            // Development permits: without_geometry = permits whose folio is not a stored property with a parcel.
+            case PLACE_CRIME_RATES -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
+                + "FROM place_crime_rates WHERE left(place_geoid, 2) = ? "
+                + "AND data_year IN (SELECT DISTINCT data_year FROM stage_place_crime_rates)";
+            case BUILDING_PERMITS -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
+                + "FROM building_permit_counts t WHERE t.state_fips = ? AND EXISTS (SELECT 1 FROM stage_building_permit_counts s "
+                + "WHERE s.geography_level = t.geography_level AND s.period_month = t.period_month)";
+            case DEVELOPMENT_PERMITS -> "SELECT count(*) AS loaded, count(*) AS written, "
+                + "count(*) FILTER (WHERE geom IS NULL) AS without_geometry FROM development_permits "
+                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_development_permits)";
+            case TRANSIT_STOPS -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry FROM transit_stops "
+                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_stops)";
+            case TRANSIT_ROUTES -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry FROM transit_routes "
+                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_routes)";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -381,6 +514,8 @@ public final class ReferenceDataSql {
             case ZCTA -> "SELECT count(*) FROM zcta_boundaries WHERE state_fips = ? AND NOT ST_IsValid(geom)";
             case NEIGHBORHOODS -> "SELECT count(*) FROM neighborhood_boundaries WHERE state_fips = ? AND source_key IN "
                 + "(SELECT DISTINCT source_key FROM stage_neighborhood_boundaries) AND NOT ST_IsValid(geom)";
+            case TRANSIT_ROUTES -> "SELECT count(*) FROM transit_routes WHERE left(county_fips5, 2) = ? AND source_key IN "
+                + "(SELECT DISTINCT source_key FROM stage_transit_routes) AND NOT ST_IsValid(geom)";
             default -> null;
         };
     }
@@ -410,6 +545,16 @@ public final class ReferenceDataSql {
             case ZCTA -> "US Census Bureau cartographic boundary files, ZIP Code Tabulation Areas (ZCTA) 2020, 1:500,000, "
                 + "www2.census.gov/geo/tiger/GENZ2020/shp";
             case NEIGHBORHOODS -> "Official city neighborhood boundaries (source per row: source_name, source_url)";
+            case PLACE_CRIME_RATES -> "FBI Crime Data Explorer, NIBRS incident data per agency (state files), "
+                + "cde.ucr.cjis.gov; city police agencies linked to Census places";
+            case BUILDING_PERMITS -> "US Census Bureau Building Permits Survey, monthly county and place files, "
+                + "www2.census.gov/econ/bps";
+            case DEVELOPMENT_PERMITS -> "Building permits of the issuing authority (source_key per row, source_url); "
+                + "first: Miami-Dade County Open Data Hub, Building Permits Issued By Miami-Dade County";
+            case TRANSIT_STOPS -> "Transit stops of the transit agency (source_key per row, source_url); "
+                + "first: Miami-Dade DTPW bus stops, Metrorail and Metromover stations";
+            case TRANSIT_ROUTES -> "Transit routes of the transit agency (source_key per row, source_url); "
+                + "first: Miami-Dade DTPW bus routes, Metrorail, Metromover and Tri-Rail lines";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
