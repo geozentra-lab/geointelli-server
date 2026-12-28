@@ -37,9 +37,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.geointelli.ai.property.service.config.ContactRequestProperties;
+import com.geointelli.ai.property.service.dto.ProfessionalMatch;
 import com.geointelli.ai.property.service.dto.PropertyContactRequest;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.ContactRequestOutboxRepository;
+import com.geointelli.ai.property.service.repository.JdbcProfessionalRankingRepository;
 import com.geointelli.ai.property.service.service.ContactRequestEventPublisher;
 import com.geointelli.ai.property.service.service.ContactRequestOutboxService;
 import com.geointelli.ai.property.service.service.ContactRequestService;
@@ -57,7 +59,8 @@ import com.geointelli.ai.property.service.service.CurrentUserService;
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @EnabledIfSystemProperty(named="contact.test.url", matches="jdbc:postgresql://127\\.0\\.0\\.1:.*?/contacts_test")
-@Import({ContactRequestServiceImpl.class, CrmInboundContactServiceImpl.class, CrmActivityServiceImpl.class,
+@Import({ContactRequestServiceImpl.class, JdbcProfessionalRankingRepository.class, CrmInboundContactServiceImpl.class,
+    CrmActivityServiceImpl.class,
     CrmValidationServiceImpl.class, CrmLeadServiceImpl.class, ContactRequestOutboxServiceImpl.class,
     ContactRequestProperties.class, CrmIntegrationTest.Beans.class})
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
@@ -77,7 +80,8 @@ class ContactRequestServiceImplTest {
         try (Connection connection = jdbc.getDataSource().getConnection()) {
             String url = connection.getMetaData().getURL();
             assertTrue(url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/contacts_test"));
-            for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
+            for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox","property_contact_requests",
+                    "crm_activities",
                     "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
@@ -99,19 +103,24 @@ class ContactRequestServiceImplTest {
                 """);
             // SCRUM-250: a property's state comes from its county
             jdbc.execute("CREATE TABLE states(id BIGINT PRIMARY KEY, code VARCHAR(2) NOT NULL)");
-            jdbc.execute("CREATE TABLE counties(id BIGINT PRIMARY KEY, state_id BIGINT NOT NULL)");
+            jdbc.execute("CREATE TABLE counties(id BIGINT PRIMARY KEY, state_id BIGINT NOT NULL, fips_code CHAR(5))");
             jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY, county_id BIGINT)");
             jdbc.execute("CREATE TABLE addresses(id BIGINT PRIMARY KEY, property_id BIGINT, address VARCHAR(255), "
-                + "city VARCHAR(255))");
+                + "city VARCHAR(255), zip VARCHAR(255))");
+            // SCRUM-252: ZIP areas (no geometry needed) and the realtors' service ZIPs (V74)
+            jdbc.execute("CREATE TABLE zcta_boundaries(id BIGSERIAL PRIMARY KEY, zcta CHAR(5) NOT NULL UNIQUE, "
+                + "state_code CHAR(2) NOT NULL, county_fips5s VARCHAR(5)[] NOT NULL)");
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V21__add_clients_leads_and_activity.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V23__add_crm_tasks_and_transactions.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V25__add_property_contact_requests.sql"));
+            ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V74__add_realtor_service_zips.sql"));
         }
         json.registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
     @BeforeEach void setup() {
-        for (String table : List.of("contact_request_outbox","property_contact_requests","crm_activities",
+        for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox","property_contact_requests",
+                    "crm_activities",
                 "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
             jdbc.update("DELETE FROM " + table);
@@ -417,5 +426,128 @@ class ContactRequestServiceImplTest {
         assertTrue(contacts.submit(7L,about(200,11),"both-az").created());
         assertTrue(contacts.submit(7L,about(200,12),"expired-fl-az").created());
         assertEquals(3,count("property_contact_requests"));
+    }
+
+    // ---- SCRUM-252: ranking by service area, then answered share, closed deals and ID ----
+
+    private int contactKeys;
+
+    /**
+     * Property 100 in Wakulla (FIPS 12129), address ZIP 32327 (stored as ZIP+4). 32346 is another Wakulla ZIP, 32344
+     * lies in Jefferson (12065) only.
+     */
+    private void wakulla() {
+        jdbc.update("UPDATE counties SET fips_code='12129' WHERE id=10");
+        jdbc.update("INSERT INTO counties VALUES(11,1,'12065')");
+        jdbc.update("INSERT INTO zcta_boundaries(zcta,state_code,county_fips5s) VALUES "
+            + "('32327','FL','{12129}'),('32346','FL','{12129}'),('32344','FL','{12065}')");
+        jdbc.update("UPDATE addresses SET zip=' 32327-1234 ' WHERE property_id=100");
+    }
+    /** An active realtor licensed in Florida, serving the given ZIPs. */
+    private void realtor(long id, String... zips) {
+        jdbc.update("INSERT INTO users(id,keycloak_user_id,first_name) VALUES(?,?,?)", id, "kc-" + id, "R" + id);
+        jdbc.update("INSERT INTO realtor_license_verifications(user_id,status) VALUES(?,'VERIFIED')", id);
+        for (String zip : zips) jdbc.update("INSERT INTO realtor_service_zips(user_id,zcta) VALUES(?,?)", id, zip);
+    }
+    private List<ProfessionalMatch> matches(Long propertyId) {
+        return contacts.professionals(propertyId,0,20).content().stream().map(p -> p.match()).toList();
+    }
+    /**
+     * A contact request to the realtor submitted {@code hoursAgo} hours ago. The system's own lead activities are moved
+     * to one minute after the submission; with {@code answerType}, the realtor also wrote that activity on the lead
+     * {@code answerAfterHours} hours after the submission.
+     */
+    private void contact(long realtor, long hoursAgo, String answerType, long answerAfterHours) {
+        var request = contacts.submit(7L,about(100,realtor),"rank-" + (++contactKeys)).request();
+        Instant submitted = Instant.now().minus(java.time.Duration.ofHours(hoursAgo));
+        jdbc.update("UPDATE property_contact_requests SET submitted_at=? WHERE id=?",
+            java.sql.Timestamp.from(submitted), request.id());
+        jdbc.update("UPDATE crm_activities SET created_at=? WHERE subject_type='LEAD' AND subject_id=?",
+            java.sql.Timestamp.from(submitted.plusSeconds(60)), request.leadId());
+        if (answerType != null)
+            jdbc.update("INSERT INTO crm_activities(user_id,client_id,subject_type,subject_id,activity_type,description,"
+                + "created_at) SELECT user_id,client_id,'LEAD',id,?,'answer',? FROM crm_leads WHERE id=?", answerType,
+                java.sql.Timestamp.from(submitted.plus(java.time.Duration.ofHours(answerAfterHours))), request.leadId());
+    }
+    /** A CRM deal of the realtor, closed {@code daysAgo} days ago, or still open when null. */
+    private void deal(long realtor, Integer daysAgo) {
+        Long client = jdbc.queryForObject("INSERT INTO crm_clients(user_id,name,email) VALUES(?,?,?) RETURNING id",
+            Long.class, realtor, "Buyer", "buyer" + (++contactKeys) + "@example.com");
+        jdbc.update("INSERT INTO crm_transactions(user_id,client_id,property_id,title,stage,closed_at) VALUES(?,?,100,'Deal',?,?)",
+            realtor, client, daysAgo == null ? "OFFER" : "CLOSED",
+            daysAgo == null ? null : java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofDays(daysAgo))));
+    }
+
+    @Test void rankingListsZipThenCountyThenStateRealtors() {
+        wakulla();
+        realtor(21,"32344");          // Jefferson only: STATE
+        realtor(22,"32346");          // another Wakulla ZIP: COUNTY
+        realtor(23,"32344","32327");  // the property's ZIP, among others: ZIP
+        // 8 serves no ZIP: STATE; the newer 21 comes first only by ID, as neither has any history
+        assertEquals(List.of(23L,22L,21L,8L),ids(100L));
+        assertEquals(List.of(ProfessionalMatch.ZIP,ProfessionalMatch.COUNTY,ProfessionalMatch.STATE,
+            ProfessionalMatch.STATE),matches(100L));
+        // without a property there is nothing to rank against: newest first, no match
+        assertEquals(List.of(23L,22L,21L,8L),ids(null));
+        assertTrue(matches(null).stream().allMatch(m -> m == null));
+    }
+
+    @Test void rankingFallsBackToTheCountyThenTheStateWithoutAKnownZip() {
+        wakulla();
+        realtor(22,"32346"); realtor(23,"32327"); realtor(24,"32344");
+        // a ZIP that is no known ZIP area: 23's ZIP lies in Wakulla, so 23 is a COUNTY realtor like 22
+        jdbc.update("UPDATE addresses SET zip='99999' WHERE property_id=100");
+        assertEquals(List.of(23L,22L,24L,8L),ids(100L));
+        assertEquals(List.of(ProfessionalMatch.COUNTY,ProfessionalMatch.COUNTY,ProfessionalMatch.STATE,
+            ProfessionalMatch.STATE),matches(100L));
+        // no ZIP at all, then no address at all: the same
+        jdbc.update("UPDATE addresses SET zip=NULL WHERE property_id=100");
+        assertEquals(List.of(23L,22L,24L,8L),ids(100L));
+        jdbc.update("DELETE FROM addresses WHERE property_id=100");
+        assertEquals(List.of(ProfessionalMatch.COUNTY,ProfessionalMatch.COUNTY,ProfessionalMatch.STATE,
+            ProfessionalMatch.STATE),matches(100L));
+        // a county without a FIPS code: only the state is known
+        jdbc.update("UPDATE counties SET fips_code=NULL WHERE id=10");
+        assertEquals(List.of(24L,23L,22L,8L),ids(100L));
+        assertTrue(matches(100L).stream().allMatch(m -> m == ProfessionalMatch.STATE));
+    }
+
+    @Test void rankingOrdersAGroupByTheShareAnsweredWithin24Hours() {
+        for (long id : List.of(30L,31L,32L,33L,34L,35L,36L)) realtor(id);
+        contact(32,72,"NOTE_ADDED",2); contact(32,48,"LEAD_STAGE_CHANGED",23);          // 2 of 2: 100%
+        contact(31,72,"LEAD_UPDATED",1); contact(31,96,null,0);                         // 1 of 2: 50%
+        contact(35,72,null,0);                // only the system's LEAD_CREATED, a minute later: 0%
+        contact(34,72,"NOTE_ADDED",25);       // answered too late: 0%
+        contact(36,24*100,"NOTE_ADDED",1);    // older than 90 days: not counted, so no history
+        contact(30,2,null,0);                 // 2 hours ago, still time to answer: not counted, so no history
+        // 33 and 8 never had a request; every realtor without history comes after the others, newest first
+        assertEquals(List.of(32L,31L,35L,34L,36L,33L,30L,8L),ids(100L));
+        // the share decides before the deals: 8's closed deals do not lift it above any realtor with history
+        deal(8,10); deal(8,20);
+        assertEquals(List.of(32L,31L,35L,34L,8L,36L,33L,30L),ids(100L));
+    }
+
+    @Test void rankingBreaksTiesByClosedDealsOfTheLast12MonthsThenId() {
+        realtor(41); realtor(42); realtor(43);
+        deal(41,10); deal(41,300);            // two closed in the last 12 months
+        deal(43,30);                          // one
+        deal(42,400); deal(42,null);          // one closed 13 months ago, one still open: none counted
+        assertEquals(List.of(41L,43L,42L,8L),ids(100L));
+    }
+
+    @Test void rankingPagesAreStableAndDoNotOverlap() {
+        wakulla();
+        realtor(51,"32327"); realtor(52,"32327"); realtor(53,"32346"); realtor(54); realtor(55,"32344");
+        contact(51,30,"NOTE_ADDED",1);
+        List<Long> all=ids(100L);
+        assertEquals(List.of(51L,52L,53L,55L,54L,8L),all);
+        List<Long> paged=new java.util.ArrayList<>();
+        for (int page=0; page<3; page++) {
+            var result=contacts.professionals(100L,page,2);
+            assertEquals(6,result.totalElements()); assertEquals(3,result.totalPages());
+            result.content().forEach(p -> paged.add(p.id()));
+        }
+        assertEquals(all,paged);
+        assertEquals(all,ids(100L));
     }
 }

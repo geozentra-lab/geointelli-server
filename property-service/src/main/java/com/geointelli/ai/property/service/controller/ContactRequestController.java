@@ -58,12 +58,15 @@ public class ContactRequestController {
 
     @GetMapping("/professionals")
     @Operation(summary = "List selectable registered professionals", description = "Authenticated, paginated active "
-        + "realtors, newest ID first: a VERIFIED license valid today and a realtor role GeoZentra has not revoked "
-        + "since (SCRUM-204); page >=0, size 1-100. Returns only local user ID and display name; no private "
-        + "email, phone or Keycloak subject. With propertyId (SCRUM-250), only realtors whose verified, unexpired "
-        + "license is in the property's state (county, then state code); 400 for a propertyId that is not positive, "
-        + "404 for an unknown property, and an empty page for a property without a county. Without propertyId, "
-        + "every active realtor.")
+        + "realtors: a VERIFIED license valid today and a realtor role GeoZentra has not revoked since (SCRUM-204); "
+        + "page >=0, size 1-100. Returns only local user ID, display name and match; no private email, phone or "
+        + "Keycloak subject. Without propertyId, every active realtor, newest ID first, with match null. With "
+        + "propertyId (SCRUM-250), only realtors whose verified, unexpired license is in the property's state "
+        + "(county, then state code); 400 for a propertyId that is not positive, 404 for an unknown property, and an "
+        + "empty page for a property without a county. SCRUM-252 ranks them by service ZIPs: match ZIP (serves the "
+        + "property's ZIP), then COUNTY (serves a ZIP in its county), then STATE; within a group, the share of "
+        + "contact requests of the last 90 days answered within 24 hours (realtors without requests last), then "
+        + "closed CRM deals of the last 12 months, then highest ID. See docs/professionals-ranking.md.")
     public CrmPageDTO<ContactProfessionalDTO> professionals(
             @Parameter(description = "Optional property the user wants to contact a realtor about (SCRUM-250)")
             @RequestParam(required = false) Long propertyId,

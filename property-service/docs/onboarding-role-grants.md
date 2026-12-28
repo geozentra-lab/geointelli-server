@@ -161,8 +161,9 @@ then `counties.state_id`, then `states.code`.
 | unknown `propertyId` | 404 `Property not found` |
 | `propertyId` 0, negative or not a number | 400 |
 
-Paging, the order (newest ID first) and the response (`content` of `id` and `name`, `page`, `size`, `totalElements`,
-`totalPages`) are unchanged.
+Paging and the page fields (`page`, `size`, `totalElements`, `totalPages`) are unchanged. With `propertyId`, SCRUM-252
+ranks the realtors by service area and performance and adds `match` (`ZIP`, `COUNTY` or `STATE`) to each item; see
+[professionals-ranking.md](professionals-ranking.md). Without it, newest ID first with `match` null.
 
 ```
 GET /api/contact-requests/professionals?propertyId=2&page=0&size=20
@@ -178,7 +179,8 @@ property's state, or when the property has no county: 404 `Professional not foun
 inactive realtor, so the check can't be used to find out where someone is licensed. It runs after the existing checks
 (an unknown property still answers 404 `Property not found`); nothing is created.
 
-The rule is `UserRepository.ACTIVE_REALTOR_IN_STATE` (`findActiveRealtorsLicensedIn`, `isActiveRealtorLicensedIn`).
+The rule is `UserRepository.ACTIVE_REALTOR_IN_STATE` (`isActiveRealtorLicensedIn`; the list for a
+property reads it in `JdbcProfessionalRankingRepository`, SCRUM-252).
 The list reads the state with `PropertyRepository.findStateCode`; a contact request reads it in the query that already
 checks the property and reads its address (`PropertyRepository.findContactAddress`, `stateCode`), so it adds no
 property query. No migration. Tests: `ContactRequestServiceImplTest` (PostgreSQL, opt-in with
@@ -414,7 +416,7 @@ PostgreSQL when `ENVIRONMENTAL_TEST_DB_URL` points to a local `*_test` database,
 |---|---|
 | Migration | `db/migration/V50__add_onboarding_role_grants.sql` |
 | Entities | `RoleRequest`, `RoleRequestStatus`, `RoleGrantEvent`, `RoleGrantAction`, `RoleGrantSource`; `User.onboardingCompletedAt` (`User.persona` kept, unused) |
-| Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`), `findActiveRealtorsLicensedIn` / `isActiveRealtorLicensedIn` and `PropertyRepository.findStateCode` / `findContactAddress` state code (SCRUM-250) |
+| Repositories | `RoleRequestRepository`, `RoleGrantEventRepository`; `RealtorLicenseVerificationRepository.existsBlockingSubmission`; `UserRepository.findActiveRealtors` / `isActiveRealtor` (replace `findByPersona`), `isActiveRealtorLicensedIn` (the list query moved to `JdbcProfessionalRankingRepository` in SCRUM-252) and `PropertyRepository.findStateCode` / `findContactAddress` state code (SCRUM-250) |
 | Services | `KeycloakRoleService(Impl)`, `RoleGrantService(Impl)`, `RoleRequestService(Impl)`, `OnboardingService(Impl)` (one role per account, onboarding state); changes in `RealtorLicenseReviewServiceImpl`, `RealtorLicenseVerificationServiceImpl`, `ContactRequestServiceImpl`, `UserProfileServiceImpl`, `UserEntitlementServiceImpl` |
 | Controllers | `UserOnboardingController`, `UserRoleRequestController`, `AdminRoleRequestController`, `AdminRoleGrantController` |
 | DTOs | `UserEntitlementsResponse` (onboarding fields, no persona), `UserDTO` and `UserProfileUpdateRequest` (no persona); `HeldRoleDTO` (roles held now) |

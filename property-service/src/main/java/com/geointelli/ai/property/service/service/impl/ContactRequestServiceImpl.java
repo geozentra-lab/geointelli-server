@@ -23,11 +23,13 @@ import com.geointelli.ai.property.service.dto.ContactResponseDTO;
 import com.geointelli.ai.property.service.dto.ContactRequestEventDTO;
 import com.geointelli.ai.property.service.dto.ContactRequestSubmissionDTO;
 import com.geointelli.ai.property.service.dto.CrmPageDTO;
+import com.geointelli.ai.property.service.dto.ProfessionalMatch;
 import com.geointelli.ai.property.service.dto.PropertyContactRequest;
 import com.geointelli.ai.property.service.entity.ContactRequestOutbox;
 import com.geointelli.ai.property.service.entity.PropertyContact;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.ContactRequestOutboxRepository;
+import com.geointelli.ai.property.service.repository.JdbcProfessionalRankingRepository;
 import com.geointelli.ai.property.service.repository.PropertyContactRepository;
 import com.geointelli.ai.property.service.repository.PropertyRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
@@ -46,6 +48,7 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     private final ContactRequestOutboxRepository outbox;
     private final UserRepository users;
     private final PropertyRepository properties;
+    private final JdbcProfessionalRankingRepository ranking;
     private final CrmValidationService validation;
     private final CrmInboundContactService crm;
     private final ObjectMapper json;
@@ -127,25 +130,31 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     public CrmPageDTO<ContactProfessionalDTO> professionals(Long propertyId, int page, int size) {
         Pageable requested = validation.page(page, size);
         Pageable unsorted = PageRequest.of(requested.getPageNumber(), requested.getPageSize());
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        Page<User> result;
         if (propertyId == null) {
-            result = users.findActiveRealtors(today, unsorted);
-        } else {
-            if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
-            if (!properties.existsById(propertyId))
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
-            // SCRUM-250: a property without a county has no known state, so no realtor can be shown as licensed there
-            String state = properties.findStateCode(propertyId).orElse(null);
-            result = state == null ? Page.empty(unsorted) : users.findActiveRealtorsLicensedIn(state, today, unsorted);
+            Page<User> result = users.findActiveRealtors(LocalDate.now(ZoneOffset.UTC), unsorted);
+            return page(result.map(user -> professional(user.getId(), user.getFirstName(), user.getLastName(), null)),
+                page, size);
         }
-        var content = result.map(user -> {
-            String name = ((user.getFirstName() == null ? "" : user.getFirstName()) + " "
-                + (user.getLastName() == null ? "" : user.getLastName())).trim();
-            if (name.isBlank()) name = "Professional " + user.getId();
-            return new ContactProfessionalDTO(user.getId(), name);
-        });
-        return new CrmPageDTO<>(content.getContent(), page, size, result.getTotalElements(), result.getTotalPages());
+        if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
+        if (!properties.existsById(propertyId))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
+        // SCRUM-250: a property without a county has no known state, so no realtor can be shown as licensed there
+        String state = properties.findStateCode(propertyId).orElse(null);
+        if (state == null) return page(Page.<ContactProfessionalDTO>empty(unsorted), page, size);
+        // SCRUM-252: service area first (ZIP, COUNTY, STATE), then answered share, closed deals and ID
+        return page(ranking.rank(propertyId, state, Instant.now(), unsorted)
+            .map(r -> professional(r.id(), r.firstName(), r.lastName(), r.match())), page, size);
+    }
+
+    private static ContactProfessionalDTO professional(Long id, String firstName, String lastName,
+            ProfessionalMatch match) {
+        String name = ((firstName == null ? "" : firstName) + " " + (lastName == null ? "" : lastName)).trim();
+        if (name.isBlank()) name = "Professional " + id;
+        return new ContactProfessionalDTO(id, name, match);
+    }
+
+    private static CrmPageDTO<ContactProfessionalDTO> page(Page<ContactProfessionalDTO> result, int page, int size) {
+        return new CrmPageDTO<>(result.getContent(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     private ContactRequestSubmissionDTO replay(PropertyContact contact, String hash) {
