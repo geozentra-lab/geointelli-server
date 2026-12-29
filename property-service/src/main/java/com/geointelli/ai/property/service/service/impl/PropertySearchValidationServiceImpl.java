@@ -1,6 +1,8 @@
 package com.geointelli.ai.property.service.service.impl;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -16,6 +18,8 @@ import jakarta.validation.Validator;
 public class PropertySearchValidationServiceImpl implements PropertySearchValidationService {
     private static final Set<String> SORT_FIELDS = Set.of(
         "id", "bedrooms", "bathrooms", "livingAreaSqft", "lotSize", "yearBuilt");
+    /** SCRUM-123: listing statuses a search can ask for: the ones stored in listings (V66). */
+    private static final Set<String> LISTING_STATUSES = Set.of("FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER");
     private final Validator validator;
 
     public PropertySearchValidationServiceImpl(Validator validator) {
@@ -46,8 +50,24 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
         }
         checkRange("lot size", request.getMinLotSize(), request.getMaxLotSize());
         checkRange("price", request.getMinPrice(), request.getMaxPrice());
+        checkRange("listing price", request.getMinListPrice(), request.getMaxListPrice());
+        checkListingStatuses(request.getListingStatus());
         checkBoundingBox(request);
         checkPlace(request);
+    }
+
+    /**
+     * SCRUM-123: every listing status is one the listings table stores. FOR_RENT is never stored (rentals are rejected
+     * by the import), so it is refused rather than silently matching nothing.
+     */
+    private void checkListingStatuses(List<String> statuses) {
+        if (statuses == null) return;
+        for (String status : statuses) {
+            if (status == null || !LISTING_STATUSES.contains(status.trim().toUpperCase(Locale.ROOT))) {
+                throw new IllegalArgumentException(
+                    "listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER");
+            }
+        }
     }
 
     /** SCRUM-219: placeType and placeId come together, and the id has the format of its type. */

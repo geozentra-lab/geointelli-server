@@ -1,0 +1,348 @@
+{
+  "info": {
+    "name": "SCRUM-123 Listing search filters",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Listing price, status and price-reduced filters of GET /api/properties/search (docs/property-search-total.md, \"Listing filters\"). Search is open to guests, so no token is needed and there is no ownership check. Set property_id to a property that has a current listing (GET /api/properties/id/{id}/listings returns LISTED) to check that the filters keep it. Nothing here creates or changes data."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "county_id",
+      "value": "1"
+    },
+    {
+      "key": "property_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Status: for sale or pending, whole Florida",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=FOR_SALE,PENDING&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "pm.collectionVariables.set('page0_ids', JSON.stringify(r.content.map(p => p.id)));",
+              "pm.collectionVariables.set('status_total', r.totalElements);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Same search, page 1: no overlap with page 0",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=FOR_SALE,PENDING&page=1&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "const page0 = JSON.parse(pm.collectionVariables.get('page0_ids') || '[]');",
+              "pm.test('page 1 repeats nothing of page 0', () => r.content.forEach(p => pm.expect(page0).to.not.include(p.id)));",
+              "pm.test('same total as page 0', () => pm.expect(String(r.totalElements)).to.eql(String(pm.collectionVariables.get('status_total'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Status in lower case is accepted",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=for_sale,pending&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "pm.test('same total as in upper case', () => pm.expect(String(r.totalElements)).to.eql(String(pm.collectionVariables.get('status_total'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Listing price range combined with a county and a status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&listingStatus=FOR_SALE&minListPrice=300000&maxListPrice=500000&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "pm.test('every property is in the county', () => r.content.forEach(p => pm.expect(String(p.countyId)).to.eql(pm.collectionVariables.get('county_id'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Price reduced, whole Florida, sorted by bedrooms",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&priceReduced=true&sortBy=bedrooms&direction=desc&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. priceReduced=false is no filter",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&priceReduced=false&page=0&size=1",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "pm.test('the county without a listing filter still has properties', () => pm.expect(r.totalElements).to.be.above(0));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Empty result: no listing asks 0",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&maxListPrice=0&page=0&size=20",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "pm.test('nothing matches, and that is not an error', () => { pm.expect(r.totalElements).to.eql(0); pm.expect(r.content).to.have.length(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. A property with a current listing is kept by its own status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=FOR_SALE,PENDING,SOLD,OFF_MARKET,OTHER&page=0&size=100",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "const id = pm.collectionVariables.get('property_id');",
+              "if (id) pm.test('property_id is in the first page of every status (when it is among the first 100 ids)', () => pm.expect(r.content.map(p => String(p.id))).to.include(id));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Invalid: minListPrice above maxListPrice",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&minListPrice=500000&maxListPrice=300000",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('says what is wrong', () => pm.expect(pm.response.text()).to.include(\"Invalid listing price range: require 0 <= minimum <= maximum\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. Invalid: negative listing price",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&minListPrice=-1",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('says what is wrong', () => pm.expect(pm.response.text()).to.include(\"minListPrice\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. Invalid: FOR_RENT is never stored",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=FOR_RENT",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('says what is wrong', () => pm.expect(pm.response.text()).to.include(\"listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12. Invalid: unknown status",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&listingStatus=FOR_SALE,ACTIVE",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('says what is wrong', () => pm.expect(pm.response.text()).to.include(\"listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13. Invalid: listing price is not a number",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?state=FL&maxListPrice=abc",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

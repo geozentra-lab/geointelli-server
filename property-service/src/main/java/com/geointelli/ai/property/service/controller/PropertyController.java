@@ -60,9 +60,13 @@ public class PropertyController {
     @Operation(summary = "Search properties (Explore)", description = "Filters by place, characteristics and, with "
         + "minPrice/maxPrice (USD, inclusive), by the ZentraValue the platform shows: the stored estimate with status "
         + "supported or limited. Properties without an estimate, or with an unsupported one, are left out when a price "
-        + "filter is given. The total and the page use the same filters; see docs/property-search-total.md.")
+        + "filter is given. SCRUM-123: minListPrice/maxListPrice (USD, inclusive), listingStatus (FOR_SALE, "
+        + "PENDING, SOLD, OFF_MARKET, OTHER) and priceReduced=true filter by the current listing, the one the "
+        + "listings page shows; a property without one never matches, and is returned once however many listings it "
+        + "has. The total and the page use the same filters; see docs/property-search-total.md.")
     @ApiResponse(responseCode = "200", description = "One page of matching properties")
-    @ApiResponse(responseCode = "400", description = "Invalid filter, e.g. a negative price or minPrice above maxPrice")
+    @ApiResponse(responseCode = "400", description = "Invalid filter, e.g. a negative price, minPrice above maxPrice, "
+        + "minListPrice above maxListPrice or an unknown listingStatus")
     public ResponseEntity<PropertySearchResponse> search(@Valid @ModelAttribute PropertySearchRequest request) {
         return ResponseEntity.ok(propertySearchService.search(request));
     }

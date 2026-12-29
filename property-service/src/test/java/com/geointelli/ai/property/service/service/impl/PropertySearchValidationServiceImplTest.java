@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
@@ -203,6 +204,64 @@ class PropertySearchValidationServiceImplTest {
         verifyNoInteractions(entityManager);
         // background runs (saved searches, alerts) match nothing instead of failing
         assertEquals(List.of(), service.findMatchingIds(place("COUNTY", "99999"), 0, 100));
+        verifyNoInteractions(entityManager);
+    }
+
+    @Test
+    void listingPriceRangeIsInclusiveAndRefusesReversedOrNegativeValues() {
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setMinListPrice(new BigDecimal("500000"));
+        request.setMaxListPrice(new BigDecimal("300000"));
+        assertEquals("Invalid listing price range: require 0 <= minimum <= maximum",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage());
+        request.setMaxListPrice(new BigDecimal("500000.00"));
+        assertDoesNotThrow(() -> validation.validate(request), "min = max is a valid one-price range");
+        request.setMaxListPrice(null);
+        assertDoesNotThrow(() -> validation.validate(request), "a lower bound alone is valid");
+
+        request.setMinListPrice(new BigDecimal("-1"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage()
+            .startsWith("minListPrice: "));
+        request.setMinListPrice(null);
+        request.setMaxListPrice(new BigDecimal("-0.01"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage()
+            .startsWith("maxListPrice: "));
+    }
+
+    @Test
+    void listingStatusesMustBeStoredStatusesInAnyCase() {
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setListingStatus(List.of("FOR_SALE", "pending", " Sold ", "OFF_MARKET", "other"));
+        assertDoesNotThrow(() -> validation.validate(request));
+        request.setListingStatus(List.of());
+        assertDoesNotThrow(() -> validation.validate(request), "an empty list is no filter");
+
+        for (List<String> invalid : List.of(List.of("FOR_RENT"), List.of("FOR_SALE", "ACTIVE"), List.of(""),
+                Arrays.asList("FOR_SALE", null))) {
+            request.setListingStatus(invalid);
+            assertEquals("listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER",
+                assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage(),
+                invalid.toString());
+        }
+        request.setListingStatus(List.of("FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER", "FOR_SALE"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage()
+            .startsWith("listingStatus: "), "more than 5 statuses");
+    }
+
+    @Test
+    void invalidListingFiltersAreRefusedBeforeTouchingTheDatabase() {
+        EntityManager entityManager = mock(EntityManager.class);
+        PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
+            mock(LocationService.class), mock(PlaceSearchReader.class));
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setState("FL");
+        request.setListingStatus(List.of("FOR_RENT"));
+        assertThrows(IllegalArgumentException.class, () -> service.search(request));
+        assertThrows(IllegalArgumentException.class, () -> service.findMatchingIds(request, 0, 100));
+        request.setListingStatus(null);
+        request.setMinListPrice(new BigDecimal("2"));
+        request.setMaxListPrice(new BigDecimal("1"));
+        assertThrows(IllegalArgumentException.class, () -> service.search(request));
         verifyNoInteractions(entityManager);
     }
 }
