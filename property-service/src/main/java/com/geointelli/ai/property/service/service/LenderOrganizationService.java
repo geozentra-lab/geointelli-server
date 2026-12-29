@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.service;
 
 import java.util.List;
+import java.util.Optional;
 import com.geointelli.ai.property.service.dto.LenderMemberDTO;
 import com.geointelli.ai.property.service.dto.LenderMemberLookupDTO;
 import com.geointelli.ai.property.service.dto.LenderOrganizationDTO;
@@ -9,6 +10,14 @@ import com.geointelli.ai.property.service.entity.LenderOrganization;
 /** Explicit organization access; actor IDs are resolved from the authenticated token before starting a transaction. */
 public interface LenderOrganizationService {
     LenderOrganizationDTO create(Long actor, String name);
+    /**
+     * SCRUM-241: the organization of a newly granted lender, named in their role request. Creates an organization
+     * named {@code name} (trimmed) and owned by {@code ownerUserId}, unless the user already owns one; membership in
+     * another organization does not count. Nothing is created for a blank name.
+     *
+     * @return the new organization, or empty when nothing was created
+     */
+    Optional<LenderOrganizationDTO> createForGrantedLender(Long ownerUserId, String name);
     List<LenderOrganizationDTO> list(Long actor);
     /**
      * Owner and members: everyone of the organization with email and names, the owner first, then the members by
