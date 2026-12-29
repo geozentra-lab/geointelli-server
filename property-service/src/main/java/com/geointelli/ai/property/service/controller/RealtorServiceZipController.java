@@ -38,7 +38,7 @@ public class RealtorServiceZipController {
     public RealtorServiceZipsDTO mine() { return serviceZips.getMine(); }
 
     @GetMapping("/suggestions")
-    @Operation(summary = "Suggest service ZIPs from my data", description = "Read only (SCRUM-253): nothing is "
+    @Operation(summary = "Suggest service ZIPs from my data", description = "Read only: nothing is "
         + "stored; add a suggestion with PUT /api/realtors/me/service-zips. Sources, in this order: the ZIPs of my "
         + "deals' properties (newest deal first, cancelled deals left out, source DEAL), the ZIP areas of my target "
         + "counties (profile order, source TARGET_COUNTY), then the ZIPs of my leads' properties (newest lead first, "

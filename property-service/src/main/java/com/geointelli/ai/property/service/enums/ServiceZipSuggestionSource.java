@@ -1,7 +1,7 @@
 package com.geointelli.ai.property.service.enums;
 
 /**
- * Where a suggested service ZIP comes from (SCRUM-253), in the order suggestions are given: a deal is the strongest
+ * Where a suggested service ZIP comes from, in the order suggestions are given: a deal is the strongest
  * sign that the realtor works in a ZIP, a target county is the realtor's own choice, and a lead comes last because
  * leads arrive from lists that ignored location.
  */

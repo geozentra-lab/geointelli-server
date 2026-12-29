@@ -34,7 +34,10 @@ import com.geointelli.ai.property.service.dto.SkippedServiceZipDTO;
 import com.geointelli.ai.property.service.enums.ServiceZipSuggestionSource;
 import com.geointelli.ai.property.service.service.RealtorServiceZipService;
 
-/** SCRUM-251 and SCRUM-253: binding of GET and PUT /api/realtors/me/service-zips, their 400 and 409 answers, and GET .../suggestions. */
+/**
+ * Binding of GET and PUT /api/realtors/me/service-zips, their 400 and 409 answers, and GET
+ * /api/realtors/me/service-zips/suggestions.
+ */
 class RealtorServiceZipControllerTest {
     private static final String URL = "/api/realtors/me/service-zips";
 

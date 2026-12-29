@@ -7,7 +7,7 @@ import com.geointelli.ai.property.service.enums.ServiceZipSuggestionSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * One suggested service ZIP (SCRUM-253). Nothing is stored: the realtor adds it through
+ * One suggested service ZIP. Nothing is stored: the realtor adds it through
  * {@code PUT /api/realtors/me/service-zips}.
  *
  * @param zip       five-digit ZIP code

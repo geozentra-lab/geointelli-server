@@ -5,7 +5,7 @@ import java.util.List;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Suggested service ZIPs of the current realtor (SCRUM-253), answer of
+ * Suggested service ZIPs of the current realtor, answer of
  * {@code GET /api/realtors/me/service-zips/suggestions}.
  *
  * @param suggestions deal ZIPs (newest deal first), then target-county ZIPs (in the profile's county order), then

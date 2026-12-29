@@ -13,7 +13,7 @@ public interface RealtorServiceZipService {
     /** The most ZIPs one realtor may store, after counties are expanded. */
     int MAX_ZIPS = 50;
 
-    /** The most suggestions given at once (SCRUM-253). */
+    /** The most suggestions given at once. */
     int MAX_SUGGESTIONS = 50;
 
     /**
@@ -41,7 +41,7 @@ public interface RealtorServiceZipService {
     RealtorServiceZipsDTO replaceMine(RealtorServiceZipsRequest request);
 
     /**
-     * Suggests service ZIPs to the current realtor from what GeoZentra already stores about them (SCRUM-253): the
+     * Suggests service ZIPs to the current realtor from what GeoZentra already stores about them: the
      * ZIPs of their deals' properties (newest deal first), then the ZIP areas of their target counties, then the ZIPs
      * of their leads' properties (newest lead first). Cancelled deals and lost leads are left out. Only ZIPs in a
      * state where the realtor holds a VERIFIED, unexpired license are suggested, never a ZIP already in their list,

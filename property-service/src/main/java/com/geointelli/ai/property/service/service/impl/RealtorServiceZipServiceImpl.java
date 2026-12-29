@@ -35,7 +35,7 @@ import lombok.RequiredArgsConstructor;
  * Default {@link RealtorServiceZipService}: validates the whole new list before writing anything, then replaces the
  * stored rows in one transaction. Only the ZIPs and counties being added are checked against the licenses; stored
  * ZIPs may stay whatever their state's license. Licenses are valid on today's UTC date, like the realtor directory.
- * Suggestions (SCRUM-253) are read only: the candidates come from the repository in order, this class keeps the
+ * Suggestions are read only: the candidates come from the repository in order, this class keeps the
  * licensed, not yet stored ZIPs, once each, up to the limit.
  */
 @Service

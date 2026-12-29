@@ -44,8 +44,8 @@ import com.geointelli.ai.property.service.service.impl.RealtorServiceZipServiceI
 
 /**
  * SCRUM-251 on real PostgreSQL: the V74 table, the county expansion against {@code zcta_boundaries.county_fips5s},
- * the license and revocation rules of the active flag, the replace transaction, and the suggestions of SCRUM-253
- * (deals, target counties and leads). Opt-in: start a throwaway
+ * the license and revocation rules of the active flag, the replace transaction, and the suggestions (deals, target
+ * counties and leads). Opt-in: start a throwaway
  * PostgreSQL on 127.0.0.1 with database service_zips_test and trust login, then run with
  * {@code -Dservice.zips.test.url=jdbc:postgresql://127.0.0.1:<port>/service_zips_test}. The tables the rules read are
  * reduced to the columns they use; zcta_boundaries has no geometry, so PostGIS is not needed.
@@ -101,14 +101,15 @@ class RealtorServiceZipDatabaseTest {
             ScriptUtils.executeSqlScript(connection,
                     new ClassPathResource("db/migration/V74__add_realtor_service_zips.sql"));
         }
-        // SCRUM-253: the tables the suggestions read, reduced to the columns they use.
+        // The tables the suggestions read, reduced to the columns they use.
         jdbc.execute("""
-                CREATE TABLE user_target_counties (user_id BIGINT NOT NULL REFERENCES users(id), position INTEGER NOT NULL,
-                    county_id BIGINT NOT NULL REFERENCES counties(id), PRIMARY KEY (user_id, position))""");
+                CREATE TABLE user_target_counties (user_id BIGINT NOT NULL REFERENCES users(id),
+                    position INTEGER NOT NULL, county_id BIGINT NOT NULL REFERENCES counties(id),
+                    PRIMARY KEY (user_id, position))""");
         jdbc.execute("CREATE TABLE properties (id BIGINT PRIMARY KEY)");
         jdbc.execute("""
-                CREATE TABLE addresses (id BIGSERIAL PRIMARY KEY, property_id BIGINT NOT NULL UNIQUE REFERENCES properties(id),
-                    zip VARCHAR(20))""");
+                CREATE TABLE addresses (id BIGSERIAL PRIMARY KEY,
+                    property_id BIGINT NOT NULL UNIQUE REFERENCES properties(id), zip VARCHAR(20))""");
         jdbc.execute("""
                 CREATE TABLE crm_transactions (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
                     property_id BIGINT NOT NULL REFERENCES properties(id), title VARCHAR(160) NOT NULL,
@@ -286,7 +287,7 @@ class RealtorServiceZipDatabaseTest {
         assertEquals(List.of("32052"), storedZips(FL_ONLY));
     }
 
-    // SCRUM-253: suggestions
+    // Suggestions
 
     @Test
     void aFloridaRealtorGetsTheMiamiDealZipFirstThenTheTargetCountyZips() {
@@ -378,9 +379,33 @@ class RealtorServiceZipDatabaseTest {
     }
 
     @Test
+    void anotherRealtorsDealsLeadsCountiesAndStoredZipsDoNotReachMySuggestions() {
+        // Both realtors hold a Florida license; the other one has a stored ZIP, a target county, a deal and a lead.
+        as(FL_AND_AZ).replaceMine(request(List.of("33131"), List.of()));
+        targetCounty(FL_AND_AZ, 0, HAMILTON);
+        property(100, "33139");
+        property(101, "32060");
+        deal(500, FL_AND_AZ, 100, "Their deal", "OFFER", "2026-12-01T10:00:00");
+        lead(600, FL_AND_AZ, 101L, "Their lead", "NEW", "2026-12-02T10:00:00");
+        assertEquals(List.of(), suggested(as(FL_ONLY).suggestMine()));
+
+        // My deal in the ZIP the other realtor stored is still suggested to me; my deals never reach their list.
+        jdbc.update("INSERT INTO zcta_boundaries (zcta, state_code, county_fips5s) VALUES ('33140', 'FL', '{12086}')");
+        property(102, "33131");
+        property(103, "33140");
+        deal(501, FL_ONLY, 102, "My deal", "OFFER", "2026-12-03T10:00:00");
+        deal(502, FL_ONLY, 103, "My other deal", "OFFER", "2026-12-04T10:00:00");
+        assertEquals(List.of("33140:DEAL", "33131:DEAL"), suggested(as(FL_ONLY).suggestMine()));
+        assertEquals(List.of("33139:DEAL", "32052:TARGET_COUNTY", "32096:TARGET_COUNTY", "32060:LEAD"),
+                suggested(as(FL_AND_AZ).suggestMine()));
+    }
+
+    @Test
     void atMost50SuggestionsAreGiven() {
         StringBuilder values = new StringBuilder();
-        for (int n = 0; n < 60; n++) values.append(n == 0 ? "" : ", ").append("('34").append(100 + n).append("', 'FL', '{12086}')");
+        for (int n = 0; n < 60; n++) {
+            values.append(n == 0 ? "" : ", ").append("('34").append(100 + n).append("', 'FL', '{12086}')");
+        }
         jdbc.update("INSERT INTO zcta_boundaries (zcta, state_code, county_fips5s) VALUES " + values);
         targetCounty(FL_ONLY, 0, 50);
         ServiceZipSuggestionsDTO answer = as(FL_ONLY).suggestMine();

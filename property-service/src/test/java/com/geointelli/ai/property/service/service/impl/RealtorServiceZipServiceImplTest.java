@@ -43,7 +43,7 @@ import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipReposi
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.SuggestionRow;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 
-/** SCRUM-251 and SCRUM-253: the PUT rules and the suggestions of the service ZIPs, with the database replaced by a mock. */
+/** The PUT rules and the suggestions of the service ZIPs, with the database replaced by a mock. */
 class RealtorServiceZipServiceImplTest {
 
     private static final long ME = 7L;
@@ -249,7 +249,7 @@ class RealtorServiceZipServiceImplTest {
         return list.stream().collect(Collectors.toList());
     }
 
-    // SCRUM-253: suggestions
+    // Suggestions
 
     private static SuggestionRow candidate(String zip, String state, ServiceZipSuggestionSource source, long id,
                                            String label) {

@@ -148,7 +148,7 @@ class SecurityPolicyTest {
                 .andExpect(status().isOk());
     }
 
-    /** SCRUM-251 and SCRUM-253: a realtor's own service ZIPs and suggestions; admins and the other roles have none. */
+    /** A realtor's own service ZIPs and suggestions; admins and the other roles have none. */
     @ParameterizedTest
     @CsvSource({ "GET,/api/realtors/me/service-zips", "PUT,/api/realtors/me/service-zips",
         "GET,/api/realtors/me/service-zips/suggestions" })
