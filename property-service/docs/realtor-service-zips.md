@@ -1,4 +1,4 @@
-# Realtor service ZIPs (SCRUM-251)
+# Realtor service ZIPs (SCRUM-251) and suggestions (SCRUM-253)
 
 A realtor chooses the ZIP codes they work in, so that later features can offer them for properties there. The unit is
 the ZIP code. The service area is kept apart from the license:
@@ -96,6 +96,63 @@ The whole request is checked before anything is written; a refused request leave
 One 400 names **every** invalid ZIP and county, separated by `; `. The 50-ZIP check comes last, once the list is valid.
 Miami-Dade alone has 81 ZIPs, so it can't be saved as a county; choose its ZIPs instead.
 
+## Suggestions (SCRUM-253)
+
+### `GET /api/realtors/me/service-zips/suggestions`
+
+A realtor who already uses GeoZentra should not start with an empty service area: this endpoint suggests ZIPs from
+what GeoZentra already stores about them. It is **read only**: nothing is stored, the realtor adds the ZIPs they want
+with `PUT /api/realtors/me/service-zips`. Same access as the other two endpoints (realtor role only, 401 / 403).
+
+| Order | Source | Where the ZIP comes from |
+|---|---|---|
+| 1 | `DEAL` | the property of each of the realtor's deals (`crm_transactions`), newest deal first (`updated_at`); cancelled deals left out |
+| 2 | `TARGET_COUNTY` | every ZIP area of each target county of the realtor's profile (`user_target_counties`), in the profile's order, then ZIP order, through `zcta_boundaries.county_fips5s` |
+| 3 | `LEAD` | the property of each of the realtor's leads (`crm_leads`), newest lead first; lost leads and leads without a property left out. Leads come last because they arrive from lists that ignored location |
+
+A property's ZIP is the first five digits of `addresses.zip` (a ZIP+4 such as `33131-1234` gives `33131`, spaces
+around it are ignored). It must be a ZIP area of `zcta_boundaries`, which gives its state; a property without an
+address, a ZIP or a ZIP area gives no suggestion.
+
+Rules, applied in this order on the candidates above:
+
+- only ZIPs of a state where the realtor holds a VERIFIED license with no expiration date or one not before today
+  (UTC), like the PUT;
+- ZIPs already in the realtor's list are left out (whether or not they count today);
+- each ZIP once, with its first source: a deal ZIP that is also in a target county stays `DEAL`;
+- at most 50 (`limit`), so a large target county can fill the list before the leads.
+
+A realtor without a valid license, or without deals, target counties and leads, gets an empty list (200), not an error.
+No migration: the endpoint reads existing tables only.
+
+```json
+{
+  "suggestions": [
+    { "zip": "33131", "stateCode": "FL", "counties": ["Miami-Dade"], "source": "DEAL",
+      "sourceId": 42, "reason": "Deal: Brickell condo sale" },
+    { "zip": "32052", "stateCode": "FL", "counties": ["Hamilton"], "source": "TARGET_COUNTY",
+      "sourceId": 10, "reason": "Target county: Hamilton" },
+    { "zip": "33139", "stateCode": "FL", "counties": ["Miami-Dade"], "source": "LEAD",
+      "sourceId": 9, "reason": "Lead: Miami Beach buyer" }
+  ],
+  "count": 3,
+  "limit": 50
+}
+```
+
+`sourceId` is the id of the deal, county or lead, so the screen can link to it; `reason` is ready to show.
+
+| Case | Status | Answer |
+|---|---|---|
+| Suggestions found | 200 | the list |
+| No valid license, or no deals, target counties or leads with a usable ZIP | 200 | `suggestions: []`, `count: 0` |
+| A deal in a state without a valid license | 200 | that ZIP is not in the list |
+| No token / another role | 401 / 403 | |
+
+How the screen uses it: show "My ZIPs" (GET) and "Suggested for you" (suggestions); when the realtor picks
+suggestions and saves, send the whole new list (stored ZIPs plus the picked ones) with PUT; the picked ZIPs then
+disappear from the suggestions.
+
 ## When a stored ZIP counts (`active`)
 
 A stored ZIP counts while the realtor is an active realtor of the directory (`UserRepository.ACTIVE_REALTOR`), with the
@@ -152,22 +209,29 @@ psql "<RDS connection>" -v ON_ERROR_STOP=1 -1 -f src/main/resources/db/migration
 | Migration | `db/migration/V74__add_realtor_service_zips.sql` |
 | Controller | `controller/RealtorServiceZipController.java` |
 | Service | `service/RealtorServiceZipService.java`, `service/impl/RealtorServiceZipServiceImpl.java` |
-| Repository | `repository/JdbcRealtorServiceZipRepository.java` (JDBC; reads `zcta_boundaries`, `counties`, `states`, `realtor_license_verifications`, `role_grant_events`, `users`, and locks the realtor's `users` row during a PUT) |
-| DTOs | `dto/RealtorServiceZipsRequest.java`, `RealtorServiceZipsDTO.java`, `RealtorServiceZipDTO.java`, `SkippedServiceZipDTO.java` |
+| Repository | `repository/JdbcRealtorServiceZipRepository.java` (JDBC; reads `zcta_boundaries`, `counties`, `states`, `realtor_license_verifications`, `role_grant_events`, `users`, and locks the realtor's `users` row during a PUT; the suggestions also read `crm_transactions`, `crm_leads`, `addresses` and `user_target_counties`) |
+| DTOs | `dto/RealtorServiceZipsRequest.java`, `RealtorServiceZipsDTO.java`, `RealtorServiceZipDTO.java`, `SkippedServiceZipDTO.java`; suggestions: `ServiceZipSuggestionsDTO.java`, `ServiceZipSuggestionDTO.java`, `enums/ServiceZipSuggestionSource.java` |
 | Security | `config/SecurityConfig.java`: `/api/realtors/me/**` realtor role only |
 
 ## Tests and manual check
 
-- `RealtorServiceZipServiceImplTest`: the PUT rules with a mocked repository.
-- `RealtorServiceZipControllerTest`: binding, 400 for bad bodies, 400 and 409 answers.
-- `SecurityPolicyTest.serviceZipsAreForTheRealtorRoleOnly`: 401, realtor 200, every other role 403.
+- `RealtorServiceZipServiceImplTest`: the PUT rules and the suggestion rules (order, first source wins, unlicensed
+  states and stored ZIPs left out, 50 at most, empty without a license or data) with a mocked repository.
+- `RealtorServiceZipControllerTest`: binding, 400 for bad bodies, 400 and 409 answers, the suggestions answer.
+- `SecurityPolicyTest.serviceZipsAreForTheRealtorRoleOnly`: 401, realtor 200, every other role 403, for GET, PUT and
+  the suggestions.
 - `RealtorServiceZipDatabaseTest`, on PostgreSQL with the real V74 file: the county expansion against
   `zcta_boundaries.county_fips5s` (shared ZIP stored once, Georgia ZIP skipped), the Florida-only realtor refused an
   Arizona ZIP and county, a county without ZIP areas, 409 for additions only, stored ZIPs kept, removed and cleared
   after the license expired, kept dates, the `active` flag after expiry, renewal, revocation, new grant and for an
-  account without a Keycloak id, and the foreign keys. Opt-in: start a throwaway PostgreSQL on 127.0.0.1 with database
+  account without a Keycloak id, and the foreign keys. Suggestions (SCRUM-253): the Miami deal ZIP first then the
+  target county's ZIPs, a deal in an unlicensed state not suggested, an empty list without data or a valid license,
+  newest deal first then counties then leads with each ZIP once, cancelled deals, lost leads, leads without a property
+  and stored ZIPs left out, ZIP+4 and unknown ZIPs, and the 50 limit. Opt-in: start a throwaway PostgreSQL on 127.0.0.1 with database
   and user `service_zips_test` and trust login, then run with
   `-Dservice.zips.test.url=jdbc:postgresql://127.0.0.1:<port>/service_zips_test`.
-- Postman: `docs/postman/SCRUM-251-realtor-service-zips.postman_collection.json`. Folders 0-3 and 6 run as they are;
+- Postman: `docs/postman/SCRUM-251-realtor-service-zips.postman_collection.json`. Folders 0-3 run as they are;
   folder 4 needs realtor_a's license for `home_state` expired first (the stored list can be sent back, adding a ZIP is
   409), folder 5 every license of realtor_b expired first (adding is 409, `{}` still clears); restore them afterwards.
+  Folder 6 (suggestions) runs as it is; what realtor_a gets depends on their deals, target counties and leads (with
+  none the list is empty and the two requests that use a suggestion are skipped). Folder 7 cleans up.
