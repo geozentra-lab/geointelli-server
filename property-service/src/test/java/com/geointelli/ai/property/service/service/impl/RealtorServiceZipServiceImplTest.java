@@ -32,14 +32,18 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionDTO;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionsDTO;
 import com.geointelli.ai.property.service.entity.User;
+import com.geointelli.ai.property.service.enums.ServiceZipSuggestionSource;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyRow;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyZipRow;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.ServiceZipRow;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.SuggestionRow;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 
-/** SCRUM-251: the PUT rules of the service ZIPs, with the database replaced by a mock. */
+/** SCRUM-251 and SCRUM-253: the PUT rules and the suggestions of the service ZIPs, with the database replaced by a mock. */
 class RealtorServiceZipServiceImplTest {
 
     private static final long ME = 7L;
@@ -243,5 +247,86 @@ class RealtorServiceZipServiceImplTest {
         List<String> list = new ArrayList<>(zips.getValue());
         assertEquals(new ArrayList<>(new TreeSet<>(list)), list, "stored in ZIP order without repeats");
         return list.stream().collect(Collectors.toList());
+    }
+
+    // SCRUM-253: suggestions
+
+    private static SuggestionRow candidate(String zip, String state, ServiceZipSuggestionSource source, long id,
+                                           String label) {
+        return new SuggestionRow(zip, state, List.of("Miami-Dade"), source, id, label);
+    }
+
+    @Test
+    void suggestionsKeepTheCandidateOrderWithTheirReasons() {
+        when(repository.suggestionCandidates(ME)).thenReturn(List.of(
+                candidate("33131", "FL", ServiceZipSuggestionSource.DEAL, 42, "Brickell condo sale"),
+                candidate("33010", "FL", ServiceZipSuggestionSource.TARGET_COUNTY, 25, "Miami-Dade"),
+                candidate("33139", "FL", ServiceZipSuggestionSource.LEAD, 9, "Miami Beach buyer")));
+        ServiceZipSuggestionsDTO answer = service.suggestMine();
+        assertEquals(List.of("33131", "33010", "33139"), suggested(answer));
+        assertEquals(List.of("Deal: Brickell condo sale", "Target county: Miami-Dade", "Lead: Miami Beach buyer"),
+                answer.suggestions().stream().map(ServiceZipSuggestionDTO::reason).toList());
+        ServiceZipSuggestionDTO deal = answer.suggestions().get(0);
+        assertEquals(ServiceZipSuggestionSource.DEAL, deal.source());
+        assertEquals(42L, deal.sourceId());
+        assertEquals("FL", deal.stateCode());
+        assertEquals(List.of("Miami-Dade"), deal.counties());
+        assertEquals(3, answer.count());
+        assertEquals(50, answer.limit());
+    }
+
+    @Test
+    void aZipFoundTwiceIsSuggestedOnceWithItsFirstSource() {
+        when(repository.suggestionCandidates(ME)).thenReturn(List.of(
+                candidate("33131", "FL", ServiceZipSuggestionSource.DEAL, 42, "Brickell condo sale"),
+                candidate("33131", "FL", ServiceZipSuggestionSource.TARGET_COUNTY, 25, "Miami-Dade"),
+                candidate("33131", "FL", ServiceZipSuggestionSource.LEAD, 9, "Buyer")));
+        ServiceZipSuggestionsDTO answer = service.suggestMine();
+        assertEquals(1, answer.count());
+        assertEquals(ServiceZipSuggestionSource.DEAL, answer.suggestions().get(0).source());
+    }
+
+    @Test
+    void zipsOfStatesWithoutAValidLicenseAndStoredZipsAreLeftOut() {
+        when(repository.storedZips(ME)).thenReturn(Set.of("33130"));
+        when(repository.suggestionCandidates(ME)).thenReturn(List.of(
+                candidate("30303", "GA", ServiceZipSuggestionSource.DEAL, 1, "Atlanta sale"),
+                candidate("33130", "FL", ServiceZipSuggestionSource.DEAL, 2, "Already chosen"),
+                candidate("33131", "FL", ServiceZipSuggestionSource.TARGET_COUNTY, 25, "Miami-Dade")));
+        assertEquals(List.of("33131"), suggested(service.suggestMine()));
+    }
+
+    @Test
+    void atMost50SuggestionsAreGiven() {
+        when(repository.suggestionCandidates(ME)).thenReturn(IntStream.range(0, 80)
+                .mapToObj(n -> candidate(String.valueOf(33000 + n), "FL", ServiceZipSuggestionSource.TARGET_COUNTY,
+                        25, "Miami-Dade")).toList());
+        ServiceZipSuggestionsDTO answer = service.suggestMine();
+        assertEquals(50, answer.count());
+        assertEquals("33000", answer.suggestions().get(0).zip());
+        assertEquals("33049", answer.suggestions().get(49).zip());
+    }
+
+    @Test
+    void withoutAValidLicenseTheListIsEmptyAndNothingElseIsRead() {
+        when(repository.licensedStates(eq(ME), any())).thenReturn(Set.of());
+        ServiceZipSuggestionsDTO answer = service.suggestMine();
+        assertEquals(List.of(), answer.suggestions());
+        assertEquals(0, answer.count());
+        verify(repository, never()).suggestionCandidates(anyLong());
+        verify(repository, never()).storedZips(anyLong());
+    }
+
+    @Test
+    void aRealtorWithoutDataGetsAnEmptyList() {
+        when(repository.suggestionCandidates(ME)).thenReturn(List.of());
+        ServiceZipSuggestionsDTO answer = service.suggestMine();
+        assertEquals(List.of(), answer.suggestions());
+        assertEquals(50, answer.limit());
+        verify(repository, never()).replace(anyLong(), anyCollection());
+    }
+
+    private static List<String> suggested(ServiceZipSuggestionsDTO answer) {
+        return answer.suggestions().stream().map(ServiceZipSuggestionDTO::zip).toList();
     }
 }

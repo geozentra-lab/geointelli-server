@@ -15,10 +15,13 @@ import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.geointelli.ai.property.service.enums.ServiceZipSuggestionSource;
+
 /**
  * Reads and replaces the ZIP codes a realtor works in (SCRUM-251, table {@code realtor_service_zips}, V74), and reads
  * the reference data their validation needs: the ZIP areas of {@code zcta_boundaries} (V62), the counties' FIPS codes
- * and the states of the realtor's valid licenses.
+ * and the states of the realtor's valid licenses. Also reads the ZIPs suggested from the realtor's deals, target
+ * counties and leads (SCRUM-253).
  *
  * <p>A stored ZIP counts only while {@link #ACTIVE_SERVICE_ZIP} holds; the rows themselves are never removed when a
  * license expires or the realtor role is revoked, so they count again after a renewal.
@@ -56,6 +59,41 @@ public class JdbcRealtorServiceZipRepository {
             ORDER BY z.zcta
             """.formatted(ACTIVE_SERVICE_ZIP);
 
+    /**
+     * Suggestion candidates (SCRUM-253): deal ZIPs, then target-county ZIPs, then lead ZIPs, each source in its own
+     * order. A property's ZIP is the first five digits of {@code addresses.zip} (ZIP+4 is stored as "33131-1234") and
+     * must be a ZIP area of {@code zcta_boundaries}, which gives its state. Cancelled deals and lost leads are left
+     * out. Parameters: the user id three times.
+     */
+    private static final String SUGGESTION_CANDIDATES = """
+            WITH candidates AS (
+                SELECT substring(btrim(a.zip) FROM 1 FOR 5) AS zcta, 1 AS source_rank,
+                       row_number() OVER (ORDER BY t.updated_at DESC, t.id DESC) AS source_order,
+                       'DEAL' AS source, t.id AS source_id, t.title AS label
+                FROM crm_transactions t
+                JOIN addresses a ON a.property_id = t.property_id
+                WHERE t.user_id = ? AND t.stage <> 'CANCELLED'
+                UNION ALL
+                SELECT b.zcta, 2, row_number() OVER (ORDER BY tc.position, b.zcta), 'TARGET_COUNTY', c.id, c.name
+                FROM user_target_counties tc
+                JOIN counties c ON c.id = tc.county_id
+                JOIN zcta_boundaries b ON b.county_fips5s @> ARRAY[c.fips_code::varchar(5)]
+                WHERE tc.user_id = ? AND c.fips_code IS NOT NULL
+                UNION ALL
+                SELECT substring(btrim(a.zip) FROM 1 FOR 5), 3,
+                       row_number() OVER (ORDER BY l.updated_at DESC, l.id DESC), 'LEAD', l.id, l.title
+                FROM crm_leads l
+                JOIN addresses a ON a.property_id = l.property_id
+                WHERE l.user_id = ? AND l.stage <> 'LOST'
+            )
+            SELECT x.zcta, b.state_code, x.source, x.source_id, x.label,
+                   ARRAY(SELECT c.name FROM counties c
+                         WHERE c.fips_code = ANY (b.county_fips5s) ORDER BY c.name) AS county_names
+            FROM candidates x
+            JOIN zcta_boundaries b ON b.zcta = x.zcta
+            ORDER BY x.source_rank, x.source_order
+            """;
+
     private final JdbcTemplate jdbc;
 
     /**
@@ -74,6 +112,14 @@ public class JdbcRealtorServiceZipRepository {
 
     /** One ZIP area of a county: the county asked for, the ZIP and the ZIP's primary state. */
     public record CountyZipRow(long countyId, String zcta, String stateCode) {
+    }
+
+    /**
+     * One suggestion candidate (SCRUM-253): a ZIP, its state and county names, and the deal, county or lead it comes
+     * from with that row's title or name.
+     */
+    public record SuggestionRow(String zcta, String stateCode, List<String> countyNames,
+                                ServiceZipSuggestionSource source, long sourceId, String label) {
     }
 
     /** One county asked for: its name, its state's code and its FIPS code ({@code null} when the county has none). */
@@ -168,6 +214,23 @@ public class JdbcRealtorServiceZipRepository {
                 ORDER BY c.id, b.zcta
                 """, (rs, n) -> new CountyZipRow(rs.getLong(1), rs.getString(2), rs.getString(3)),
                 (Object) countyIds.toArray(Long[]::new));
+    }
+
+    /**
+     * Returns the suggestion candidates of a realtor (SCRUM-253): the ZIPs of their deals' properties (newest deal
+     * first, cancelled deals left out), then the ZIP areas of their target counties (in the profile's order, then ZIP
+     * order), then the ZIPs of their leads' properties (newest lead first, lost leads left out). A ZIP may appear
+     * several times; licenses and the stored list are not checked here. Properties without an address, a ZIP or a
+     * ZIP area are left out.
+     *
+     * @param userId the realtor's user id
+     * @return the candidates in suggestion order, empty when the realtor has none
+     */
+    public List<SuggestionRow> suggestionCandidates(long userId) {
+        return jdbc.query(SUGGESTION_CANDIDATES, (rs, n) -> new SuggestionRow(rs.getString("zcta"),
+                rs.getString("state_code"), strings(rs.getArray("county_names")),
+                ServiceZipSuggestionSource.valueOf(rs.getString("source")), rs.getLong("source_id"),
+                rs.getString("label")), userId, userId, userId);
     }
 
     /**

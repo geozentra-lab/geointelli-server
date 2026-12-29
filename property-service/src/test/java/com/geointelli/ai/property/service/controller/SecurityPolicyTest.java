@@ -148,9 +148,10 @@ class SecurityPolicyTest {
                 .andExpect(status().isOk());
     }
 
-    /** SCRUM-251: a realtor's own service ZIPs; admins and the other roles have none. */
+    /** SCRUM-251 and SCRUM-253: a realtor's own service ZIPs and suggestions; admins and the other roles have none. */
     @ParameterizedTest
-    @CsvSource({ "GET,/api/realtors/me/service-zips", "PUT,/api/realtors/me/service-zips" })
+    @CsvSource({ "GET,/api/realtors/me/service-zips", "PUT,/api/realtors/me/service-zips",
+        "GET,/api/realtors/me/service-zips/suggestions" })
     void serviceZipsAreForTheRealtorRoleOnly(String method, String path) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path)).andExpect(status().isUnauthorized());
         mvc.perform(request(HttpMethod.valueOf(method), path).header("Authorization", "Bearer realtor"))

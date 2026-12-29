@@ -19,10 +19,13 @@ import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionDTO;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionsDTO;
 import com.geointelli.ai.property.service.dto.SkippedServiceZipDTO;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyRow;
 import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.CountyZipRow;
+import com.geointelli.ai.property.service.repository.JdbcRealtorServiceZipRepository.SuggestionRow;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.RealtorServiceZipService;
 
@@ -32,6 +35,8 @@ import lombok.RequiredArgsConstructor;
  * Default {@link RealtorServiceZipService}: validates the whole new list before writing anything, then replaces the
  * stored rows in one transaction. Only the ZIPs and counties being added are checked against the licenses; stored
  * ZIPs may stay whatever their state's license. Licenses are valid on today's UTC date, like the realtor directory.
+ * Suggestions (SCRUM-253) are read only: the candidates come from the repository in order, this class keeps the
+ * licensed, not yet stored ZIPs, once each, up to the limit.
  */
 @Service
 @RequiredArgsConstructor
@@ -123,6 +128,36 @@ public class RealtorServiceZipServiceImpl implements RealtorServiceZipService {
         List<SkippedServiceZipDTO> skippedList = new ArrayList<>(skipped.values());
         skippedList.sort((a, b) -> a.zip().compareTo(b.zip()));
         return answer(userId, today, skippedList);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceZipSuggestionsDTO suggestMine() {
+        long userId = currentUser.getCurrentUserEntity().getId();
+        Set<String> licensed = zips.licensedStates(userId, today());
+        if (licensed.isEmpty()) return new ServiceZipSuggestionsDTO(List.of(), 0, MAX_SUGGESTIONS);
+        Set<String> stored = zips.storedZips(userId);
+
+        // The candidates come in suggestion order; the first source of a ZIP wins.
+        Map<String, ServiceZipSuggestionDTO> suggestions = new LinkedHashMap<>();
+        for (SuggestionRow row : zips.suggestionCandidates(userId)) {
+            if (suggestions.size() == MAX_SUGGESTIONS) break;
+            if (!licensed.contains(row.stateCode()) || stored.contains(row.zcta())) continue;
+            suggestions.putIfAbsent(row.zcta(), new ServiceZipSuggestionDTO(row.zcta(), row.stateCode(),
+                    row.countyNames(), row.source(), row.sourceId(), reason(row)));
+        }
+        List<ServiceZipSuggestionDTO> list = new ArrayList<>(suggestions.values());
+        return new ServiceZipSuggestionsDTO(list, list.size(), MAX_SUGGESTIONS);
+    }
+
+    /** The text shown next to a suggestion: "Deal: title", "Target county: name" or "Lead: title". */
+    private static String reason(SuggestionRow row) {
+        return switch (row.source()) {
+            case DEAL -> "Deal: " + row.label();
+            case TARGET_COUNTY -> "Target county: " + row.label();
+            case LEAD -> "Lead: " + row.label();
+        };
     }
 
     private RealtorServiceZipsDTO answer(long userId, LocalDate today, List<SkippedServiceZipDTO> skipped) {

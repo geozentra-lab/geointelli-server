@@ -35,6 +35,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionDTO;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionsDTO;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.RealtorServiceZipService;
@@ -42,7 +44,8 @@ import com.geointelli.ai.property.service.service.impl.RealtorServiceZipServiceI
 
 /**
  * SCRUM-251 on real PostgreSQL: the V74 table, the county expansion against {@code zcta_boundaries.county_fips5s},
- * the license and revocation rules of the active flag, and the replace transaction. Opt-in: start a throwaway
+ * the license and revocation rules of the active flag, the replace transaction, and the suggestions of SCRUM-253
+ * (deals, target counties and leads). Opt-in: start a throwaway
  * PostgreSQL on 127.0.0.1 with database service_zips_test and trust login, then run with
  * {@code -Dservice.zips.test.url=jdbc:postgresql://127.0.0.1:<port>/service_zips_test}. The tables the rules read are
  * reduced to the columns they use; zcta_boundaries has no geometry, so PostGIS is not needed.
@@ -74,7 +77,8 @@ class RealtorServiceZipDatabaseTest {
             String url = connection.getMetaData().getURL();
             assertTrue(url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/service_zips_test"), url);
         }
-        jdbc.execute("DROP TABLE IF EXISTS realtor_service_zips, zcta_boundaries, counties, states, role_grant_events,"
+        jdbc.execute("DROP TABLE IF EXISTS crm_leads, crm_transactions, addresses, properties, user_target_counties,"
+                + " realtor_service_zips, zcta_boundaries, counties, states, role_grant_events,"
                 + " realtor_license_verifications, users");
         jdbc.execute("CREATE TABLE users (id BIGINT PRIMARY KEY, keycloak_user_id VARCHAR(64) NOT NULL)");
         jdbc.execute("""
@@ -97,23 +101,41 @@ class RealtorServiceZipDatabaseTest {
             ScriptUtils.executeSqlScript(connection,
                     new ClassPathResource("db/migration/V74__add_realtor_service_zips.sql"));
         }
+        // SCRUM-253: the tables the suggestions read, reduced to the columns they use.
+        jdbc.execute("""
+                CREATE TABLE user_target_counties (user_id BIGINT NOT NULL REFERENCES users(id), position INTEGER NOT NULL,
+                    county_id BIGINT NOT NULL REFERENCES counties(id), PRIMARY KEY (user_id, position))""");
+        jdbc.execute("CREATE TABLE properties (id BIGINT PRIMARY KEY)");
+        jdbc.execute("""
+                CREATE TABLE addresses (id BIGSERIAL PRIMARY KEY, property_id BIGINT NOT NULL UNIQUE REFERENCES properties(id),
+                    zip VARCHAR(20))""");
+        jdbc.execute("""
+                CREATE TABLE crm_transactions (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
+                    property_id BIGINT NOT NULL REFERENCES properties(id), title VARCHAR(160) NOT NULL,
+                    stage VARCHAR(30) NOT NULL, updated_at TIMESTAMP NOT NULL)""");
+        jdbc.execute("""
+                CREATE TABLE crm_leads (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
+                    property_id BIGINT REFERENCES properties(id), title VARCHAR(160) NOT NULL,
+                    stage VARCHAR(20) NOT NULL, updated_at TIMESTAMP NOT NULL)""");
     }
 
     @BeforeEach
     void data() {
-        jdbc.execute("TRUNCATE realtor_service_zips, zcta_boundaries, counties, states, role_grant_events,"
+        jdbc.execute("TRUNCATE crm_leads, crm_transactions, addresses, properties, user_target_counties,"
+                + " realtor_service_zips, zcta_boundaries, counties, states, role_grant_events,"
                 + " realtor_license_verifications, users RESTART IDENTITY CASCADE");
         jdbc.update("INSERT INTO users VALUES (1, 'kc-1'), (2, 'kc-2'), (3, 'kc-3'), (4, 'kc-4')");
         jdbc.update("INSERT INTO states VALUES (1, 'FL'), (2, 'AZ'), (3, 'GA')");
         jdbc.update("""
                 INSERT INTO counties VALUES (10, 'Hamilton', 1, '12047'), (11, 'Suwannee', 1, '12121'),
                     (20, 'Maricopa', 2, '04013'), (30, 'No Fips', 1, NULL), (31, 'No Zip Areas', 1, '12999'),
-                    (40, 'Echols', 3, '13101')""");
+                    (40, 'Echols', 3, '13101'), (50, 'Miami-Dade', 1, '12086'), (41, 'Fulton', 3, '13121')""");
         // 32096 lies in both Florida counties; 31631 is a Georgia ZIP that reaches into Hamilton.
         jdbc.update("""
                 INSERT INTO zcta_boundaries (zcta, state_code, county_fips5s) VALUES
                     ('32052', 'FL', '{12047}'), ('32096', 'FL', '{12047,12121}'), ('32060', 'FL', '{12121}'),
-                    ('31631', 'GA', '{13101,12047}'), ('85004', 'AZ', '{04013}'), ('85003', 'AZ', '{04013}')""");
+                    ('31631', 'GA', '{13101,12047}'), ('85004', 'AZ', '{04013}'), ('85003', 'AZ', '{04013}'),
+                    ('33131', 'FL', '{12086}'), ('33139', 'FL', '{12086}'), ('30303', 'GA', '{13121}')""");
         license(FL_ONLY, "VERIFIED", "FL", null);
         license(FL_AND_AZ, "VERIFIED", "FL", null);
         license(FL_AND_AZ, "VERIFIED", "AZ", LocalDate.now(ZoneOffset.UTC).plusYears(1));
@@ -262,6 +284,131 @@ class RealtorServiceZipDatabaseTest {
         as(FL_ONLY).replaceMine(request(List.of("32052", "32060"), List.of()));
         jdbc.update("DELETE FROM zcta_boundaries WHERE zcta = '32060'");
         assertEquals(List.of("32052"), storedZips(FL_ONLY));
+    }
+
+    // SCRUM-253: suggestions
+
+    @Test
+    void aFloridaRealtorGetsTheMiamiDealZipFirstThenTheTargetCountyZips() {
+        targetCounty(FL_ONLY, 0, HAMILTON);
+        property(100, "33131-1234");
+        deal(500, FL_ONLY, 100, "Brickell condo sale", "UNDER_CONTRACT", "2026-12-01T10:00:00");
+
+        ServiceZipSuggestionsDTO answer = as(FL_ONLY).suggestMine();
+        // 31631 is a Georgia ZIP of Hamilton: no Georgia license, so it is not suggested.
+        assertEquals(List.of("33131:DEAL", "32052:TARGET_COUNTY", "32096:TARGET_COUNTY"), suggested(answer));
+        ServiceZipSuggestionDTO deal = answer.suggestions().get(0);
+        assertEquals("FL", deal.stateCode());
+        assertEquals(List.of("Miami-Dade"), deal.counties());
+        assertEquals(500L, deal.sourceId());
+        assertEquals("Deal: Brickell condo sale", deal.reason());
+        assertEquals("Target county: Hamilton", answer.suggestions().get(1).reason());
+        assertEquals(HAMILTON, answer.suggestions().get(1).sourceId());
+        assertEquals(List.of(), storedZips(FL_ONLY));
+    }
+
+    @Test
+    void aDealInAStateWithoutALicenseIsNotSuggested() {
+        property(100, "30303");
+        property(101, "85004");
+        deal(500, FL_ONLY, 100, "Atlanta sale", "CLOSED", "2026-12-01T10:00:00");
+        deal(501, FL_ONLY, 101, "Phoenix sale", "OFFER", "2026-12-02T10:00:00");
+        deal(502, FL_AND_AZ, 101, "Phoenix sale", "OFFER", "2026-12-02T10:00:00");
+        assertEquals(List.of(), suggested(as(FL_ONLY).suggestMine()));
+        assertEquals(List.of("85004:DEAL"), suggested(as(FL_AND_AZ).suggestMine()));
+    }
+
+    @Test
+    void aRealtorWithNoDataOrNoValidLicenseGetsAnEmptyList() {
+        ServiceZipSuggestionsDTO answer = as(FL_ONLY).suggestMine();
+        assertEquals(List.of(), answer.suggestions());
+        assertEquals(0, answer.count());
+        assertEquals(50, answer.limit());
+
+        property(100, "33131");
+        deal(500, NO_LICENSE, 100, "Sale", "OFFER", "2026-12-01T10:00:00");
+        deal(501, REJECTED_ONLY, 100, "Sale", "OFFER", "2026-12-01T10:00:00");
+        targetCounty(NO_LICENSE, 0, HAMILTON);
+        assertEquals(List.of(), as(NO_LICENSE).suggestMine().suggestions());
+        assertEquals(List.of(), as(REJECTED_ONLY).suggestMine().suggestions());
+    }
+
+    @Test
+    void dealsComeNewestFirstThenCountiesThenLeadsAndEachZipOnce() {
+        targetCounty(FL_ONLY, 0, SUWANNEE);
+        targetCounty(FL_ONLY, 1, HAMILTON);
+        property(100, "32052");
+        property(101, "33131");
+        property(102, "33139");
+        property(103, "32060");
+        deal(500, FL_ONLY, 100, "Older deal", "PROSPECT", "2026-11-01T10:00:00");
+        deal(501, FL_ONLY, 101, "Newer deal", "CLOSED", "2026-12-01T10:00:00");
+        lead(600, FL_ONLY, 102L, "Miami Beach buyer", "NEW", "2026-12-05T10:00:00");
+        lead(601, FL_ONLY, 103L, "Suwannee seller", "QUALIFIED", "2026-12-06T10:00:00");
+
+        // 32052 is a deal ZIP and a Hamilton ZIP; 32060 is a Suwannee ZIP and a lead ZIP; 32096 is in both counties.
+        assertEquals(List.of("33131:DEAL", "32052:DEAL", "32060:TARGET_COUNTY", "32096:TARGET_COUNTY",
+                "33139:LEAD"), suggested(as(FL_ONLY).suggestMine()));
+    }
+
+    @Test
+    void cancelledDealsLostLeadsLeadsWithoutAPropertyAndStoredZipsAreLeftOut() {
+        as(FL_ONLY).replaceMine(request(List.of("32052"), List.of()));
+        property(100, "33131");
+        property(101, "33139");
+        property(102, "32052");
+        deal(500, FL_ONLY, 100, "Cancelled deal", "CANCELLED", "2026-12-01T10:00:00");
+        lead(600, FL_ONLY, 101L, "Lost lead", "LOST", "2026-12-01T10:00:00");
+        lead(601, FL_ONLY, null, "Lead without a property", "NEW", "2026-12-01T10:00:00");
+        deal(501, FL_ONLY, 102, "Deal in a stored ZIP", "OFFER", "2026-12-01T10:00:00");
+        assertEquals(List.of(), suggested(as(FL_ONLY).suggestMine()));
+    }
+
+    @Test
+    void anAddressWithoutAZipOrWithAnUnknownZipGivesNoSuggestion() {
+        property(100, null);
+        property(101, "99999");
+        property(102, "  32060  ");
+        deal(500, FL_ONLY, 100, "No ZIP", "OFFER", "2026-12-01T10:00:00");
+        deal(501, FL_ONLY, 101, "Unknown ZIP", "OFFER", "2026-12-02T10:00:00");
+        lead(600, FL_ONLY, 102L, "Spaces around the ZIP", "NEW", "2026-12-03T10:00:00");
+        jdbc.update("INSERT INTO properties VALUES (103)");
+        deal(502, FL_ONLY, 103, "No address", "OFFER", "2026-12-04T10:00:00");
+        assertEquals(List.of("32060:LEAD"), suggested(as(FL_ONLY).suggestMine()));
+    }
+
+    @Test
+    void atMost50SuggestionsAreGiven() {
+        StringBuilder values = new StringBuilder();
+        for (int n = 0; n < 60; n++) values.append(n == 0 ? "" : ", ").append("('34").append(100 + n).append("', 'FL', '{12086}')");
+        jdbc.update("INSERT INTO zcta_boundaries (zcta, state_code, county_fips5s) VALUES " + values);
+        targetCounty(FL_ONLY, 0, 50);
+        ServiceZipSuggestionsDTO answer = as(FL_ONLY).suggestMine();
+        assertEquals(50, answer.count());
+        assertEquals("33131", answer.suggestions().get(0).zip());
+    }
+
+    private void targetCounty(long userId, int position, long countyId) {
+        jdbc.update("INSERT INTO user_target_counties VALUES (?, ?, ?)", userId, position, countyId);
+    }
+
+    private void property(long id, String zip) {
+        jdbc.update("INSERT INTO properties VALUES (?)", id);
+        jdbc.update("INSERT INTO addresses (property_id, zip) VALUES (?, ?)", id, zip);
+    }
+
+    private void deal(long id, long userId, long propertyId, String title, String stage, String updatedAt) {
+        jdbc.update("INSERT INTO crm_transactions VALUES (?, ?, ?, ?, ?, CAST(? AS timestamp))", id, userId,
+                propertyId, title, stage, updatedAt);
+    }
+
+    private void lead(long id, long userId, Long propertyId, String title, String stage, String updatedAt) {
+        jdbc.update("INSERT INTO crm_leads VALUES (?, ?, ?, ?, ?, CAST(? AS timestamp))", id, userId, propertyId,
+                title, stage, updatedAt);
+    }
+
+    private static List<String> suggested(ServiceZipSuggestionsDTO answer) {
+        return answer.suggestions().stream().map(s -> s.zip() + ":" + s.source()).toList();
     }
 
     private RealtorServiceZipService as(long userId) {

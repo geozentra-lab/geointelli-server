@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionsDTO;
 import com.geointelli.ai.property.service.service.RealtorServiceZipService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +36,17 @@ public class RealtorServiceZipController {
         + "not revoked. A ZIP that does not count is kept and counts again after a renewal. Empty list when I chose "
         + "none.")
     public RealtorServiceZipsDTO mine() { return serviceZips.getMine(); }
+
+    @GetMapping("/suggestions")
+    @Operation(summary = "Suggest service ZIPs from my data", description = "Read only (SCRUM-253): nothing is "
+        + "stored; add a suggestion with PUT /api/realtors/me/service-zips. Sources, in this order: the ZIPs of my "
+        + "deals' properties (newest deal first, cancelled deals left out, source DEAL), the ZIP areas of my target "
+        + "counties (profile order, source TARGET_COUNTY), then the ZIPs of my leads' properties (newest lead first, "
+        + "lost leads left out, source LEAD). Only ZIPs in a state where I hold a VERIFIED, unexpired license, never "
+        + "a ZIP already in my list, each ZIP once with its first source, at most 50. Empty list, not an error, when I "
+        + "have no data or no valid license.")
+    @ApiResponse(responseCode = "200", description = "The suggestions, possibly empty")
+    public ServiceZipSuggestionsDTO suggestions() { return serviceZips.suggestMine(); }
 
     @PutMapping
     @Operation(summary = "Replace my service ZIPs", description = "The body is the whole new list: zips (five digits) "
