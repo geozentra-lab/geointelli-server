@@ -58,7 +58,9 @@ public class AdminRoleRequestController {
     @PostMapping("/{id}/approve")
     @Operation(summary = "Approve a pending role request", description = "Grants the realm role in Keycloak, records "
         + "the grant, then marks the request APPROVED with the current admin as decider. Body optional: reason (max "
-        + "500). 409 when already decided; 503 when Keycloak refused or is unreachable (nothing changed). The "
+        + "500). For a lender request with an organizationName, also creates that lender organization owned by the "
+        + "applicant, unless they already own one. 409 when already decided; 503 when Keycloak refused or is "
+        + "unreachable (nothing changed). The "
         + "applicant gets the role with their next access token.")
     public RoleRequestReviewDTO approve(@PathVariable Long id,
                                         @Valid @RequestBody(required = false) RoleRequestDecisionRequest request) {
