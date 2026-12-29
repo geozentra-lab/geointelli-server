@@ -71,6 +71,24 @@ class SesEmailProviderServiceImplTest {
     }
 
     @Test
+    void accountNoticeFooterFitsEveryAccountEvent() {
+        when(ses.sendEmail(any(SendEmailRequest.class)))
+                .thenReturn(SendEmailResponse.builder().messageId("ses-account").build());
+        var dispatch = new EmailDispatchDTO(3, 1, "owner@example.com", "Your investor access was removed",
+                "Reason: duplicate account", true);
+
+        assertEquals(Outcome.ACCEPTED, provider.send(dispatch).outcome());
+
+        var request = ArgumentCaptor.forClass(SendEmailRequest.class);
+        verify(ses).sendEmail(request.capture());
+        String html = request.getValue().content().simple().body().html().data();
+        assertTrue(html.contains("YOUR ACCOUNT"));
+        assertTrue(html.contains("a change to your GeoZentra account"));
+        assertFalse(html.contains("verified the realtor license"));
+        assertFalse(html.contains("you enabled GeoZentra email notifications"));
+    }
+
+    @Test
     void explicitThrottlingIsRetryable() {
         when(ses.sendEmail(any(SendEmailRequest.class)))
                 .thenThrow(TooManyRequestsException.builder().statusCode(429).build());

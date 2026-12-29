@@ -28,6 +28,7 @@ import com.geointelli.ai.property.service.dto.RealtorLicenseSubmissionRequest;
 import com.geointelli.ai.property.service.entity.RealtorLicenseVerification;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 
@@ -37,8 +38,9 @@ class RealtorLicenseVerificationServiceImplTest {
     private final RealtorLicenseVerificationRepository verifications = mock(RealtorLicenseVerificationRepository.class);
     private final CurrentUserService currentUser = mock(CurrentUserService.class);
     private final OnboardingService accountRoles = mock(OnboardingService.class);
+    private final AccountNotificationService notices = mock(AccountNotificationService.class);
     private final RealtorLicenseVerificationServiceImpl service =
-        new RealtorLicenseVerificationServiceImpl(verifications, currentUser, accountRoles);
+        new RealtorLicenseVerificationServiceImpl(verifications, currentUser, accountRoles, notices);
     private final RealtorLicenseSubmissionRequest request =
         new RealtorLicenseSubmissionRequest("Ann Agent", "fl", "SL123", null, null, null);
     private User user;
@@ -76,6 +78,7 @@ class RealtorLicenseVerificationServiceImplTest {
 
         verify(verifications, never()).saveAndFlush(any());
         verify(accountRoles, never()).markCompleted(any());
+        verify(notices, never()).recordLicenseSubmitted(any(), any());
     }
 
     @Test
@@ -86,6 +89,17 @@ class RealtorLicenseVerificationServiceImplTest {
         assertThat(saved.status().name()).isEqualTo("PENDING_REVIEW");
         verify(accountRoles).requireNoOtherProfessionalRole(eq(user), eq("realtor"), anySet());
         verify(accountRoles).markCompleted(user);
+    }
+
+    @Test
+    @DisplayName("An accepted submission tells the admins it waits for review, with the saved row and the applicant")
+    void submissionNotifiesAdmins() {
+        service.submit(request);
+
+        ArgumentCaptor<RealtorLicenseVerification> row = ArgumentCaptor.forClass(RealtorLicenseVerification.class);
+        verify(notices).recordLicenseSubmitted(row.capture(), eq(user));
+        assertThat(row.getValue().getId()).isEqualTo(40L);
+        assertThat(row.getValue().getStatus().name()).isEqualTo("PENDING_REVIEW");
     }
 
     private RealtorLicenseSubmissionRequest withStateAndNumber(String state, String number) {

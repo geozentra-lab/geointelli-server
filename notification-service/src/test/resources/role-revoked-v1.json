@@ -1,0 +1,21 @@
+{
+  "eventId": "role-revoked:90",
+  "source": "property-service",
+  "eventVersion": 1,
+  "eventType": "ROLE_REVOKED",
+  "userId": "kc-user",
+  "alertRuleId": null,
+  "savedSearchId": null,
+  "propertyId": null,
+  "sourceChangeId": "role-grant-event:90",
+  "occurredAt": "2026-12-21T14:00:00Z",
+  "payload": {
+    "roleGrantEventId": 90,
+    "role": "lender",
+    "reason": "Organization closed",
+    "source": "ADMIN_REVOCATION",
+    "revokedAt": "2026-12-21T14:00:00Z",
+    "recipientEmail": "user@example.com",
+    "link": {"path": "/settings", "query": {}}
+  }
+}

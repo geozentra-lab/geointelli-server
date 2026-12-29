@@ -6,7 +6,8 @@ When an admin approves a realtor license submission
 1. an in-app notification, in `GET /api/notifications` of the notification service, and
 2. an email to their account email, sent at once.
 
-Rejections, and a verified license that later expires, send nothing (out of scope).
+Submissions (to the admins), rejections, and a realtor role removed when the license expires are covered by
+`account-notifications.md`.
 
 ## How it works
 
@@ -116,8 +117,8 @@ transactions. If GeoZentra is open, sign out and sign in again to see them.
 ```
 
 The HTML version uses the usual GeoZentra layout, labelled *YOUR ACCOUNT*, with an *Open GeoZentra* button to the
-notifications page (`NOTIFICATIONS_EMAIL_INBOX_URL`). Its footer says the email was sent because an administrator
-verified the license, and that account notices are sent even when email notifications are off.
+notifications page (`NOTIFICATIONS_EMAIL_INBOX_URL`). Its footer says the email was sent because of a change to the
+GeoZentra account, and that account notices are sent even when email notifications are off.
 
 The sign-out hint is there because the realtor role is in the access token: an open session sees the new features
 only once it gets a new token.

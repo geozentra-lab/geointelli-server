@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.service.impl;
 
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -60,8 +61,9 @@ class RoleRequestServiceImplTest {
     private final OnboardingProperties onboarding = new OnboardingProperties();
     private final OnboardingServiceImpl accountRoles =
         new OnboardingServiceImpl(events, requests, licenses, users, currentUser);
+    private final AccountNotificationService notices = mock(AccountNotificationService.class);
     private final RoleRequestServiceImpl service =
-        new RoleRequestServiceImpl(requests, users, currentUser, roleGrants, onboarding, accountRoles);
+        new RoleRequestServiceImpl(requests, users, currentUser, roleGrants, onboarding, accountRoles, notices);
 
     private User applicant;
     private User admin;
@@ -134,6 +136,18 @@ class RoleRequestServiceImplTest {
         assertThat(service.create(new RoleRequestCreateRequest("investor", null, null)).status())
             .isEqualTo(RoleRequestStatus.PENDING);
         verifyNoInteractions(roleGrants);
+    }
+
+    @Test
+    @DisplayName("A request left waiting tells the admins, with the saved request and the applicant")
+    void pendingRequestNotifiesAdmins() {
+        service.create(new RoleRequestCreateRequest("lender", "Acme Mortgage", null));
+
+        ArgumentCaptor<RoleRequest> notified = ArgumentCaptor.forClass(RoleRequest.class);
+        verify(notices).recordRoleRequestPending(notified.capture(), eq(applicant));
+        assertThat(notified.getValue().getId()).isEqualTo(50L);
+        assertThat(notified.getValue().getStatus()).isEqualTo(RoleRequestStatus.PENDING);
+        assertThat(notified.getValue().getRequestedRole()).isEqualTo("lender");
     }
 
     @Test
@@ -250,6 +264,8 @@ class RoleRequestServiceImplTest {
         assertThat(created.decisionReason()).isEqualTo(RoleRequestServiceImpl.SELF_SERVICE_REASON);
         verify(roleGrants).grant(eq(applicant), eq("investor"), eq(RoleGrantSource.SELF_SERVICE), eq(50L), any(),
             isNull());
+        // granted at once: no admin has anything to do
+        verifyNoInteractions(notices);
     }
 
     @ParameterizedTest(name = "email_verified {0}")
@@ -325,6 +341,8 @@ class RoleRequestServiceImplTest {
 
         assertThat(created.status()).isEqualTo(RoleRequestStatus.PENDING);
         assertThat(created.decidedAt()).isNull();
+        // it now waits for an admin, who is told
+        verify(notices).recordRoleRequestPending(any(), eq(applicant));
     }
 
     @Test

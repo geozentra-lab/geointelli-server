@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.controller;
 
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -81,6 +82,8 @@ class RoleRequestAdminApprovalTest {
     private RoleGrantService roleGrants;
     @MockBean
     private OnboardingService accountRoles;
+    @MockBean
+    private AccountNotificationService notices;
 
     /** role_requests, newest first. */
     private final Map<Long, RoleRequest> table = new TreeMap<>(Comparator.reverseOrder());

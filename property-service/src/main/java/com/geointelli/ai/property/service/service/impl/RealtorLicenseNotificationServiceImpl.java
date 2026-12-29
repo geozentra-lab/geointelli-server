@@ -59,7 +59,7 @@ public class RealtorLicenseNotificationServiceImpl implements RealtorLicenseNoti
      * The account email to write to, trimmed, or null when the account has none that can receive mail: the applicant
      * then gets the in-app notification only.
      */
-    private static String accountEmail(User applicant) {
+    static String accountEmail(User applicant) {
         String email = applicant.getEmail() == null ? "" : applicant.getEmail().trim();
         int at = email.indexOf('@');
         if (email.isEmpty() || email.length() > MAX_EMAIL_LENGTH || at <= 0 || at == email.length() - 1

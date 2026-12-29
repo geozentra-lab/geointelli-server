@@ -1,0 +1,21 @@
+{
+  "eventId": "realtor-license-rejected:40",
+  "source": "property-service",
+  "eventVersion": 1,
+  "eventType": "REALTOR_LICENSE_REJECTED",
+  "userId": "kc-applicant",
+  "alertRuleId": null,
+  "savedSearchId": null,
+  "propertyId": null,
+  "sourceChangeId": "realtor-license:40",
+  "occurredAt": "2026-12-21T14:00:00Z",
+  "payload": {
+    "verificationId": 40,
+    "licensingState": "FL",
+    "licenseNumber": "SL3456789",
+    "decidedAt": "2026-12-21T14:00:00Z",
+    "rejectionReason": "The number does not match the name on the license",
+    "recipientEmail": "applicant@example.com",
+    "link": {"path": "/settings", "query": {}}
+  }
+}

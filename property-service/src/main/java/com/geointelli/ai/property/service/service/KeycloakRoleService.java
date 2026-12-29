@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.service;
 
+import java.util.List;
 import java.util.Set;
 import com.geointelli.ai.property.service.config.ApplicationRoles;
 
@@ -59,4 +60,16 @@ public interface KeycloakRoleService {
      *         Keycloak refused or cannot be reached, 409 when the user no longer exists in Keycloak
      */
     void logoutUserSessions(String keycloakUserId);
+
+    /**
+     * Keycloak IDs of the enabled users the realm role is mapped to directly, for example every admin. Like
+     * {@link #realmRoles(String)}, a user who gets the role only through a group or a composite role is not included.
+     *
+     * @param role realm role name, which GeoZentra does not need to manage (admin is allowed)
+     * @return the Keycloak user ids, without repeats; empty when nobody has the role
+     * @throws IllegalArgumentException if the role is blank
+     * @throws com.geointelli.ai.property.service.exception.KeycloakRoleException 503 when role management is off,
+     *         the role does not exist, or Keycloak refuses or cannot be reached
+     */
+    List<String> usersWithRealmRole(String role);
 }

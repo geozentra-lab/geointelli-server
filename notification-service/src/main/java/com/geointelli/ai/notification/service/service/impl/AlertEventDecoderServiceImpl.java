@@ -13,11 +13,16 @@ import jakarta.validation.Validator;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import com.geointelli.ai.notification.service.config.NotificationProperties;
+import com.geointelli.ai.notification.service.dto.AccountNoticePayloadDTO;
 import com.geointelli.ai.notification.service.dto.AlertEventEnvelopeDTO;
 import com.geointelli.ai.notification.service.dto.DecodedAlertEventDTO;
 import com.geointelli.ai.notification.service.dto.NewMatchPayloadDTO;
 import com.geointelli.ai.notification.service.dto.ContactRequestPayloadDTO;
+import com.geointelli.ai.notification.service.dto.RealtorLicenseRejectedPayloadDTO;
+import com.geointelli.ai.notification.service.dto.RealtorLicenseSubmittedPayloadDTO;
 import com.geointelli.ai.notification.service.dto.RealtorLicenseVerifiedPayloadDTO;
+import com.geointelli.ai.notification.service.dto.RoleRequestPendingPayloadDTO;
+import com.geointelli.ai.notification.service.dto.RoleRevokedPayloadDTO;
 import com.geointelli.ai.notification.service.dto.ValuationChangePayloadDTO;
 import com.geointelli.ai.notification.service.exception.InvalidAlertEventException;
 import com.geointelli.ai.notification.service.service.AlertEventDecoderService;
@@ -27,7 +32,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Supports NEW_MATCH, CONTACT_REQUEST, VALUATION_CHANGED and REALTOR_LICENSE_VERIFIED v1 events; future
+ * Supports NEW_MATCH, CONTACT_REQUEST, VALUATION_CHANGED, REALTOR_LICENSE_VERIFIED and the account notices
+ * (REALTOR_LICENSE_SUBMITTED, REALTOR_LICENSE_REJECTED, ROLE_REVOKED, ROLE_REQUEST_PENDING) v1 events; future
  * types/versions are
  * retained in the DLQ for recovery.
  */
@@ -35,6 +41,32 @@ import tools.jackson.databind.node.ObjectNode;
 public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
     /** Account notice sent when an admin verifies a realtor license (SCRUM-222). */
     public static final String REALTOR_LICENSE_VERIFIED = "REALTOR_LICENSE_VERIFIED";
+    /** A realtor license waiting for review, one event per admin. */
+    public static final String REALTOR_LICENSE_SUBMITTED = "REALTOR_LICENSE_SUBMITTED";
+    /** A rejected realtor license, to the applicant. */
+    public static final String REALTOR_LICENSE_REJECTED = "REALTOR_LICENSE_REJECTED";
+    /** A revoked role, to the user who lost it. */
+    public static final String ROLE_REVOKED = "ROLE_REVOKED";
+    /** A role request waiting for a decision, one event per admin. */
+    public static final String ROLE_REQUEST_PENDING = "ROLE_REQUEST_PENDING";
+
+    /**
+     * How property-service derives the IDs of an account notice from its change: the event ID is the prefix and the
+     * change's ID, followed for a notice to the admins by ':' and the recipient's Keycloak ID; the source change ID is
+     * its own prefix and the change's ID.
+     */
+    private record NoticeContract(Class<? extends AccountNoticePayloadDTO> type, String eventPrefix,
+            String sourcePrefix, boolean perAdmin) {
+    }
+
+    private static final Map<String, NoticeContract> ACCOUNT_NOTICES = Map.of(
+            REALTOR_LICENSE_SUBMITTED, new NoticeContract(RealtorLicenseSubmittedPayloadDTO.class,
+                    "realtor-license-submitted:", "realtor-license:", true),
+            REALTOR_LICENSE_REJECTED, new NoticeContract(RealtorLicenseRejectedPayloadDTO.class,
+                    "realtor-license-rejected:", "realtor-license:", false),
+            ROLE_REVOKED, new NoticeContract(RoleRevokedPayloadDTO.class, "role-revoked:", "role-grant-event:", false),
+            ROLE_REQUEST_PENDING, new NoticeContract(RoleRequestPendingPayloadDTO.class, "role-request-pending:",
+                    "role-request:", true));
 
     private final JsonMapper json;
     private final Validator validator;
@@ -67,6 +99,9 @@ public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
             return decodeValuation(event);
         if (REALTOR_LICENSE_VERIFIED.equals(event.eventType()))
             return decodeLicense(event);
+        NoticeContract notice = ACCOUNT_NOTICES.get(event.eventType());
+        if (notice != null)
+            return decodeAccountNotice(event, notice);
         // Alert rules remain mandatory for NEW_MATCH; contact requests are not alert
         // rules.
         if ("NEW_MATCH".equals(event.eventType()) && event.alertRuleId() == null)
@@ -189,6 +224,42 @@ public class AlertEventDecoderServiceImpl implements AlertEventDecoderService {
             String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(json.writeValueAsString(sorted(json.valueToTree(event))).getBytes(StandardCharsets.UTF_8)));
             return new DecodedAlertEventDTO(event, null, fingerprint, null, null, payload);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    /**
+     * An account notice: about no alert rule, saved search or property. Its event and source-change IDs must be the
+     * ones property-service derives from the change, so a retried event keeps its identity, and a copy for an admin
+     * must name that admin in its event ID.
+     */
+    private DecodedAlertEventDTO decodeAccountNotice(AlertEventEnvelopeDTO event, NoticeContract contract) {
+        if (event.alertRuleId() != null || event.savedSearchId() != null || event.propertyId() != null
+                || !event.payload().isObject())
+            throw invalid("INVALID_ACCOUNT_NOTICE_TARGET");
+        AccountNoticePayloadDTO payload;
+        try {
+            payload = json.treeToValue(event.payload(), contract.type());
+        } catch (RuntimeException invalidPayload) {
+            throw invalid("INVALID_ACCOUNT_NOTICE_PAYLOAD");
+        }
+        if (payload == null || !validator.validate(payload).isEmpty())
+            throw invalid("INVALID_ACCOUNT_NOTICE_PAYLOAD");
+        String eventId = contract.eventPrefix() + payload.subjectId()
+                + (contract.perAdmin() ? ":" + event.userId() : "");
+        if (!event.eventId().equals(eventId)
+                || !event.sourceChangeId().equals(contract.sourcePrefix() + payload.subjectId())
+                || payload.changedAt().isAfter(event.occurredAt()))
+            throw invalid("INCONSISTENT_ACCOUNT_NOTICE_PAYLOAD");
+        return DecodedAlertEventDTO.accountNotice(event, fingerprint(event), payload);
+    }
+
+    /** SHA-256 of the event with its object keys sorted, so a repeat with other key order or spacing matches. */
+    private String fingerprint(AlertEventEnvelopeDTO event) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(json.writeValueAsString(sorted(json.valueToTree(event))).getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 unavailable", impossible);
         }

@@ -1,5 +1,7 @@
 package com.geointelli.ai.property.service.service.impl;
 
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -34,6 +36,7 @@ import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RoleGrantEventRepository;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import ch.qos.logback.classic.Level;
@@ -50,6 +53,7 @@ class RoleGrantServiceImplTest {
     private final UserRepository users = mock(UserRepository.class);
     private final CurrentUserService currentUser = mock(CurrentUserService.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    private final AccountNotificationService notices = mock(AccountNotificationService.class);
     private RoleGrantServiceImpl service;
     private User user;
     private User admin;
@@ -57,7 +61,7 @@ class RoleGrantServiceImplTest {
     @BeforeEach
     void setUp() {
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        service = new RoleGrantServiceImpl(keycloak, events, requests, users, currentUser, transactions);
+        service = new RoleGrantServiceImpl(keycloak, events, requests, users, currentUser, notices, transactions);
         user = new User();
         user.setId(7L);
         user.setKeycloakUserId("kc-7");
@@ -313,6 +317,33 @@ class RoleGrantServiceImplTest {
         assertThatThrownBy(() -> service.revokeByAdmin(7L, "lender", "x")).isInstanceOf(KeycloakRoleException.class);
         verify(keycloak, never()).logoutUserSessions(any());
         verify(events, never()).save(any());
+        verifyNoInteractions(notices);
+    }
+
+    @Test
+    @DisplayName("A revocation tells the user, with the recorded revocation, after it is recorded and before logout")
+    void revocationNotifiesUser() {
+        when(events.findFirstByUserIdAndRoleOrderByIdDesc(7L, "lender"))
+            .thenReturn(Optional.of(event("lender", RoleGrantAction.GRANT, RoleGrantSource.ROLE_REQUEST)));
+
+        service.revokeByAdmin(7L, "lender", " Organization closed ");
+
+        ArgumentCaptor<RoleGrantEvent> notified = ArgumentCaptor.forClass(RoleGrantEvent.class);
+        var order = inOrder(events, notices, keycloak);
+        order.verify(events).save(any());
+        order.verify(notices).recordRoleRevoked(notified.capture(), eq(user));
+        order.verify(keycloak).logoutUserSessions("kc-7");
+        assertThat(notified.getValue().getAction()).isEqualTo(RoleGrantAction.REVOKE);
+        assertThat(notified.getValue().getReason()).isEqualTo("Organization closed");
+        assertThat(notified.getValue().getSource()).isEqualTo(RoleGrantSource.ADMIN_REVOCATION);
+    }
+
+    @Test
+    @DisplayName("A grant writes no notice")
+    void grantWritesNoNotice() {
+        service.grant(user, "lender", RoleGrantSource.ROLE_REQUEST, 50L, "ok", 1L);
+
+        verifyNoInteractions(notices);
     }
 
     @Test
@@ -433,6 +464,9 @@ class RoleGrantServiceImplTest {
         assertThat(saved.getValue().getReason()).contains(today.toString());
         verify(keycloak).logoutUserSessions("kc-7");
         verify(keycloak, never()).logoutUserSessions("kc-8");
+        // the realtor whose role was removed is told why; the one whose removal failed is not
+        verify(notices).recordRoleRevoked(saved.getValue(), user);
+        verify(notices).recordRoleRevoked(any(), any());
     }
 
     @Test

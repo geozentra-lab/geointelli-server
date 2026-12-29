@@ -3,6 +3,7 @@ package com.geointelli.ai.property.service.service.impl;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,7 +43,14 @@ public class KeycloakRoleServiceImpl implements KeycloakRoleService {
 
     private static final ParameterizedTypeReference<Map<String, Object>> JSON_OBJECT = new ParameterizedTypeReference<>() {
     };
+    private static final ParameterizedTypeReference<List<Map<String, Object>>> JSON_ARRAY =
+        new ParameterizedTypeReference<>() {
+        };
     private static final long TOKEN_MARGIN_SECONDS = 30;
+    /** Users asked for per page of a role's members. */
+    static final int ROLE_MEMBERS_PAGE = 100;
+    /** Members of one role read at most, so a misconfigured role cannot make one lookup endless. */
+    static final int MAX_ROLE_MEMBERS = 1000;
 
     private final KeycloakRoleAdminProperties properties;
     private final RestClient rest;
@@ -151,6 +159,62 @@ public class KeycloakRoleServiceImpl implements KeycloakRoleService {
             throw KeycloakRoleException.unavailable("Keycloak could not be reached to end the user's sessions");
         }
         log.info("Keycloak sessions ended for user {}", keycloakUserId);
+    }
+
+    /**
+     * {@code GET /admin/realms/{realm}/roles/{role}/users}, a page of {@value #ROLE_MEMBERS_PAGE} at a time, with
+     * Keycloak's brief user representation (id, username, email, enabled). Disabled users are left out. The
+     * role-management client's view-users and view-realm roles cover it.
+     */
+    @Override
+    public List<String> usersWithRealmRole(String role) {
+        if (role == null || role.isBlank()) {
+            throw new IllegalArgumentException("The role is required");
+        }
+        requireConfigured();
+        String name = role.trim();
+        Set<String> ids = new LinkedHashSet<>();
+        for (int first = 0; first < MAX_ROLE_MEMBERS; first += ROLE_MEMBERS_PAGE) {
+            int offset = first;
+            List<Map<String, Object>> page;
+            try {
+                page = withToken(token -> rest.get()
+                    .uri(serverUrl + "/admin/realms/{realm}/roles/{role}/users?briefRepresentation=true"
+                        + "&first={first}&max={max}", realm, name, offset, ROLE_MEMBERS_PAGE)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve().body(JSON_ARRAY));
+            } catch (RestClientResponseException e) {
+                int status = e.getStatusCode().value();
+                log.warn("Keycloak lookup of the users with role {} failed: HTTP {}", name, status);
+                if (status == 404) {
+                    throw KeycloakRoleException.unavailable("The realm role '" + name + "' does not exist in Keycloak");
+                }
+                if (status == 401 || status == 403) {
+                    throw KeycloakRoleException.unavailable("Keycloak refused to list the users with a role; the "
+                        + "role-management client needs the realm-management roles view-users and view-realm");
+                }
+                throw KeycloakRoleException.unavailable(
+                    "Keycloak answered HTTP " + status + " to the role members lookup");
+            } catch (RestClientException e) {
+                log.warn("Keycloak could not be reached to list the users with role {}: {}", name,
+                    e.getClass().getSimpleName());
+                throw KeycloakRoleException.unavailable(
+                    "Keycloak could not be reached; the users with the role are unknown");
+            }
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            for (Map<String, Object> user : page) {
+                if (user != null && user.get("id") instanceof String id && !id.isBlank()
+                        && !Boolean.FALSE.equals(user.get("enabled"))) {
+                    ids.add(id);
+                }
+            }
+            if (page.size() < ROLE_MEMBERS_PAGE) {
+                break;
+            }
+        }
+        return List.copyOf(ids);
     }
 
     private void changeMapping(HttpMethod method, String keycloakUserId, String role) {

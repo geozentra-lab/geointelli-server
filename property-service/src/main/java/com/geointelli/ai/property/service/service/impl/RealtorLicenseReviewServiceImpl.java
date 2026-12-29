@@ -25,6 +25,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.exception.RealtorLicenseNotFoundException;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.RealtorLicenseNotificationService;
 import com.geointelli.ai.property.service.service.RealtorLicenseReviewService;
@@ -51,6 +52,7 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
     private final CurrentUserService currentUserService;
     private final RoleGrantService roleGrants;
     private final RealtorLicenseNotificationService notifications;
+    private final AccountNotificationService notices;
 
     @Override
     @Transactional(readOnly = true)
@@ -141,6 +143,9 @@ public class RealtorLicenseReviewServiceImpl implements RealtorLicenseReviewServ
         if (applicant != null) {
             // SCRUM-222: the applicant's notification and email, in this transaction; sent only after it commits
             notifications.recordVerified(saved, applicant);
+        } else {
+            // the applicant reads the rejection and its reason in the app and by email, sent only after this commits
+            userRepository.findById(saved.getUserId()).ifPresent(owner -> notices.recordLicenseRejected(saved, owner));
         }
         // the reviewer is the current user: their e-mail is already loaded
         return toDTO(saved, applicantEmail(saved), reviewer.getEmail());

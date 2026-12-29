@@ -73,8 +73,9 @@ public class SesEmailProviderServiceImpl implements EmailProviderService {
         String label = dispatch.accountNotice() ? "YOUR ACCOUNT" : "YOUR PROPERTY UPDATES";
         String button = dispatch.accountNotice() ? "Open GeoZentra" : "View notifications";
         String footer = dispatch.accountNotice()
-                ? "You received this email because a GeoZentra administrator verified the realtor license you "
-                        + "submitted. Account notices like this one are sent even when email notifications are off."
+                ? "You received this email because of a change to your GeoZentra account, such as a decision on "
+                        + "your realtor license or your access. Account notices like this one are sent even when email "
+                        + "notifications are off."
                 : "You received this email because you enabled GeoZentra email notifications.\n"
                         + "        You can change your email preferences in the app.";
         return """

@@ -8,6 +8,7 @@ import java.util.Locale;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.geointelli.ai.notification.service.dto.AccountNoticePayloadDTO;
 import com.geointelli.ai.notification.service.dto.AlertEventEnvelopeDTO;
 import com.geointelli.ai.notification.service.dto.DecodedAlertEventDTO;
 import com.geointelli.ai.notification.service.dto.RealtorLicenseVerifiedPayloadDTO;
@@ -63,6 +64,10 @@ public class AlertEventConsumptionServiceImpl implements AlertEventConsumptionSe
         }
         if (decoded.licensePayload() != null) {
             consumeLicenseVerified(decoded, receivedAt);
+            return true;
+        }
+        if (decoded.accountNotice() != null) {
+            consumeAccountNotice(decoded, receivedAt);
             return true;
         }
         var preference = preferences.lockForRecipient(event.userId());
@@ -146,5 +151,37 @@ public class AlertEventConsumptionServiceImpl implements AlertEventConsumptionSe
                 + "leads, tasks and transactions. If GeoZentra is open, sign out and sign in again to see them.\n";
         accountNotices.queue(notification, payload.recipientEmail(), "Your GeoZentra realtor license is verified",
                 body, receivedAt);
+    }
+
+    /**
+     * An account notice (a license submitted or rejected, a role revoked, a role request waiting). Like a verified
+     * license, the preference switches do not apply: it is always shown in the app. A notice about the recipient's
+     * own account (rejected license, revoked role) is also emailed at once to the account email of the event; a notice
+     * to an admin is in-app only.
+     */
+    private void consumeAccountNotice(DecodedAlertEventDTO decoded, Instant receivedAt) {
+        AlertEventEnvelopeDTO event = decoded.envelope();
+        AccountNoticePayloadDTO notice = decoded.accountNotice();
+        AccountNoticeText text = AccountNoticeText.of(notice);
+        boolean email = text.emailSubject() != null && notice.recipientEmail() != null
+                && !notice.recipientEmail().isBlank();
+        if (email)
+            // the email delivery and queue rows reference the recipient's preference row, so it must exist
+            preferences.lockForRecipient(event.userId());
+        Notification notification = new Notification();
+        notification.setInAppVisible(true);
+        notification.setEventId(event.eventId());
+        notification.setRecipientKeycloakId(event.userId());
+        notification.setEventType(event.eventType());
+        notification.setSourceChangeId(event.sourceChangeId());
+        notification.setOccurredAt(event.occurredAt());
+        notification.setCreatedAt(receivedAt);
+        notification.setPayload(event.payload().toString());
+        notification.setTitle(text.title());
+        notification.setMessage(text.message());
+        notifications.saveAndFlush(notification);
+        if (email)
+            accountNotices.queue(notification, notice.recipientEmail(), text.emailSubject(), text.emailBody(),
+                    receivedAt);
     }
 }

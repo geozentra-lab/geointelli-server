@@ -1,0 +1,21 @@
+{
+  "eventId": "realtor-license-submitted:40:kc-admin-1",
+  "source": "property-service",
+  "eventVersion": 1,
+  "eventType": "REALTOR_LICENSE_SUBMITTED",
+  "userId": "kc-admin-1",
+  "alertRuleId": null,
+  "savedSearchId": null,
+  "propertyId": null,
+  "sourceChangeId": "realtor-license:40",
+  "occurredAt": "2026-12-20T09:15:30.123456Z",
+  "payload": {
+    "verificationId": 40,
+    "applicantEmail": "applicant@example.com",
+    "licenseHolderName": "Ann Agent",
+    "licensingState": "FL",
+    "licenseNumber": "SL3456789",
+    "submittedAt": "2026-12-20T09:15:30.123456Z",
+    "link": {"path": "/admin/realtor-licenses", "query": {"status": "PENDING_REVIEW"}}
+  }
+}

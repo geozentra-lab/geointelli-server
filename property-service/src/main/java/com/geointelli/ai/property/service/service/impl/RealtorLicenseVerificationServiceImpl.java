@@ -21,6 +21,7 @@ import com.geointelli.ai.property.service.entity.RealtorLicenseVerificationStatu
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.exception.RealtorLicenseNotFoundException;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.RealtorLicenseVerificationService;
@@ -46,6 +47,7 @@ public class RealtorLicenseVerificationServiceImpl implements RealtorLicenseVeri
     private final RealtorLicenseVerificationRepository verifications;
     private final CurrentUserService currentUser;
     private final OnboardingService accountRoles;
+    private final AccountNotificationService notices;
 
     @Override
     public RealtorLicenseVerificationDTO submit(RealtorLicenseSubmissionRequest request) {
@@ -93,10 +95,12 @@ public class RealtorLicenseVerificationServiceImpl implements RealtorLicenseVeri
         row.setSubmittedAt(Instant.now().truncatedTo(ChronoUnit.MICROS));
         // saveAndFlush so the partial unique index (one pending per user) fails here, inside this method,
         // when two submissions race; RealtorLicenseExceptionHandler turns that into a 409.
-        RealtorLicenseVerificationDTO saved = toDTO(verifications.saveAndFlush(row));
+        RealtorLicenseVerification saved = verifications.saveAndFlush(row);
+        // the admins are told it waits for review, once this transaction commits
+        notices.recordLicenseSubmitted(saved, user);
         // choosing realtor answers the onboarding page, whatever the decision
         accountRoles.markCompleted(user);
-        return saved;
+        return toDTO(saved);
     }
 
     @Override

@@ -25,11 +25,17 @@ public class RabbitRealtorLicenseEventPublisherImpl implements RealtorLicenseEve
     /** {@inheritDoc} */
     @Override
     public void publish(String eventId, String eventJson) throws Exception {
+        publish(eventId, RealtorLicenseNotificationServiceImpl.EVENT_TYPE, eventJson);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void publish(String eventId, String eventType, String eventJson) throws Exception {
         MessageProperties properties = new MessageProperties();
         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         properties.setMessageId(eventId);
-        properties.setType(RealtorLicenseNotificationServiceImpl.EVENT_TYPE);
+        properties.setType(eventType);
         properties.setAppId("property-service");
         CorrelationData correlation = new CorrelationData(eventId);
         rabbit.send(settings.getExchange(), settings.getRoutingKey(),

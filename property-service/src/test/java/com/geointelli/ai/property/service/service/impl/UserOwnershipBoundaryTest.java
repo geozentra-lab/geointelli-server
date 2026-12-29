@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.service.impl;
 
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -93,7 +94,7 @@ class UserOwnershipBoundaryTest {
             mock(CrmValidationService.class), mock(CrmInboundContactService.class), new ObjectMapper());
     private final RoleRequestServiceImpl roleRequestService = new RoleRequestServiceImpl(roleRequests,
             mock(UserRepository.class), current, mock(RoleGrantService.class), mock(OnboardingProperties.class),
-            mock(OnboardingService.class));
+            mock(OnboardingService.class), mock(AccountNotificationService.class));
 
     @BeforeEach
     void signedInAsUser7() {

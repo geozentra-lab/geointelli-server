@@ -33,6 +33,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
@@ -64,6 +65,7 @@ public class RoleRequestServiceImpl implements RoleRequestService {
     private final RoleGrantService roleGrants;
     private final OnboardingProperties onboarding;
     private final OnboardingService accountRoles;
+    private final AccountNotificationService notices;
 
     @Override
     public RoleRequestDTO create(RoleRequestCreateRequest request) {
@@ -127,6 +129,10 @@ public class RoleRequestServiceImpl implements RoleRequestService {
                 log.warn("Self-service {} grant failed for request {}; left PENDING: {}", role, row.getId(),
                     e.getReason());
             }
+        }
+        if (row.getStatus() == RoleRequestStatus.PENDING) {
+            // the admins are told a request waits for them, once this transaction commits
+            notices.recordRoleRequestPending(row, user);
         }
         return toDTO(row);
     }

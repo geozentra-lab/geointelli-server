@@ -1,0 +1,21 @@
+{
+  "eventId": "role-request-pending:50:kc-admin-1",
+  "source": "property-service",
+  "eventVersion": 1,
+  "eventType": "ROLE_REQUEST_PENDING",
+  "userId": "kc-admin-1",
+  "alertRuleId": null,
+  "savedSearchId": null,
+  "propertyId": null,
+  "sourceChangeId": "role-request:50",
+  "occurredAt": "2026-12-20T09:15:30Z",
+  "payload": {
+    "roleRequestId": 50,
+    "applicantEmail": "applicant@example.com",
+    "role": "lender",
+    "organizationName": "Acme Mortgage",
+    "requestedAt": "2026-12-20T09:15:30Z",
+    "waitingReason": null,
+    "link": {"path": "/admin/role-requests", "query": {"status": "PENDING", "role": "lender"}}
+  }
+}

@@ -1,0 +1,793 @@
+{
+  "info": {
+    "name": "SCRUM-238 Account notifications for license and role events",
+    "description": "Admins are told when a realtor license is submitted and when a role request waits; the user is told when their license is rejected and when a role is removed. Variables: baseUrl (property-service), notificationsUrl (notification-service), access_token: an admin's token (Keycloak realm role admin) for the admin steps, and the user's token for the user steps; each request says which. The user is a signed-in user with no pending or verified license submission, without the lender role and without a pending lender request. Both services must use the same RabbitMQ, with REALTOR_LICENSE_PUBLISHER_ENABLED=true. Run in order. The outbox and email checks are in docs/account-notifications.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 User submits a realtor license",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/realtor-license",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "realtor-license"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"licenseHolderName\": \"Jane Doe\",\n  \"licensingState\": \"FL\",\n  \"licenseNumber\": \"SL3456789\",\n  \"licenseExpirationDate\": \"2030-03-31\",\n  \"brokerageName\": \"Sunshine Realty LLC\",\n  \"workEmail\": \"jane@sunshine-realty.example\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: the user's token. The user must have no pending or verified license submission."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('submissionId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Admin inbox: one license waiting for review",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "access_token: an admin's token. Every admin gets their own copy; this checks the one of the admin whose token is used."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the change and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_SUBMITTED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('exactly 1 notification', () => pm.expect(notices.length).to.eql(1));",
+              "const n = notices[0];",
+              "pm.test('no alert rule, saved search or property', () => {",
+              "  pm.expect(n.alertRuleId).to.eql(null); pm.expect(n.savedSearchId).to.eql(null); pm.expect(n.propertyId).to.eql(null);",
+              "});",
+              "pm.test('title and message', () => {",
+              "  pm.expect(n.title).to.eql('Realtor license waiting for review');",
+              "  pm.expect(n.message).to.include('submitted the FL realtor license SL3456789 of Jane Doe for review.');",
+              "});",
+              "pm.test('links to the review queue', () => {",
+              "  pm.expect(n.payload.link.path).to.eql('/admin/realtor-licenses');",
+              "  pm.expect(n.payload.link.query).to.eql({status: 'PENDING_REVIEW'});",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Admin rejects the license",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/realtor-license-verifications/{{submissionId}}/reject",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "realtor-license-verifications",
+            "{{submissionId}}",
+            "reject"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"registrySource\": \"Florida DBPR licensee search\",\n  \"rejectionReason\": \"The number does not match the name on the license\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: an admin's token."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('REJECTED', () => pm.expect(pm.response.json().status).to.eql('REJECTED'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 User inbox: one license rejected, with the reason",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "access_token: the user's token. Also check the email: the user's mailbox, or notification_email_deliveries (cadence ACCOUNT)."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the change and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_REJECTED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('exactly 1 notification', () => pm.expect(notices.length).to.eql(1));",
+              "const n = notices[0];",
+              "pm.test('no alert rule, saved search or property', () => {",
+              "  pm.expect(n.alertRuleId).to.eql(null); pm.expect(n.savedSearchId).to.eql(null); pm.expect(n.propertyId).to.eql(null);",
+              "});",
+              "pm.test('title and message', () => {",
+              "  pm.expect(n.title).to.eql('Your realtor license was not verified');",
+              "  pm.expect(n.message).to.include('Reason: The number does not match the name on the license.');",
+              "});",
+              "pm.test('links to settings, no reviewer sent', () => {",
+              "  pm.expect(n.payload.link.path).to.eql('/settings');",
+              "  const text = JSON.stringify(n.payload);",
+              "  pm.expect(text).to.not.include('registrySource'); pm.expect(text).to.not.include('reviewedBy');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 User asks for the lender role",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/users/me/role-requests",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "users",
+            "me",
+            "role-requests"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"role\": \"lender\",\n  \"organizationName\": \"Acme Mortgage\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: the user's token. PENDING unless lender is in onboarding.self-service-roles (empty by default). A granted request tells no admin. The user must not hold the lender role or have a pending request for it."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 201', () => pm.response.to.have.status(201));",
+              "pm.test('PENDING', () => pm.expect(pm.response.json().status).to.eql('PENDING'));",
+              "pm.collectionVariables.set('roleRequestId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Admin inbox: one role request waiting",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "access_token: an admin's token."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the change and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'ROLE_REQUEST_PENDING'",
+              "    && n.payload && String(n.payload.roleRequestId) === String(pm.collectionVariables.get('roleRequestId')));",
+              "pm.test('exactly 1 notification', () => pm.expect(notices.length).to.eql(1));",
+              "const n = notices[0];",
+              "pm.test('no alert rule, saved search or property', () => {",
+              "  pm.expect(n.alertRuleId).to.eql(null); pm.expect(n.savedSearchId).to.eql(null); pm.expect(n.propertyId).to.eql(null);",
+              "});",
+              "pm.test('title and message', () => {",
+              "  pm.expect(n.title).to.eql('Role request waiting for approval');",
+              "  pm.expect(n.message).to.include('asked for lender access for Acme Mortgage.');",
+              "});",
+              "pm.test('links to the pending lender requests', () => {",
+              "  pm.expect(n.payload.link.path).to.eql('/admin/role-requests');",
+              "  pm.expect(n.payload.link.query).to.eql({status: 'PENDING', role: 'lender'});",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Admin approves the role request",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/role-requests/{{roleRequestId}}/approve",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "role-requests",
+            "{{roleRequestId}}",
+            "approve"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: an admin's token."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('APPROVED', () => pm.expect(pm.response.json().status).to.eql('APPROVED'));",
+              "pm.collectionVariables.set('userId', pm.response.json().userId);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Admin removes the lender role",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/users/{{userId}}/roles/lender/revoke",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "users",
+            "{{userId}}",
+            "roles",
+            "lender",
+            "revoke"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Organization closed\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: an admin's token. This also ends the user's Keycloak sessions. The user's token keeps working until it expires; if step 09 answers 401, sign in again as the user and use the new token."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('REVOKE', () => pm.expect(pm.response.json().action).to.eql('REVOKE'));",
+              "pm.collectionVariables.set('roleGrantEventId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 User inbox: one role removed, with the reason",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "access_token: the user's token. Also check the email, as in step 04."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the change and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'ROLE_REVOKED'",
+              "    && n.payload && String(n.payload.roleGrantEventId) === String(pm.collectionVariables.get('roleGrantEventId')));",
+              "pm.test('exactly 1 notification', () => pm.expect(notices.length).to.eql(1));",
+              "const n = notices[0];",
+              "pm.test('no alert rule, saved search or property', () => {",
+              "  pm.expect(n.alertRuleId).to.eql(null); pm.expect(n.savedSearchId).to.eql(null); pm.expect(n.propertyId).to.eql(null);",
+              "});",
+              "pm.test('title and message', () => {",
+              "  pm.expect(n.title).to.eql('Your lender access was removed');",
+              "  pm.expect(n.message).to.include('Reason: Organization closed.');",
+              "});",
+              "pm.test('payload', () => {",
+              "  pm.expect(n.payload.role).to.eql('lender');",
+              "  pm.expect(n.payload.source).to.eql('ADMIN_REVOCATION');",
+              "  pm.expect(n.payload.link.path).to.eql('/settings');",
+              "  pm.expect(JSON.stringify(n.payload)).to.not.include('decidedBy');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Admin rejects the license again (409, nothing sent)",
+      "request": {
+        "method": "POST",
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/realtor-license-verifications/{{submissionId}}/reject",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "realtor-license-verifications",
+            "{{submissionId}}",
+            "reject"
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"registrySource\": \"Florida DBPR licensee search\",\n  \"rejectionReason\": \"Second try\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "access_token: an admin's token."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 409', () => pm.response.to.have.status(409));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 User inbox still shows one rejection",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{notificationsUrl}}/api/notifications?page=0&size=50",
+          "host": [
+            "{{notificationsUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "size",
+              "value": "50"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "access_token: the user's token."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// The event is published within about 5 s of the change and consumed right after",
+              "setTimeout(() => {}, 10000);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const notices = pm.response.json().content.filter(n => n.eventType === 'REALTOR_LICENSE_REJECTED'",
+              "    && n.payload && String(n.payload.verificationId) === String(pm.collectionVariables.get('submissionId')));",
+              "pm.test('exactly 1 notification', () => pm.expect(notices.length).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "notificationsUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "submissionId",
+      "value": ""
+    },
+    {
+      "key": "roleRequestId",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "roleGrantEventId",
+      "value": ""
+    }
+  ]
+}

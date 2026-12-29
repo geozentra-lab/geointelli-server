@@ -28,6 +28,7 @@ import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RoleGrantEventRepository;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.KeycloakRoleService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
@@ -36,8 +37,9 @@ import com.geointelli.ai.property.service.service.RoleGrantService;
  * Keycloak first, history second (SCRUM-204). {@link KeycloakRoleException} does not mark the caller's transaction
  * for rollback: it is thrown before anything is written, so a caller may catch it and keep its own changes (the
  * investor self-service request stays PENDING). Keycloak mapping calls are idempotent, so retrying a decision whose
- * database write failed after Keycloak accepted it is safe. After a revocation is recorded the user's Keycloak sessions
- * are ended; a failure there is logged and never fails or undoes the revocation.
+ * database write failed after Keycloak accepted it is safe. A revocation also writes the user's account notice in the
+ * same transaction. After a revocation is recorded the user's Keycloak sessions are ended; a failure there is logged
+ * and never fails or undoes the revocation.
  */
 @Slf4j
 @Service
@@ -48,16 +50,18 @@ public class RoleGrantServiceImpl implements RoleGrantService {
     private final RoleRequestRepository requests;
     private final UserRepository users;
     private final CurrentUserService currentUser;
+    private final AccountNotificationService notices;
     private final TransactionTemplate perUser;
 
     public RoleGrantServiceImpl(KeycloakRoleService keycloak, RoleGrantEventRepository events,
                                 RoleRequestRepository requests, UserRepository users, CurrentUserService currentUser,
-                                PlatformTransactionManager transactionManager) {
+                                AccountNotificationService notices, PlatformTransactionManager transactionManager) {
         this.keycloak = keycloak;
         this.events = events;
         this.requests = requests;
         this.users = users;
         this.currentUser = currentUser;
+        this.notices = notices;
         this.perUser = new TransactionTemplate(transactionManager);
     }
 
@@ -75,6 +79,8 @@ public class RoleGrantServiceImpl implements RoleGrantService {
                                  Long decidedByUserId) {
         keycloak.revokeRealmRole(user.getKeycloakUserId(), role);
         RoleGrantEvent event = record(user, role, RoleGrantAction.REVOKE, source, sourceId, reason, decidedByUserId);
+        // the user is told which role was removed and why, in the app and by email, once this transaction commits
+        notices.recordRoleRevoked(event, user);
         endSessions(user, role);
         return event;
     }

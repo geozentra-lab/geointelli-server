@@ -376,4 +376,79 @@ class KeycloakRoleServiceImplTest {
         assertThat(KeycloakRoleServiceImpl.splitIssuer("")).containsExactly(null, null);
         assertThat(KeycloakRoleServiceImpl.splitIssuer("http://host/no-realm")).containsExactly(null, null);
     }
+
+    private static final String ADMINS_URL =
+        "http://kc.test:8090/admin/realms/geozentra/roles/admin/users?briefRepresentation=true&first=";
+
+    @Test
+    @DisplayName("Users with a role: brief GET of the role's members; disabled users and repeats are left out")
+    void usersWithRealmRoleReadsMembers() {
+        expectToken("t1");
+        server.expect(once(), requestTo(ADMINS_URL + "0&max=100")).andExpect(method(HttpMethod.GET))
+            .andExpect(header("Authorization", "Bearer t1"))
+            .andRespond(withSuccess("[{\"id\":\"kc-a\",\"username\":\"a\",\"enabled\":true},"
+                + "{\"id\":\"kc-b\",\"username\":\"b\",\"enabled\":false},"
+                + "{\"id\":\"kc-c\",\"username\":\"c\"},{\"id\":\"kc-a\",\"enabled\":true},{\"username\":\"x\"}]",
+                MediaType.APPLICATION_JSON));
+
+        assertThat(service.usersWithRealmRole(" admin ")).containsExactly("kc-a", "kc-c");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Users with a role are read page by page until a page is not full")
+    void usersWithRealmRolePages() {
+        expectToken("t1");
+        StringBuilder full = new StringBuilder("[");
+        for (int index = 0; index < KeycloakRoleServiceImpl.ROLE_MEMBERS_PAGE; index++) {
+            full.append(index == 0 ? "" : ",").append("{\"id\":\"kc-").append(index).append("\",\"enabled\":true}");
+        }
+        full.append(']');
+        server.expect(once(), requestTo(ADMINS_URL + "0&max=100"))
+            .andRespond(withSuccess(full.toString(), MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(ADMINS_URL + "100&max=100"))
+            .andRespond(withSuccess("[{\"id\":\"kc-last\",\"enabled\":true}]", MediaType.APPLICATION_JSON));
+
+        var ids = service.usersWithRealmRole("admin");
+
+        assertThat(ids).hasSize(KeycloakRoleServiceImpl.ROLE_MEMBERS_PAGE + 1).endsWith("kc-last");
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Users with a role: an unknown role or a refused lookup is 503; unreachable Keycloak too")
+    void usersWithRealmRoleRefused() {
+        expectToken("t1");
+        server.expect(once(), requestTo(ADMINS_URL + "0&max=100")).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(once(), requestTo(ADMINS_URL + "0&max=100")).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        server.expect(once(), requestTo(ADMINS_URL + "0&max=100"))
+            .andRespond(withException(new IOException("connection refused")));
+
+        assertThatThrownBy(() -> service.usersWithRealmRole("admin"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("does not exist");
+            });
+        assertThatThrownBy(() -> service.usersWithRealmRole("admin"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class, e -> {
+                assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                assertThat(e.getReason()).contains("view-users").doesNotContain("s3cret");
+            });
+        assertThatThrownBy(() -> service.usersWithRealmRole("admin"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getReason()).contains("could not be reached"));
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("Users with a role need a role name and role management on; Keycloak is not called otherwise")
+    void usersWithRealmRolePreconditions() {
+        assertThatThrownBy(() -> service.usersWithRealmRole(" ")).isInstanceOf(IllegalArgumentException.class);
+        properties.setEnabled(false);
+
+        assertThatThrownBy(() -> service.usersWithRealmRole("admin"))
+            .isInstanceOfSatisfying(KeycloakRoleException.class,
+                e -> assertThat(e.getReason()).contains("not enabled"));
+        server.verify();
+    }
 }

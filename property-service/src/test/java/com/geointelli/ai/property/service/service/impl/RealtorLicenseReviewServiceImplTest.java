@@ -32,6 +32,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.exception.KeycloakRoleException;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
+import com.geointelli.ai.property.service.service.AccountNotificationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
 import com.geointelli.ai.property.service.service.RealtorLicenseNotificationService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
@@ -51,6 +52,8 @@ class RealtorLicenseReviewServiceImplTest {
     private User applicant;
     private User admin;
     private UserRepository users;
+    private RealtorLicenseNotificationService verifiedNotices;
+    private AccountNotificationService notices;
 
     @BeforeEach
     void setUp() {
@@ -68,8 +71,10 @@ class RealtorLicenseReviewServiceImplTest {
         applicant.setEmail("applicant@test.invalid");
         when(users.findById(any())).thenReturn(Optional.empty());
         when(users.findById(5L)).thenReturn(Optional.of(applicant));
-        service = new RealtorLicenseReviewServiceImpl(repository, users, currentUser, roleGrants,
-            mock(RealtorLicenseNotificationService.class));
+        verifiedNotices = mock(RealtorLicenseNotificationService.class);
+        notices = mock(AccountNotificationService.class);
+        service = new RealtorLicenseReviewServiceImpl(repository, users, currentUser, roleGrants, verifiedNotices,
+            notices);
 
         row = new RealtorLicenseVerification();
         row.setId(ID);
@@ -166,6 +171,37 @@ class RealtorLicenseReviewServiceImplTest {
         service.reject(ID, REJECT);
 
         verifyNoInteractions(roleGrants);
+    }
+
+    @Test
+    @DisplayName("A rejection tells the applicant, with the saved decision; the verified notice is not written")
+    void whenRejected_thenApplicantNotified() {
+        service.reject(ID, REJECT);
+
+        verify(notices).recordLicenseRejected(row, applicant);
+        assertThat(row.getRejectionReason()).isEqualTo("License expired before review.");
+        assertThat(row.getDecidedAt()).isNotNull();
+        verifyNoInteractions(verifiedNotices);
+    }
+
+    @Test
+    @DisplayName("An approval writes the verified notice only, not the rejection notice")
+    void whenApproved_thenOnlyVerifiedNotice() {
+        service.approve(ID, APPROVE);
+
+        verify(verifiedNotices).recordVerified(row, applicant);
+        verifyNoInteractions(notices);
+    }
+
+    @Test
+    @DisplayName("A rejection of an applicant whose account is gone is still recorded, without a notice")
+    void whenApplicantMissing_thenRejectedWithoutNotice() {
+        row.setUserId(99L);
+
+        service.reject(ID, REJECT);
+
+        assertThat(row.getStatus()).isEqualTo(RealtorLicenseVerificationStatus.REJECTED);
+        verifyNoInteractions(notices);
     }
 
     @Test
