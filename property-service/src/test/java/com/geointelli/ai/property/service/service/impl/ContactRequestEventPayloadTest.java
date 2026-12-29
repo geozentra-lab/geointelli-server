@@ -37,7 +37,10 @@ import com.geointelli.ai.property.service.service.CrmInboundContactService;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 
-/** The contact-request event names the property's street address and city, read with the existence check. */
+/**
+ * The contact-request event names the property's street address and city, read with the existence check together
+ * with the property's state, in which the realtor must be licensed.
+ */
 class ContactRequestEventPayloadTest {
     private static final ValidatorFactory FACTORY = Validation.buildDefaultValidatorFactory();
     private final PropertyContactRepository requests = mock(PropertyContactRepository.class);
@@ -64,6 +67,7 @@ class ContactRequestEventPayloadTest {
         when(users.lockForContact(7L)).thenReturn(Optional.of(requester));
         when(users.lockForContact(8L)).thenReturn(Optional.of(realtor));
         when(users.isActiveRealtor(eq(8L), any())).thenReturn(true);
+        when(users.isActiveRealtorLicensedIn(eq(8L), eq("FL"), any())).thenReturn(true);
         when(requests.saveAndFlush(any(PropertyContact.class))).thenAnswer(call -> {
             PropertyContact contact = call.getArgument(0);
             contact.setId(55L);
@@ -85,6 +89,10 @@ class ContactRequestEventPayloadTest {
     }
 
     private static PropertyRepository.ContactAddressView address(String street, String city) {
+        return address(street, city, "FL");
+    }
+
+    private static PropertyRepository.ContactAddressView address(String street, String city, String stateCode) {
         return new PropertyRepository.ContactAddressView() {
             @Override
             public String getAddress() {
@@ -94,6 +102,11 @@ class ContactRequestEventPayloadTest {
             @Override
             public String getCity() {
                 return city;
+            }
+
+            @Override
+            public String getStateCode() {
+                return stateCode;
             }
         };
     }
@@ -122,9 +135,11 @@ class ContactRequestEventPayloadTest {
         JsonNode event = json.readTree(saved.get().getEventJson());
         assertEquals(1, event.get("eventVersion").asInt());
         assertEquals("CONTACT_REQUEST", event.get("eventType").asText());
-        // the address comes with the existence check: no second property query
+        // the address and the state come with the existence check: no second property query
         verify(properties).findContactAddress(100L);
         verify(properties, never()).existsById(anyLong());
+        verify(properties, never()).findStateCode(anyLong());
+        verify(users).isActiveRealtorLicensedIn(eq(8L), eq("FL"), any());
     }
 
     @Test
@@ -174,6 +189,25 @@ class ContactRequestEventPayloadTest {
                         ContactRequestServiceImpl.CONSENT_VERSION), "key"));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        verify(requests, never()).saveAndFlush(any(PropertyContact.class));
+        verify(outbox, never()).saveAndFlush(any(ContactRequestOutbox.class));
+        assertNull(saved.get());
+    }
+
+    @Test
+    @DisplayName("A property without a state, or a realtor not licensed in it, is 404 Professional not found")
+    void realtorMustBeLicensedInThePropertysState() {
+        var request = new PropertyContactRequest(100L, 8L, "Jane Doe", "jane@example.com", null, null, true,
+                ContactRequestServiceImpl.CONSENT_VERSION);
+        when(properties.findContactAddress(100L)).thenReturn(Optional.of(address("1 Main St", "Phoenix", "AZ")));
+        var otherState = assertThrows(ResponseStatusException.class, () -> contacts.submit(7L, request, "key"));
+        when(properties.findContactAddress(100L)).thenReturn(Optional.of(address("1 Main St", null, null)));
+        var noState = assertThrows(ResponseStatusException.class, () -> contacts.submit(7L, request, "key"));
+
+        for (var error : java.util.List.of(otherState, noState)) {
+            assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+            assertEquals("Professional not found", error.getReason());
+        }
         verify(requests, never()).saveAndFlush(any(PropertyContact.class));
         verify(outbox, never()).saveAndFlush(any(ContactRequestOutbox.class));
         assertNull(saved.get());

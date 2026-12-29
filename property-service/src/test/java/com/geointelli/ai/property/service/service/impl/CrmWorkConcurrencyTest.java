@@ -117,7 +117,7 @@ class CrmWorkConcurrencyTest {
 
     @Test
     void simultaneousSameStageChangeProducesOneHistoryEntry() throws Exception {
-        Long id = transactions.create(new CrmTransactionCreateRequest("Deal", null, clientId, null, 100L, null)).id();
+        Long id = transactions.create(new CrmTransactionCreateRequest("Deal", null, clientId, null, 100L, null, null, null, null, null)).id();
         CrmTransactionUpdateRequest patch = new CrmTransactionUpdateRequest();
         patch.setStage(CrmTransactionStage.VIEWING);
         together(() -> transactions.update(id, patch), () -> transactions.update(id, patch));

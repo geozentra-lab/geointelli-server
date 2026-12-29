@@ -57,6 +57,12 @@ public class PropertyController {
     }
 
     @GetMapping("/search")
+    @Operation(summary = "Search properties (Explore)", description = "Filters by place, characteristics and, with "
+        + "minPrice/maxPrice (USD, inclusive), by the ZentraValue the platform shows: the stored estimate with status "
+        + "supported or limited. Properties without an estimate, or with an unsupported one, are left out when a price "
+        + "filter is given. The total and the page use the same filters; see docs/property-search-total.md.")
+    @ApiResponse(responseCode = "200", description = "One page of matching properties")
+    @ApiResponse(responseCode = "400", description = "Invalid filter, e.g. a negative price or minPrice above maxPrice")
     public ResponseEntity<PropertySearchResponse> search(@Valid @ModelAttribute PropertySearchRequest request) {
         return ResponseEntity.ok(propertySearchService.search(request));
     }

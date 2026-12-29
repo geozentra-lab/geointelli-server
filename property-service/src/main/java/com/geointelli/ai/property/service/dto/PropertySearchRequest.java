@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.dto;
 
 import java.math.BigDecimal;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -57,6 +58,19 @@ public class PropertySearchRequest {
     private BigDecimal minLotSize;
     @DecimalMin("0")
     private BigDecimal maxLotSize;
+    /**
+     * SCRUM-246: lowest shown ZentraValue, in USD. Only properties whose stored estimate is supported or limited
+     * (the ones the valuation page shows) can match a price filter.
+     */
+    @Schema(description = "Lowest shown ZentraValue in USD (SCRUM-246). Only properties with a supported or limited "
+        + "estimate match a price filter.", example = "300000")
+    @DecimalMin("0")
+    private BigDecimal minPrice;
+    /** SCRUM-246: highest shown ZentraValue, in USD; see {@link #minPrice}. */
+    @Schema(description = "Highest shown ZentraValue in USD (SCRUM-246). Only properties with a supported or limited "
+        + "estimate match a price filter.", example = "500000")
+    @DecimalMin("0")
+    private BigDecimal maxPrice;
     @DecimalMin("-180") @DecimalMax("180")
     private BigDecimal minLon;
     @DecimalMin("-90") @DecimalMax("90")

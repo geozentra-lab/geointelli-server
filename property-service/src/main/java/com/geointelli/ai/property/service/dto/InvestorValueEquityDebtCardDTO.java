@@ -96,12 +96,13 @@ public class InvestorValueEquityDebtCardDTO {
     private List<String> valuationSources;
 
     @Schema(description = "SUPPORTED_VALUATION_SERVICE when at least one value is known, "
-            + "otherwise UNAVAILABLE_PENDING_SCRUM_58", example = "SUPPORTED_VALUATION_SERVICE")
+            + "otherwise UNAVAILABLE", example = "SUPPORTED_VALUATION_SERVICE")
     private String valuationSource;
 
     @Schema(description = "Where the debt comes from", example = "OWNER_REPORTED_FINANCING")
     private String debtSource;
 
-    @Schema(description = "How the figures are built")
+    @Schema(description = "Short note for end users, without technical details; the detailed rules are in the "
+            + "endpoint description", example = "Based on available estimates and your ownership share.")
     private String note;
 }

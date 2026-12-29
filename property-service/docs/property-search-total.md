@@ -167,6 +167,62 @@ check the free storage first. If a build is interrupted, the index is left INVAL
 `DROP INDEX CONCURRENTLY` and run its statement again. Until the indexes exist the search still works, but a
 whole-state sort sorts each county instead of reading it in order.
 
+## Price filter (SCRUM-246)
+
+`minPrice` and `maxPrice` (USD, inclusive, 0 or more) keep the properties whose **shown ZentraValue** lies in the
+range. The shown ZentraValue is the stored estimate of `property_value_predictions` with `valuation_status`
+`supported` or `limited` and a `predicted_price`, the same rule as `GET /api/properties/id/{id}/valuation`:
+
+| Stored estimate | Matches a price filter |
+|---|---|
+| `supported` or `limited`, price in the range | yes |
+| `unsupported` | never (the valuation page shows no value) |
+| no status (`NULL`) or no price | never |
+| no estimate at all | never |
+
+Without `minPrice` and `maxPrice` the search is unchanged. The total and the page use the same filters, so SCRUM-223's
+rules for `totalElements` and `totalElementsExact` hold. Saved searches accept both fields too (`SavedSearchFilters`
+extends the search request).
+
+```
+GET /api/properties/search?state=FL&minPrice=300000&maxPrice=500000
+GET /api/properties/search?countyId=1&maxPrice=450000&sortBy=id&direction=desc
+```
+
+**Errors (400):** a negative value (`minPrice: ...` or `maxPrice: ...`, the validation message in the server's
+language), `minPrice` above `maxPrice`
+(`Invalid price range: require 0 <= minimum <= maximum`), or a value that is not a number.
+
+**One query, not county by county.** A price search over a whole state runs as a single query
+(`PropertySearchServiceImpl.filtersByPrice`), like a typed city or ZIP code. PostgreSQL starts from
+`property_value_predictions`, far smaller than `properties` (400,896 rows and 69 MB against 13.5 million on RDS), and
+then looks up the matching properties by ID. County by county, every county read that table again. Measured on RDS
+(read-only, 22 Dec 2026), count + page 0:
+
+| Search | County by county | One query |
+|---|---|---|
+| `state=FL`, 300,000 to 500,000 | 31 s | 1.6 s + 2.2 s |
+| `state=FL`, 20,000,000 or more | 32 s | 0.3 s + 0.2 s |
+| `state=AZ`, 300,000 to 500,000 | 8 s | 0.4 s + 0.9 s |
+| `state=AZ`, 20,000,000 or more | 3 s | 0.3 s + 0.3 s |
+| `state=FL`, 300,000 to 500,000, sorted by bedrooms | | 1.1 s |
+
+The slowest case reads every estimate once through `ux_property_value_predictions_property_id`, so it is bounded by
+the size of `property_value_predictions`, not of `properties`. If that table grows a lot, an index on
+`(valuation_status, predicted_price)` would let PostgreSQL read only the estimates in the range (about 15 MB today);
+it is not created here.
+
+**To measure again.** These times were taken while no estimate had a `valuation_status` (see below), so no property
+matched: they show the cost of reading the estimates, not of reading and sorting many matching properties. Measure
+again once estimates have a status, at least a wide range over a whole state sorted by another field than `id`
+(`state=FL&minPrice=0&sortBy=bedrooms`) and a state imported after Florida (`state=AZ&minPrice=0`), before the
+frontend offers the filter.
+
+**RDS data on 22 Dec 2026.** All 400,896 estimates on RDS have no `valuation_status` (the newest was written on
+21 Jul 2026, before V31 added the column), so the valuation page shows none of them and every price search returns no
+property. The filter finds properties once estimates are published again with a status; the rule is not widened to
+`NULL`, which would show prices the valuation page hides.
+
 ## Not covered
 
 - **A rare filter without a county index** (for example a rare property type over a whole state) still reads every
@@ -191,6 +247,12 @@ whole-state sort sorts each county instead of reading it in order.
   two states imported one after the other, every sort in both directions compared with one plain query, rare filters,
   totals compared with one count over the whole state, the picked state, the plan of each county's query (it must read
   a V71 index, without a sort), and the cases that keep the single query (typed places, pages past 10,000).
+- `PropertySearchServiceImpl.shownValueInRange` and `filtersByPrice` (SCRUM-246). Tests: `PropertySearchPriceFilterTest`
+  (H2, runs in CI): only a supported or limited estimate with a price matches, both bounds inclusive, and a whole state
+  filtered by price is counted with one query while the same state without it is counted county by county;
+  `PropertySearchValidationServiceImplTest` and `PropertyControllerTest`: reversed, negative and non-numeric prices.
 - Postman: `docs/postman/SCRUM-223-property-search-total.postman_collection.json`;
   `docs/postman/SCRUM-225-whole-state-search.postman_collection.json` (states imported after Florida, every sort in
-  both directions, rare filters, the picked state, invalid input and empty results).
+  both directions, rare filters, the picked state, invalid input and empty results);
+  `docs/postman/SCRUM-246-price-filter.postman_collection.json` (shown statuses only, edges, whole states, combined
+  filters, invalid input).

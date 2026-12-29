@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param sourceId        id of the deciding record of that grant (role request or realtor license); null for KEYCLOAK
  * @param reason          reason recorded with that grant; null for KEYCLOAK
  * @param grantedByUserId admin who approved that grant; null for KEYCLOAK and for automatic grants
+ * @param grantedByEmail  account e-mail of that admin; null when grantedByUserId is null or the account has none
  * @param grantedAt       when GeoZentra granted the role in Keycloak; null for KEYCLOAK
  */
 @Schema(description = "A realm role managed by GeoZentra (investor, realtor or lender) that the user holds in "
@@ -34,6 +35,9 @@ public record HeldRoleDTO(
     @Schema(description = "User id of the admin who approved the grant; null for KEYCLOAK and for automatic grants "
         + "(self-service)", nullable = true, example = "1")
     Long grantedByUserId,
+    @Schema(description = "Account e-mail of the admin in grantedByUserId; null when grantedByUserId is null or the "
+        + "account has no e-mail", nullable = true, example = "admin@example.test")
+    String grantedByEmail,
     @Schema(description = "When GeoZentra granted the role in Keycloak; null for KEYCLOAK", nullable = true,
         example = "2026-11-25T10:00:00Z")
     Instant grantedAt) {

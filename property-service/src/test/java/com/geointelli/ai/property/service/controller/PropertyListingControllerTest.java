@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.controller;
 
+import com.geointelli.ai.property.service.dto.PageResponse;
 import com.geointelli.ai.property.service.dto.PropertyListingsDTO;
 import com.geointelli.ai.property.service.entity.ListingStatus;
 import com.geointelli.ai.property.service.exception.PropertyNotFoundException;
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.time.Instant;
 import java.util.Map;
 
@@ -32,6 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(PropertyListingController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class PropertyListingControllerTest {
+
+    private static final PageResponse<PropertyListingsDTO.HistoryEntry> EMPTY =
+            new PageResponse<>(List.of(), 0, 20, 0, 0, true, true);
 
     private static final String URL = "/api/properties/id/{id}/listings";
     private static final String PAGE =
@@ -51,7 +56,7 @@ class PropertyListingControllerTest {
                 new PropertyListingsDTO.Source("REALTOR_COM", "Realtor.com listing search", PAGE),
                 new PropertyListingsDTO.Freshness(Instant.parse("2026-12-10T08:12:00Z"),
                         Instant.parse("2026-12-14T09:00:00Z")));
-        when(propertyListingService.getListings(1201L)).thenReturn(PropertyListingsDTO.listed(1201L, current));
+        when(propertyListingService.getListings(1201L, null, null)).thenReturn(PropertyListingsDTO.listed(1201L, current, EMPTY));
 
         mockMvc.perform(get(URL, 1201))
                 .andExpect(status().isOk())
@@ -75,7 +80,7 @@ class PropertyListingControllerTest {
         var current = new PropertyListingsDTO.CurrentListing(502L, ListingStatus.SOLD, null, null, null, null,
                 new PropertyListingsDTO.Source("REALTOR_COM", "Realtor.com listing search", null),
                 new PropertyListingsDTO.Freshness(null, Instant.parse("2026-12-14T09:00:00Z")));
-        when(propertyListingService.getListings(1202L)).thenReturn(PropertyListingsDTO.listed(1202L, current));
+        when(propertyListingService.getListings(1202L, null, null)).thenReturn(PropertyListingsDTO.listed(1202L, current, EMPTY));
 
         mockMvc.perform(get(URL, 1202))
                 .andExpect(status().isOk())
@@ -100,7 +105,7 @@ class PropertyListingControllerTest {
     @Test
     @DisplayName("A property without a listing returns 200 NO_LISTING with current null")
     void noListing() throws Exception {
-        when(propertyListingService.getListings(2040L)).thenReturn(PropertyListingsDTO.noListing(2040L));
+        when(propertyListingService.getListings(2040L, null, null)).thenReturn(PropertyListingsDTO.noListing(2040L, EMPTY));
 
         mockMvc.perform(get(URL, 2040))
                 .andExpect(status().isOk())
@@ -112,7 +117,7 @@ class PropertyListingControllerTest {
     @Test
     @DisplayName("An unknown property returns 404")
     void unknownProperty() throws Exception {
-        when(propertyListingService.getListings(999999L))
+        when(propertyListingService.getListings(999999L, null, null))
                 .thenThrow(new PropertyNotFoundException("Property not found: 999999"));
 
         mockMvc.perform(get(URL, 999999))
@@ -123,7 +128,7 @@ class PropertyListingControllerTest {
     @Test
     @DisplayName("A non-positive ID returns 400")
     void notPositive() throws Exception {
-        when(propertyListingService.getListings(0L))
+        when(propertyListingService.getListings(0L, null, null))
                 .thenThrow(new IllegalArgumentException("id must be positive, got 0"));
 
         mockMvc.perform(get(URL, 0))
@@ -137,13 +142,13 @@ class PropertyListingControllerTest {
         mockMvc.perform(get(URL, "abc"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("id: invalid value"));
-        verify(propertyListingService, never()).getListings(any());
+        verify(propertyListingService, never()).getListings(any(), any(), any());
     }
 
     @Test
     @DisplayName("Missing listing tables return 503 with a plain message")
     void tablesMissing() throws Exception {
-        when(propertyListingService.getListings(1201L)).thenThrow(new ResponseStatusException(
+        when(propertyListingService.getListings(1201L, null, null)).thenThrow(new ResponseStatusException(
                 HttpStatus.SERVICE_UNAVAILABLE, "Listing data is not available on this server yet"));
 
         mockMvc.perform(get(URL, 1201))

@@ -27,6 +27,7 @@ import com.geointelli.ai.property.service.entity.Address;
 import com.geointelli.ai.property.service.entity.County;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.entity.Property;
+import com.geointelli.ai.property.service.entity.PropertyValuePrediction;
 import com.geointelli.ai.property.service.entity.State;
 import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
@@ -72,6 +73,8 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private static final long COUNT_LIMIT = 10_000;
     /** Query parameter holding the outline of the picked city, ZIP code area or neighborhood (SCRUM-219). */
     private static final String PLACE_OUTLINE = "placeOutline";
+    /** Valuation statuses whose value is shown to users, so the only ones a price filter can match (SCRUM-246). */
+    private static final List<String> SHOWN_VALUATION_STATUSES = List.of("supported", "limited");
     /** Rows a county is first asked for in a search county by county; each further batch doubles (SCRUM-225). */
     private static final int FIRST_COUNTY_BATCH = 50;
     /**
@@ -178,13 +181,14 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * <ul>
      *     <li>a county, a picked city, ZIP code area or neighborhood, or a map area;</li>
      *     <li>a typed city, ZIP code, address or neighborhood ({@link #filtersByTypedPlace});</li>
+     *     <li>a price filter ({@link #filtersByPrice});</li>
      *     <li>a page that starts past {@link #COUNTY_MERGE_MAX_OFFSET}.</li>
      * </ul>
      */
     private List<Long> searchedCounties(PropertySearchRequest r, List<Long> stateCounties, PlaceFilter place) {
         long offset = (long) r.getPage() * r.getSize();
         if (r.getCountyId() != null || place.countyId() != null || place.outline() != null || r.getMinLon() != null
-                || filtersByTypedPlace(r) || offset > COUNTY_MERGE_MAX_OFFSET) {
+                || filtersByTypedPlace(r) || filtersByPrice(r) || offset > COUNTY_MERGE_MAX_OFFSET) {
             return null;
         }
         List<Long> counties = stateCounties;
@@ -207,6 +211,19 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      */
     private boolean filtersByTypedPlace(PropertySearchRequest r) {
         return hasText(r.getCity()) || hasText(r.getZip()) || hasText(r.getAddress()) || hasText(r.getNeighborhood());
+    }
+
+    /**
+     * Whether the request filters by the shown ZentraValue ({@code minPrice} or {@code maxPrice}, SCRUM-246). Its
+     * matches are found from {@code property_value_predictions}, a table far smaller than {@code properties} (about
+     * 400,000 rows against 13.5 million on RDS), which the single query reads once before looking up the matching
+     * properties. County by county, every county read that table again: a whole Florida search took about 31 s on RDS
+     * (67 counties, page and count), against 0.5 to 3.8 s (count plus page) in one query. Those times were measured
+     * while no stored estimate had a valuation status, so no property matched: they show the cost of reading the
+     * estimates, not of reading and sorting many matching properties (docs/property-search-total.md, "Price filter").
+     */
+    private boolean filtersByPrice(PropertySearchRequest r) {
+        return r.getMinPrice() != null || r.getMaxPrice() != null;
     }
 
     /**
@@ -519,6 +536,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (r.getMinLotSize() != null) filters.add(cb.ge(p.<Double>get("lotSize"), r.getMinLotSize().doubleValue()));
         if (r.getMaxLotSize() != null) filters.add(cb.le(p.<Double>get("lotSize"), r.getMaxLotSize().doubleValue()));
         if (r.getMinLon() != null) filters.add(inBoundingBox(r, q, p, cb));
+        if (r.getMinPrice() != null || r.getMaxPrice() != null) filters.add(shownValueInRange(r, q, p, cb));
         return filters.toArray(Predicate[]::new);
     }
 
@@ -548,6 +566,23 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         parcels.select(parcel.<Long>get("id")).where(cb.equal(parcel.get("property"), p),
             cb.isTrue(cb.function("st_intersects", Boolean.class, parcel.get("geom"), box)));
         return cb.exists(parcels);
+    }
+
+    /**
+     * Matches properties whose shown ZentraValue lies in the price range (SCRUM-246): the stored estimate of
+     * {@code property_value_predictions} with status supported or limited and a price, as the valuation page shows
+     * it. Properties without an estimate, or with an unsupported one, never match a price filter.
+     */
+    private Predicate shownValueInRange(PropertySearchRequest r, CommonAbstractCriteria q, Root<Property> p,
+            CriteriaBuilder cb) {
+        Subquery<Long> values = q.subquery(Long.class);
+        Root<PropertyValuePrediction> value = values.from(PropertyValuePrediction.class);
+        Expression<BigDecimal> price = value.get("predictedPrice");
+        List<Predicate> where = new ArrayList<>(List.of(cb.equal(value.get("propertyId"), p.get("id")),
+            value.get("valuationStatus").in(SHOWN_VALUATION_STATUSES), cb.isNotNull(price)));
+        range(where, cb, price, r.getMinPrice(), r.getMaxPrice());
+        values.select(value.<Long>get("id")).where(where.toArray(Predicate[]::new));
+        return cb.exists(values);
     }
 
     /**

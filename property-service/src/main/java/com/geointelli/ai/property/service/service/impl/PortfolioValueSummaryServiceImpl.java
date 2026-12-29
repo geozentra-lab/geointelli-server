@@ -70,10 +70,8 @@ public class PortfolioValueSummaryServiceImpl implements PortfolioValueSummarySe
         }
         long total=holdings.size();
         return new PortfolioValueSummaryDTO("USD",asOfDate,metric(value,valueCount,total),metric(debt,debtCount,total),
-            metric(equity,equityCount,total),oldest,newest,updated,oldestValue,newestValue,List.copyOf(sources),valueCount==0 ? "UNAVAILABLE_PENDING_SCRUM_58" : "SUPPORTED_VALUATION_SERVICE",
-            "OWNER_REPORTED_FINANCING","Valuations require SCRUM-58; missing values remain unavailable. "
-            + "Reported balances are used as recorded, not amortized to today. CASH financing contributes zero debt. "
-            + "Owner amounts are rounded HALF_UP to cents per holding. All amounts apply current ownership share; equity requires value and debt for the same holding.");
+            metric(equity,equityCount,total),oldest,newest,updated,oldestValue,newestValue,List.copyOf(sources),valueCount==0 ? PortfolioValueSummaryDTO.VALUATION_UNAVAILABLE : PortfolioValueSummaryDTO.VALUATION_SUPPORTED,
+            "OWNER_REPORTED_FINANCING",PortfolioValueSummaryDTO.NOTE);
     }
 
     private boolean valid(PortfolioValuationDTO quote, LocalDate date) {

@@ -55,7 +55,7 @@ class ContactRequestControllerTest {
         verify(contacts, times(2)).submit(eq(7L), argThat(r -> r.professionalUserId().equals(8L)), eq("request-1"));
     }
     @Test void listsProfessionalsAndReadsOwnedStatus() throws Exception {
-        when(contacts.professionals(0, 20)).thenReturn(new CrmPageDTO<>(List.of(), 0, 20, 0, 0));
+        when(contacts.professionals(null, 0, 20)).thenReturn(new CrmPageDTO<>(List.of(), 0, 20, 0, 0));
         mvc.perform(get("/api/contact-requests/professionals")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
         when(contacts.get(7L, 1L)).thenReturn(result());
         mvc.perform(get("/api/contact-requests/1")).andExpect(status().isOk()).andExpect(jsonPath("$.professionalUserId").value(8));

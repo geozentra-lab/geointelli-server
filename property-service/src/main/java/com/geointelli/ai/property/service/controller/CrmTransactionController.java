@@ -37,7 +37,10 @@ public class CrmTransactionController {
     @Operation(summary = "Create a property deal", description = "Requires title (1-160), owned clientId and existing "
         + "propertyId. Optional leadId must belong to that client and match its property when set. Description max 2000. "
         + "expectedCloseDate is optional YYYY-MM-DD, years 1900-2199; past dates are allowed. Starts PROSPECT (201). "
-        + "Each POST creates a distinct deal. Associations cannot be edited later. Owner is taken from the bearer token.")
+        + "Each POST creates a distinct deal. Associations cannot be edited later. Owner is taken from the bearer token. "
+        + "Optional (SCRUM-243), entered by the realtor: salePrice > 0 and <= 1,000,000,000; commission as either "
+        + "commissionPercent (0-100) or commissionAmount (0-1,000,000,000), not both; at most 2 decimals; "
+        + "side BUYER, SELLER or BOTH. Invalid values are 400.")
     public ResponseEntity<CrmTransactionDTO> create(@RequestBody CrmTransactionCreateRequest request) {
         var result = transactions.create(request);
         return ResponseEntity.created(URI.create("/api/transactions/" + result.id())).body(result);
@@ -53,7 +56,9 @@ public class CrmTransactionController {
 
     @GetMapping("/pipeline")
     @Operation(summary = "Count my deals by stage", description = "All persisted records, independent of list pagination. "
-        + "All six stages are present, with zero for stages without records. No cached or estimated counts.")
+        + "All six stages are present, with zero for stages without records. No cached or estimated counts. "
+        + "openPipelineValue (SCRUM-243) is the sum of salePrice over open deals (PROSPECT, VIEWING, OFFER, "
+        + "UNDER_CONTRACT), 0.00 when none; openDealsWithoutPrice counts the open deals that add nothing to it.")
     public CrmPipelineDTO pipeline() { return transactions.pipeline(); }
 
     @GetMapping("/{id}")
@@ -61,8 +66,10 @@ public class CrmTransactionController {
     public CrmTransactionDTO get(@PathVariable Long id) { return transactions.get(id); }
 
     @PatchMapping("/{id}")
-    @Operation(summary = "Update a deal and advance its stage", description = "Only title, description, expectedCloseDate "
-        + "and stage can change. Omitted fields stay unchanged; description/expectedCloseDate accept null. "
+    @Operation(summary = "Update a deal and advance its stage", description = "Only title, description, expectedCloseDate, "
+        + "stage, salePrice, commissionPercent, commissionAmount and side can change. Omitted fields stay unchanged; "
+        + "description, expectedCloseDate, salePrice, commissionPercent, commissionAmount and side accept null. "
+        + "Same value rules as create; to switch the commission form send the other one as null in the same request. "
         + "Transitions: PROSPECT -> VIEWING -> OFFER -> UNDER_CONTRACT -> CLOSED. Any open stage can become CANCELLED. "
         + "CLOSED/CANCELLED cannot reopen. Closing records a UTC closedAt once; no-op updates preserve it and add no activity. "
         + "Closing does not transfer property, process payment, convert a lead or complete linked tasks.")
