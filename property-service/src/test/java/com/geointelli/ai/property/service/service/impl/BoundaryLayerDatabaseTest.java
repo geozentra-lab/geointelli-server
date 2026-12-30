@@ -98,7 +98,8 @@ class BoundaryLayerDatabaseTest {
 
     private static MapLayerServiceImpl service(JdbcBoundaryLayerReader boundaries) {
         return new MapLayerServiceImpl(mock(ParcelRepository.class), mock(GeometryMapper.class),
-                mock(LocationService.class), boundaries, mock(ReferenceLayerReader.class));
+                mock(LocationService.class), boundaries, mock(ReferenceLayerReader.class),
+                mock(com.geointelli.ai.property.service.repository.MapOverlayLayerReader.class));
     }
 
     @BeforeAll
