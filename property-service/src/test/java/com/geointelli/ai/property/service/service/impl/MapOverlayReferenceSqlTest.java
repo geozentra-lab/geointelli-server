@@ -17,7 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geointelli.ai.property.service.enums.IngestionDataset;
 import com.geointelli.ai.property.service.service.impl.ReferenceDataRows.RowMapper;
 
-/** SQL of the SCRUM-218 map overlay loads; the PostGIS behaviour is checked by MapOverlayReferenceDataDatabaseTest. */
+/** SQL of the map overlay loads; the PostGIS behaviour is checked by MapOverlayReferenceDataDatabaseTest. */
 class MapOverlayReferenceSqlTest {
 
     @ParameterizedTest
@@ -33,7 +33,8 @@ class MapOverlayReferenceSqlTest {
         assertEquals("V76", ReferenceDataSql.requiredMigration(dataset));
         assertTrue(ReferenceDataSql.createStaging(dataset, mapper.columns())
             .matches("CREATE TEMP TABLE " + staging + " \\(source_row integer, .*\\) ON COMMIT DROP"));
-        assertTrue(ReferenceDataSql.deleteScope(dataset).startsWith("DELETE FROM " + ReferenceDataSql.targetTable(dataset)));
+        assertTrue(ReferenceDataSql.deleteScope(dataset)
+            .startsWith("DELETE FROM " + ReferenceDataSql.targetTable(dataset)));
         assertTrue(ReferenceDataSql.deleteScope(dataset).contains(" = ?"), "the state is a bind parameter");
         assertTrue(ReferenceDataSql.insert(dataset).startsWith("INSERT INTO " + ReferenceDataSql.targetTable(dataset)));
         assertTrue(ReferenceDataSql.insert(dataset).contains("FROM " + staging + " s"));
@@ -41,14 +42,16 @@ class MapOverlayReferenceSqlTest {
         assertNotNull(ReferenceDataSql.duplicateKey(dataset));
         assertFalse(ReferenceDataSql.source(dataset).isBlank());
         // Exactly one way of passing parameters to the insert.
-        assertTrue(ReferenceDataSql.insertTakesSourceFile(dataset) ^ ReferenceDataSql.insertTakesSourceAndFile(dataset));
+        assertTrue(ReferenceDataSql.insertTakesSourceFile(dataset)
+            ^ ReferenceDataSql.insertTakesSourceAndFile(dataset));
         // Every staging column the mapper writes is read by the insert.
         mapper.columns().stream().map(c -> c.name()).filter(name -> !name.equals("source_row"))
             .forEach(name -> assertTrue(ReferenceDataSql.insert(dataset).contains("s." + name), name));
     }
 
     @Test
-    @DisplayName("Development permits are linked to the property of their folio in their county and placed on its parcel")
+    @DisplayName("Development permits are linked to the property of their folio in their county and placed on its "
+        + "parcel")
     void permitsArePlacedOnTheParcel() {
         String sql = ReferenceDataSql.insert(IngestionDataset.DEVELOPMENT_PERMITS);
         assertTrue(sql.contains("LEFT JOIN properties pr ON pr.county_id = c.id AND pr.folio = s.folio"));
@@ -57,7 +60,8 @@ class MapOverlayReferenceSqlTest {
     }
 
     @Test
-    @DisplayName("Crime and permit counts check their places first; building permits replace their level and months only")
+    @DisplayName("Crime and permit counts check their places first; building permits replace their level and months "
+        + "only")
     void placesAndScopes() {
         assertNotNull(ReferenceDataSql.unknownPlace(IngestionDataset.PLACE_CRIME_RATES));
         assertNotNull(ReferenceDataSql.unknownPlace(IngestionDataset.BUILDING_PERMITS));

@@ -710,4 +710,93 @@ public class MapLayerServiceImplTest {
             verifyNoInteractions(referenceLayerReader, parcelRepository, locationService);
         }
     }
+
+    @Nested
+    @DisplayName("Map overlay layers: crime, building and development permits, transit")
+    class OverlayLayerTests {
+
+        private static final String MIAMI = "-80.3,25.7,-80.1,25.9";
+
+        @Test
+        @DisplayName("When an overlay is loaded, then it is listed from the overlay reader after the hazard and school "
+                + "layers; an empty one is left out and a missing table is never queried")
+        void whenLoaded_thenListedFromTheOverlayReader() {
+            //Arrange
+            LocalDateTime loaded = LocalDateTime.of(2026, 12, 20, 8, 0);
+            when(referenceLayerReader.hasTable(MapLayer.FLOOD_ZONES)).thenReturn(true);
+            when(referenceLayerReader.summary(MapLayer.FLOOD_ZONES)).thenReturn(
+                    new BoundaryLayerReader.LayerSummary(List.of("Miami-Dade, FL"), 61000, loaded));
+            List<MapLayer> withTable = List.of(MapLayer.CRIME, MapLayer.TRANSIT_STOPS);
+            when(overlayLayerReader.hasTable(any())).thenAnswer(call -> withTable.contains(call.getArgument(0)));
+            when(overlayLayerReader.summary(MapLayer.CRIME)).thenReturn(
+                    new BoundaryLayerReader.LayerSummary(List.of("Miami-Dade, FL"), 2, loaded));
+            when(overlayLayerReader.summary(MapLayer.TRANSIT_STOPS))
+                    .thenReturn(new BoundaryLayerReader.LayerSummary(List.of(), 0, null));
+
+            //Act
+            List<MapLayerDTO> layers = mapLayerService.getAvailableLayers();
+
+            //Assert
+            assertEquals(List.of("parcels", "flood-zones", "crime"), layers.stream().map(MapLayerDTO::id).toList());
+            MapLayerDTO crime = layers.get(2);
+            assertEquals(MapLayer.CRIME.getName(), crime.name());
+            assertEquals("polygon", crime.type());
+            assertEquals(MapLayer.CRIME.getSource(), crime.source());
+            assertEquals(List.of("Miami-Dade, FL"), crime.coverage());
+            assertEquals(2L, crime.featureCount());
+            assertEquals(loaded, crime.lastUpdated());
+            for (MapLayer overlay : MapLayer.OVERLAY_LAYERS) {
+                verify(overlayLayerReader).hasTable(overlay);
+                verify(referenceLayerReader, never()).hasTable(overlay);
+            }
+            verify(overlayLayerReader, never()).summary(MapLayer.BUILDING_PERMITS);
+        }
+
+        @Test
+        @DisplayName("When an overlay's features are asked, then the overlay reader answers with the county filter and "
+                + "the hazard and school reader is never used")
+        void whenFeatures_thenReadByTheOverlayReader() {
+            //Arrange
+            when(boundaryLayerReader.stateOfCounty("12086")).thenReturn(java.util.Optional.of("FL"));
+            when(overlayLayerReader.hasTable(MapLayer.CRIME)).thenReturn(true);
+            when(overlayLayerReader.findWithinBoundingBox(eq(MapLayer.CRIME), eq(-80.3), eq(25.7), eq(-80.1),
+                    eq(25.9), eq("12086"), anyDouble(), eq(501))).thenReturn(List.of(
+                    new BoundaryLayerReader.BoundaryRow(12086L, java.util.Map.of("level", "COUNTY"),
+                            new GeometryDTO("MultiPolygon", List.of()))));
+            when(overlayLayerReader.coverageIn(MapLayer.CRIME, -80.3, 25.7, -80.1, 25.9))
+                    .thenReturn(List.of("Miami-Dade, FL"));
+
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("crime", MIAMI, null, "12086", null);
+
+            //Assert
+            assertEquals("crime", result.layerId());
+            assertEquals(1, result.count());
+            assertEquals(12086L, result.features().get(0).id());
+            assertEquals("COUNTY", result.features().get(0).properties().get("level"));
+            assertEquals(List.of("Miami-Dade, FL"), result.coverage());
+            assertNull(result.message());
+            verifyNoInteractions(referenceLayerReader);
+        }
+
+        @Test
+        @DisplayName("When an overlay's tables are missing, then nothing is read and the answer says so; state and "
+                + "incorporated are refused like for the hazard layers")
+        void whenTableMissingOrFilterInvalid_thenMessageOr400() {
+            //Act
+            MapLayerFeaturesDTO result = mapLayerService.getLayerFeatures("transit-routes", MIAMI, null, null, null);
+
+            //Assert
+            assertEquals(0, result.count());
+            assertEquals("No transit-routes data is loaded yet", result.message());
+            verify(overlayLayerReader).hasTable(MapLayer.TRANSIT_ROUTES);
+            verifyNoMoreInteractions(overlayLayerReader);
+            assertEquals("state is not supported for the building-permits layer: filter by county (five-digit FIPS "
+                    + "code)", assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("building-permits", MIAMI, "FL", null, null)).getMessage());
+            assertEquals("incorporated filters the cities layer only", assertThrows(IllegalArgumentException.class,
+                    () -> mapLayerService.getLayerFeatures("transit-stops", MIAMI, null, null, true)).getMessage());
+            verifyNoInteractions(referenceLayerReader, parcelRepository, locationService);
+        }
+    }
 }

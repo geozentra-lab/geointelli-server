@@ -146,7 +146,7 @@ public enum IngestionDataset {
         "municipality_geoid", "source_name", "source_url", "vintage", "geom_wkt")),
     /**
      * Crime per city of one state: FBI NIBRS incidents of each city police agency for a year, linked to the Census
-     * place it serves ({@code place_crime_rates}, SCRUM-218, map layer {@code crime}); replaces the state's rows of
+     * place it serves ({@code place_crime_rates}, map layer {@code crime}); replaces the state's rows of
      * the years in the file. Every place must already be loaded ({@link #PLACES}).
      */
     PLACE_CRIME_RATES(ImportJobType.REFERENCE_DATA_IMPORT, "place-crime-rates", null, List.of(
@@ -154,7 +154,7 @@ public enum IngestionDataset {
         "incident_count", "person_offense_count", "property_offense_count", "society_offense_count", "source_url")),
     /**
      * New housing authorized by building permits, per month, for the counties or the permit-issuing places of one
-     * state (Census Building Permits Survey; {@code building_permit_counts}, SCRUM-218, map layer
+     * state (Census Building Permits Survey; {@code building_permit_counts}, map layer
      * {@code building-permits}); replaces the state's rows of the same geography level and months as the file.
      */
     BUILDING_PERMITS(ImportJobType.REFERENCE_DATA_IMPORT, "building-permits", null, List.of(
@@ -163,7 +163,7 @@ public enum IngestionDataset {
         "buildings_3_4_units", "units_3_4_units", "value_3_4_units", "buildings_5_plus_units", "units_5_plus_units",
         "value_5_plus_units", "imputed", "source_file")),
     /**
-     * Building permits of one issuing authority, e.g. Miami-Dade County ({@code development_permits}, SCRUM-218,
+     * Building permits of one issuing authority, e.g. Miami-Dade County ({@code development_permits},
      * map layer {@code development-permits}); each is linked to the stored property of its folio and placed on that
      * property's parcel. Replaces the state's permits of the sources in the file.
      */
@@ -173,14 +173,14 @@ public enum IngestionDataset {
         "work_description", "estimated_value", "square_feet", "units", "floors", "address", "city", "completed_on",
         "source_url")),
     /**
-     * Transit stops and stations of one transit source ({@code transit_stops}, SCRUM-218, map layer
+     * Transit stops and stations of one transit source ({@code transit_stops}, map layer
      * {@code transit-stops}); replaces the state's stops of the sources in the file.
      */
     TRANSIT_STOPS(ImportJobType.REFERENCE_DATA_IMPORT, "transit-stops", null, List.of(
         "source_key", "mode", "source_stop_id", "name", "county_fips5", "municipality", "zip", "is_active",
         "wheelchair_accessible", "shelters", "benches", "longitude", "latitude", "source_url")),
     /**
-     * Transit routes and rail lines of one transit source ({@code transit_routes}, SCRUM-218, map layer
+     * Transit routes and rail lines of one transit source ({@code transit_routes}, map layer
      * {@code transit-routes}); replaces the state's routes of the sources in the file.
      */
     TRANSIT_ROUTES(ImportJobType.REFERENCE_DATA_IMPORT, "transit-routes", null, List.of(
@@ -203,7 +203,7 @@ public enum IngestionDataset {
     /** School reference datasets (SCRUM-202): their scope is the set of counties or years the file contains. */
     public static final Set<IngestionDataset> SCHOOL_REFERENCE = Set.of(SCHOOLS, SCHOOL_GRADES, SCHOOL_ZONES);
 
-    /** Map overlay reference datasets (SCRUM-218, migration V76): crime per city, permits and transit. */
+    /** Map overlay reference datasets (migration V76): crime per city, permits and transit. */
     public static final Set<IngestionDataset> MAP_OVERLAY_REFERENCE = Set.of(PLACE_CRIME_RATES, BUILDING_PERMITS,
         DEVELOPMENT_PERMITS, TRANSIT_STOPS, TRANSIT_ROUTES);
 

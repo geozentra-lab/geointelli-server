@@ -25,7 +25,7 @@ import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSu
 import lombok.RequiredArgsConstructor;
 
 /**
- * JdbcTemplate implementation of {@link MapOverlayLayerReader} (SCRUM-218) over the V76 tables and the county crime
+ * JdbcTemplate implementation of {@link MapOverlayLayerReader} over the V76 tables and the county crime
  * scores of V54. Same conventions as {@link JdbcReferenceLayerReader}: the box uses the GiST index ({@code &&}) then
  * {@code ST_Intersects}; outlines and lines are simplified in SQL when a tolerance is given; GeoJSON has 5 decimals;
  * coverage is the loaded counties the box reaches. Table and column names are constants; every value is a bind
@@ -89,35 +89,39 @@ public class JdbcMapOverlayLayerReader implements MapOverlayLayerReader {
                 SIMPLIFIED.formatted("p.geom"));
 
     /**
-     * New housing authorized in the newest 12 months of each level (the county file and the place file are loaded
-     * separately, so each has its own newest month). Cities are the survey places linked to a Census place.
-     * Parameters: box, tolerance x2, county x2, tolerance x2, county x2, limit.
+     * New housing authorized in the newest 12 months of each state and level: each state is loaded on its own, and
+     * the county file and the place file separately, so each has its own newest month (one newest month over every
+     * state would leave out a state loaded up to an older month). Cities are the survey places linked to a Census
+     * place. Parameters: box, tolerance x2, county x2, tolerance x2, county x2, limit.
      */
     private static final String BUILDING_PERMITS = """
             WITH %1$s,
-            newest AS (SELECT geography_level, max(period_month) AS last FROM building_permit_counts
-                       GROUP BY geography_level),
+            newest AS (SELECT state_fips, geography_level, max(period_month) AS last FROM building_permit_counts
+                       GROUP BY state_fips, geography_level),
             sums AS (
-                SELECT b.geography_level, CASE WHEN b.geography_level = 'COUNTY' THEN b.county_fips5 ELSE b.place_geoid END AS area_key,
+                SELECT b.geography_level,
+                       CASE WHEN b.geography_level = 'COUNTY' THEN b.county_fips5 ELSE b.place_geoid END AS area_key,
                        sum(b.units_total) AS units, sum(b.units_1_unit) AS single_family_units,
                        sum(b.units_2_units + b.units_3_4_units) AS small_multifamily_units,
                        sum(b.units_5_plus_units) AS large_multifamily_units, sum(b.value_total) AS construction_value,
                        count(DISTINCT b.period_month) AS months, count(*) FILTER (WHERE b.imputed) AS imputed_rows,
                        min(b.period_month) AS period_start, max(b.period_month) AS period_end
                 FROM building_permit_counts b
-                JOIN newest n ON n.geography_level = b.geography_level
+                JOIN newest n ON n.state_fips = b.state_fips AND n.geography_level = b.geography_level
                 WHERE b.period_month > n.last - INTERVAL '12 months'
                   AND (b.geography_level = 'COUNTY' OR b.place_geoid IS NOT NULL)
                 GROUP BY 1, 2)
             SELECT * FROM (
                 SELECT 0 AS lvl, CAST(c.fips_code AS bigint) AS fid, 'COUNTY' AS level, c.fips_code AS county,
-                       c.name AS name, CAST(NULL AS varchar) AS place_geoid, s.*, %2$s AS geojson, ST_Area(c.boundary) AS area
+                       c.name AS name, CAST(NULL AS varchar) AS place_geoid, s.*, %2$s AS geojson,
+                       ST_Area(c.boundary) AS area
                 FROM box
                 CROSS JOIN counties c
                 JOIN sums s ON s.geography_level = 'COUNTY' AND s.area_key = c.fips_code
                 WHERE c.boundary && box.g AND ST_Intersects(c.boundary, box.g) AND %3$s
                 UNION ALL
-                SELECT 1, CAST(p.geoid AS bigint), 'CITY', p.county_fips5s[1], p.name, p.geoid, s.*, %4$s, ST_Area(p.geom)
+                SELECT 1, CAST(p.geoid AS bigint), 'CITY', p.county_fips5s[1], p.name, p.geoid, s.*, %4$s,
+                       ST_Area(p.geom)
                 FROM box
                 CROSS JOIN place_boundaries p
                 JOIN sums s ON s.geography_level = 'PLACE' AND s.area_key = p.geoid
@@ -196,7 +200,8 @@ public class JdbcMapOverlayLayerReader implements MapOverlayLayerReader {
     /** Building permits: the county row plus the linked cities of the county. */
     private static final String PERMIT_COUNT_SUMMARY = """
             SELECT county_fips5 AS fips5,
-                   count(DISTINCT CASE WHEN geography_level = 'COUNTY' THEN county_fips5 ELSE place_geoid END) AS features,
+                   count(DISTINCT CASE WHEN geography_level = 'COUNTY' THEN county_fips5 ELSE place_geoid END)
+                       AS features,
                    max(loaded_at) AS last_loaded
             FROM building_permit_counts
             WHERE geography_level = 'COUNTY' OR place_geoid IS NOT NULL
@@ -214,8 +219,8 @@ public class JdbcMapOverlayLayerReader implements MapOverlayLayerReader {
             + "max(loaded_at) AS last_loaded FROM transit_routes GROUP BY county_fips5";
 
     private static final String SUMMARY = "SELECT COALESCE(array_agg(" + COUNTY_LABEL + " ORDER BY " + COUNTY_LABEL
-            + "), ARRAY[]::text[]) AS areas, COALESCE(sum(l.features), 0) AS features, max(l.last_loaded) AS last_loaded "
-            + "FROM (%s) l " + COUNTY_NAMES;
+            + "), ARRAY[]::text[]) AS areas, COALESCE(sum(l.features), 0) AS features, "
+            + "max(l.last_loaded) AS last_loaded FROM (%s) l " + COUNTY_NAMES;
 
     /**
      * The loaded counties (list {@code l}) the box reaches: through the county outline when there is one, otherwise
@@ -278,7 +283,8 @@ public class JdbcMapOverlayLayerReader implements MapOverlayLayerReader {
         String counties = "(SELECT fips_code AS fips5, boundary AS geom FROM counties)";
         String sql = switch (layer) {
             case CRIME -> coverage("SELECT DISTINCT fips5 FROM (" + CRIME_SUMMARY + ") s", counties);
-            case BUILDING_PERMITS -> coverage("SELECT DISTINCT county_fips5 AS fips5 FROM building_permit_counts", counties);
+            case BUILDING_PERMITS -> coverage("SELECT DISTINCT county_fips5 AS fips5 FROM building_permit_counts",
+                    counties);
             case DEVELOPMENT_PERMITS -> coverage("SELECT DISTINCT county_fips5 AS fips5 FROM development_permits "
                     + "WHERE is_new_construction AND geom IS NOT NULL",
                     "(SELECT county_fips5 AS fips5, geom FROM development_permits)");
@@ -458,7 +464,8 @@ public class JdbcMapOverlayLayerReader implements MapOverlayLayerReader {
     private GeometryDTO geometry(String geoJson) {
         try {
             JsonNode node = objectMapper.readTree(geoJson);
-            return new GeometryDTO(node.get("type").asText(), objectMapper.treeToValue(node.get("coordinates"), Object.class));
+            return new GeometryDTO(node.get("type").asText(),
+                    objectMapper.treeToValue(node.get("coordinates"), Object.class));
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("A stored map overlay geometry could not be written as GeoJSON", error);
         }

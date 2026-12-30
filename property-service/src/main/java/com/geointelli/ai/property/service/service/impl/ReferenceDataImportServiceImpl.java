@@ -40,9 +40,9 @@ import lombok.extern.slf4j.Slf4j;
  * transaction: lock the scope, create the staging table, stream the normalised rows into it with PgJDBC COPY, check
  * them, delete the scope's current rows, INSERT ... SELECT into the target table, check what was written and record
  * the load. School files replace the counties or years they contain (schools are upserted, so they keep their id),
- * then re-link zones to schools or rank the grades. Map overlay files (SCRUM-218) replace the years, months or sources
- * they contain within the state; development permits are placed on the parcel of their folio's property. Any failure rolls the whole file back, so a scope is either fully
- * replaced or left as it was.
+ * then re-link zones to schools or rank the grades. Map overlay files replace the years, months or sources they
+ * contain within the state; development permits are placed on the parcel of their folio's property. Any failure
+ * rolls the whole file back, so a scope is either fully replaced or left as it was.
  */
 @Service
 @Slf4j

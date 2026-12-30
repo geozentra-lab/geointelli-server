@@ -8,7 +8,7 @@ import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSu
 
 /**
  * What the map layers loaded per county have in common: the hazard and school layers ({@link ReferenceLayerReader},
- * SCRUM-216) and the map overlays ({@link MapOverlayLayerReader}, SCRUM-218). They are filtered by county only, and
+ * SCRUM-216) and the map overlays ({@link MapOverlayLayerReader}). They are filtered by county only, and
  * their coverage is counted in counties labelled {@code Miami-Dade, FL}. Every method is a read.
  */
 public interface CountyLayerReader {

@@ -190,7 +190,7 @@ public final class ReferenceDataSql {
                   AND t.source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)
                   AND NOT EXISTS (SELECT 1 FROM stage_neighborhood_boundaries s
                                   WHERE s.source_key = t.source_key AND s.source_feature_id = t.source_feature_id)""";
-            // SCRUM-218 (V76). Crime: the state's rows of the years in the file.
+            // V76. Crime: the state's rows of the years in the file.
             case PLACE_CRIME_RATES -> """
                 DELETE FROM place_crime_rates
                 WHERE left(place_geoid, 2) = ?
@@ -362,7 +362,7 @@ public final class ReferenceDataSql {
                     municipality_geoid = EXCLUDED.municipality_geoid, land_area_m2 = EXCLUDED.land_area_m2,
                     geom = EXCLUDED.geom, source = EXCLUDED.source, source_url = EXCLUDED.source_url,
                     vintage = EXCLUDED.vintage, source_file = EXCLUDED.source_file, loaded_at = CURRENT_TIMESTAMP""";
-            // SCRUM-218 (V76). Parameters: the dataset's source description, then the file name.
+            // V76. Parameters: the dataset's source description, then the file name.
             case PLACE_CRIME_RATES -> """
                 INSERT INTO place_crime_rates (place_geoid, state_code, data_year, agency_ori, agency_name, population,
                     months_reported, incident_count, person_offense_count, property_offense_count,
@@ -375,8 +375,8 @@ public final class ReferenceDataSql {
             // The Census monthly file a row comes from (source_file column of the CSV) is kept; the loaded file
             // name only when the row does not give one.
             case BUILDING_PERMITS -> """
-                INSERT INTO building_permit_counts (geography_level, geography_key, state_fips, county_fips5, place_geoid,
-                    name, period_month, %1$s, imputed, source, source_file)
+                INSERT INTO building_permit_counts (geography_level, geography_key, state_fips, county_fips5,
+                    place_geoid, name, period_month, %1$s, imputed, source, source_file)
                 SELECT s.geography_level, s.geography_key, s.state_fips, s.county_fips5, s.place_geoid, s.name,
                     s.period_month, %2$s, s.imputed, CAST(? AS varchar), COALESCE(s.source_file, CAST(? AS varchar))
                 FROM stage_building_permit_counts s
@@ -479,21 +479,25 @@ public final class ReferenceDataSql {
             case NEIGHBORHOODS -> "SELECT count(*) AS loaded, count(*) AS written, "
                 + "count(*) FILTER (WHERE ST_IsEmpty(geom)) AS without_geometry FROM neighborhood_boundaries "
                 + "WHERE state_fips = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_neighborhood_boundaries)";
-            // SCRUM-218: counted with the scope of deleteScope, so the check compares the file with its own rows.
+            // Counted with the scope of deleteScope, so the check compares the file with its own rows.
             // Development permits: without_geometry = permits whose folio is not a stored property with a parcel.
             case PLACE_CRIME_RATES -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
                 + "FROM place_crime_rates WHERE left(place_geoid, 2) = ? "
                 + "AND data_year IN (SELECT DISTINCT data_year FROM stage_place_crime_rates)";
             case BUILDING_PERMITS -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
-                + "FROM building_permit_counts t WHERE t.state_fips = ? AND EXISTS (SELECT 1 FROM stage_building_permit_counts s "
+                + "FROM building_permit_counts t WHERE t.state_fips = ? "
+                + "AND EXISTS (SELECT 1 FROM stage_building_permit_counts s "
                 + "WHERE s.geography_level = t.geography_level AND s.period_month = t.period_month)";
             case DEVELOPMENT_PERMITS -> "SELECT count(*) AS loaded, count(*) AS written, "
                 + "count(*) FILTER (WHERE geom IS NULL) AS without_geometry FROM development_permits "
-                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_development_permits)";
-            case TRANSIT_STOPS -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry FROM transit_stops "
-                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_stops)";
-            case TRANSIT_ROUTES -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry FROM transit_routes "
-                + "WHERE left(county_fips5, 2) = ? AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_routes)";
+                + "WHERE left(county_fips5, 2) = ? "
+                + "AND source_key IN (SELECT DISTINCT source_key FROM stage_development_permits)";
+            case TRANSIT_STOPS -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
+                + "FROM transit_stops WHERE left(county_fips5, 2) = ? "
+                + "AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_stops)";
+            case TRANSIT_ROUTES -> "SELECT count(*) AS loaded, count(*) AS written, 0 AS without_geometry "
+                + "FROM transit_routes WHERE left(county_fips5, 2) = ? "
+                + "AND source_key IN (SELECT DISTINCT source_key FROM stage_transit_routes)";
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -514,7 +518,8 @@ public final class ReferenceDataSql {
             case ZCTA -> "SELECT count(*) FROM zcta_boundaries WHERE state_fips = ? AND NOT ST_IsValid(geom)";
             case NEIGHBORHOODS -> "SELECT count(*) FROM neighborhood_boundaries WHERE state_fips = ? AND source_key IN "
                 + "(SELECT DISTINCT source_key FROM stage_neighborhood_boundaries) AND NOT ST_IsValid(geom)";
-            case TRANSIT_ROUTES -> "SELECT count(*) FROM transit_routes WHERE left(county_fips5, 2) = ? AND source_key IN "
+            case TRANSIT_ROUTES -> "SELECT count(*) FROM transit_routes WHERE left(county_fips5, 2) = ? "
+                + "AND source_key IN "
                 + "(SELECT DISTINCT source_key FROM stage_transit_routes) AND NOT ST_IsValid(geom)";
             default -> null;
         };

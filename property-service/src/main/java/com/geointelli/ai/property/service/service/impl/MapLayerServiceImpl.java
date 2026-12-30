@@ -58,7 +58,7 @@ public class MapLayerServiceImpl implements MapLayerService {
                         loaded.coverage(), loaded.featureCount(), loaded.lastLoaded()));
             }
         }
-        // Same rule for the hazard and school layers (SCRUM-216) and the map overlays (SCRUM-218): listed once their
+        // Same rule for the hazard and school layers (SCRUM-216) and the map overlays: listed once their
         // tables exist and hold rows
         addLoaded(layers, MapLayer.REFERENCE_LAYERS, referenceLayerReader);
         addLoaded(layers, MapLayer.OVERLAY_LAYERS, overlayLayerReader);
@@ -188,7 +188,7 @@ public class MapLayerServiceImpl implements MapLayerService {
      * flood zones are read only in a box of at most {@link MapLayerService#FLOOD_ZONES_MAX_SPAN_DEGREES} (a wider one
      * gets no feature and a message asking to zoom in) and always simplified by span /
      * {@link MapLayerService#SIMPLIFY_SPAN_DIVISOR}. Coverage is the loaded counties the box reaches, with the same
-     * message as the boundary layers when it is empty. The map overlays of SCRUM-218 (crime, building-permits,
+     * message as the boundary layers when it is empty. The map overlays (crime, building-permits,
      * development-permits, transit-stops, transit-routes) follow the same rules, read by {@code reader}.
      */
     private MapLayerFeaturesDTO referenceFeatures(CountyLayerReader reader, MapLayer layer, double[] box, String state,

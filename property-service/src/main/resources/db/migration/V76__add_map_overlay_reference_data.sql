@@ -1,5 +1,5 @@
--- SCRUM-218: reference data for the three prototype map overlays that had no stored data: crime below county level,
--- transit, and future development. Each table is loaded from its own source file with the SCRUM-201 COPY loader and
+-- Reference data for the three prototype map overlays that had no stored data: crime below county level, transit,
+-- and future development. Each table is loaded from its own source file with the reference-data COPY loader and
 -- every load is logged in reference_dataset_loads (V42). The county level of the crime overlay is not stored here:
 -- it is read from county_crime_scores (V54/V55).
 -- PostgreSQL + PostGIS only. See docs/map-overlay-reference-data.md.
@@ -15,8 +15,10 @@
 --    stored: their area is not a city.
 CREATE TABLE place_crime_rates (
     id BIGSERIAL PRIMARY KEY,
-    -- Census place the agency serves (place_boundaries.geoid: state FIPS + place FIPS)
-    place_geoid CHAR(7) NOT NULL REFERENCES place_boundaries (geoid),
+    -- Census place the agency serves (place_boundaries.geoid: state FIPS + place FIPS). A row only describes its place
+    -- on the map, so a places reload that drops the place drops its rows; a new crime file naming that place is
+    -- refused until the place is loaded again.
+    place_geoid CHAR(7) NOT NULL REFERENCES place_boundaries (geoid) ON DELETE CASCADE,
     state_code CHAR(2) NOT NULL,
     data_year INTEGER NOT NULL,
     -- FBI originating agency identifier, e.g. FL0010100
@@ -58,7 +60,9 @@ CREATE TABLE building_permit_counts (
     geography_key VARCHAR(20) NOT NULL,
     state_fips CHAR(2) NOT NULL,
     county_fips5 CHAR(5) NOT NULL,
-    place_geoid CHAR(7),
+    -- The Census place of a PLACE row; a places reload that drops the place unlinks the row (NULL, like an
+    -- unincorporated area) and keeps its figures in the county's survey.
+    place_geoid CHAR(7) REFERENCES place_boundaries (geoid) ON DELETE SET NULL,
     name VARCHAR(160) NOT NULL,
     -- First day of the month the permits were issued in
     period_month DATE NOT NULL,
@@ -139,7 +143,8 @@ CREATE TABLE development_permits (
     loaded_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_development_permits_number UNIQUE (source_key, permit_number),
     CONSTRAINT ck_development_permits_county CHECK (county_fips5 ~ '^[0-9]{5}$'),
-    CONSTRAINT ck_development_permits_kind CHECK (residential_commercial IS NULL OR residential_commercial IN ('R', 'C')),
+    CONSTRAINT ck_development_permits_kind CHECK (residential_commercial IS NULL
+        OR residential_commercial IN ('R', 'C')),
     CONSTRAINT ck_development_permits_numbers CHECK ((estimated_value IS NULL OR estimated_value >= 0)
         AND (square_feet IS NULL OR square_feet >= 0) AND (units IS NULL OR units >= 0)
         AND (floors IS NULL OR floors >= 0))
@@ -174,7 +179,8 @@ CREATE TABLE transit_stops (
     CONSTRAINT ck_transit_stops_mode CHECK (mode IN ('BUS', 'METRORAIL', 'METROMOVER', 'COMMUTER_RAIL')),
     CONSTRAINT ck_transit_stops_county CHECK (county_fips5 ~ '^[0-9]{5}$'),
     CONSTRAINT ck_transit_stops_zip CHECK (zip IS NULL OR zip ~ '^[0-9]{5}$'),
-    CONSTRAINT ck_transit_stops_amenities CHECK ((shelters IS NULL OR shelters >= 0) AND (benches IS NULL OR benches >= 0))
+    CONSTRAINT ck_transit_stops_amenities CHECK ((shelters IS NULL OR shelters >= 0)
+        AND (benches IS NULL OR benches >= 0))
 );
 
 CREATE INDEX idx_transit_stops_geom ON transit_stops USING GIST (geom);

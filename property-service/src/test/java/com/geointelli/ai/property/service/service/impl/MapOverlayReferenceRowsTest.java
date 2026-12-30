@@ -21,7 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.geointelli.ai.property.service.enums.IngestionDataset;
 import com.geointelli.ai.property.service.service.impl.ReferenceDataRows.RowMapper;
 
-/** Row checks of the SCRUM-218 map overlay files; the PostGIS side is checked by MapOverlayReferenceDataDatabaseTest. */
+/** Row checks of the map overlay files; the PostGIS side is checked by MapOverlayReferenceDataDatabaseTest. */
 class MapOverlayReferenceRowsTest {
 
     private static final Map<String, String> CRIME = row(
@@ -103,7 +103,8 @@ class MapOverlayReferenceRowsTest {
         assertEquals(List.of("1", "1245000", "FL", "2025", "FL0130600", "Miami", "498000", "12", "21140", "5000",
             "15000", "2500", "https://cde.ucr.cjis.gov/LATEST/webapp/#/pages/downloads"), values);
 
-        rejected(IngestionDataset.PLACE_CRIME_RATES, with(CRIME, "place_geoid", "1304000"), "not a 7-digit place of the state 12");
+        rejected(IngestionDataset.PLACE_CRIME_RATES, with(CRIME, "place_geoid", "1304000"),
+            "not a 7-digit place of the state 12");
         rejected(IngestionDataset.PLACE_CRIME_RATES, with(CRIME, "data_year", "1980"), "data_year must be between");
         rejected(IngestionDataset.PLACE_CRIME_RATES, with(CRIME, "months_reported", "13"), "months_reported");
         rejected(IngestionDataset.PLACE_CRIME_RATES, with(CRIME, "population", "0"), "population");
@@ -112,7 +113,8 @@ class MapOverlayReferenceRowsTest {
     }
 
     @Test
-    @DisplayName("Building permit rows: a county row is keyed by its FIPS, a place row may name a place, months start on day 1")
+    @DisplayName("Building permit rows: a county row is keyed by its FIPS, a place row may name a place, months start "
+        + "on day 1")
     void buildingPermits() {
         List<String> county = map(IngestionDataset.BUILDING_PERMITS, COUNTY_PERMITS);
         assertEquals("COUNTY", county.get(1));
@@ -126,11 +128,15 @@ class MapOverlayReferenceRowsTest {
         assertNull(map(IngestionDataset.BUILDING_PERMITS, permits("PLACE", "126790", "")).get(5),
             "the unincorporated part of a county has no Census place");
 
-        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "geography_key", "12011"), "geography_key must be its county_fips5");
-        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "place_geoid", "1245000"), "a COUNTY row has no place_geoid");
-        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "period_month", "2025-03-15"), "first day of its month");
+        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "geography_key", "12011"),
+            "geography_key must be its county_fips5");
+        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "place_geoid", "1245000"),
+            "a COUNTY row has no place_geoid");
+        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "period_month", "2025-03-15"),
+            "first day of its month");
         rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "state_fips", "13"), "is not the state 12");
-        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "units_5_plus_units", "-3"), "units_5_plus_units");
+        rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "units_5_plus_units", "-3"),
+            "units_5_plus_units");
         rejected(IngestionDataset.BUILDING_PERMITS, with(COUNTY_PERMITS, "imputed", ""), "imputed is required");
     }
 
@@ -146,12 +152,18 @@ class MapOverlayReferenceRowsTest {
         assertEquals("300000", values.get(14));
         assertNull(values.get(17), "floors");
 
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "source_key", "miami-dade"), "source_key must be upper-case");
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "issued_on", "01/03/2020"), "issued_on must be a yyyy-MM-dd date");
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "county_fips5", "13121"), "not a county of the state 12");
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "residential_commercial", "X"), "residential_commercial");
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "estimated_value", "-5"), "estimated_value must not be negative");
-        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "work_description", "x".repeat(501)), "work_description is longer than 500");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "source_key", "miami-dade"),
+            "source_key must be upper-case");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "issued_on", "01/03/2020"),
+            "issued_on must be a yyyy-MM-dd date");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "county_fips5", "13121"),
+            "not a county of the state 12");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "residential_commercial", "X"),
+            "residential_commercial");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "estimated_value", "-5"),
+            "estimated_value must not be negative");
+        rejected(IngestionDataset.DEVELOPMENT_PERMITS, with(PERMIT, "work_description", "x".repeat(501)),
+            "work_description is longer than 500");
     }
 
     @Test
@@ -168,7 +180,8 @@ class MapOverlayReferenceRowsTest {
         rejected(IngestionDataset.TRANSIT_STOPS, with(STOP, "zip", "3313"), "zip must be five digits");
 
         assertEquals("COMMUTER_RAIL", map(IngestionDataset.TRANSIT_ROUTES, ROUTE).get(2));
-        rejected(IngestionDataset.TRANSIT_ROUTES, with(ROUTE, "geom_wkt", "POINT (-80.25 25.79)"), "LINESTRING or MULTILINESTRING");
+        rejected(IngestionDataset.TRANSIT_ROUTES, with(ROUTE, "geom_wkt", "POINT (-80.25 25.79)"),
+            "LINESTRING or MULTILINESTRING");
         rejected(IngestionDataset.TRANSIT_ROUTES, with(ROUTE, "name", ""), "name is required");
     }
 }

@@ -25,7 +25,7 @@ import com.geointelli.ai.property.service.service.impl.ReferenceDataRows.Column;
 import com.geointelli.ai.property.service.service.impl.ReferenceDataRows.RowMapper;
 
 /**
- * Row checks of the map overlay reference files (SCRUM-218, migration V76): crime per city, building permit counts,
+ * Row checks of the map overlay reference files (migration V76): crime per city, building permit counts,
  * development permits, transit stops and transit routes. Same rules as {@link ReferenceDataRows}: every row must
  * belong to the state of the import, an empty cell is unknown (null), and a malformed value rejects the row with a
  * message naming the column. Lengths are checked here so a too-long value names its column instead of failing the
@@ -69,10 +69,12 @@ public final class MapOverlayReferenceRows {
         public List<String> map(CSVRecord r) {
             String geoid = placeGeoid(required(r.get("place_geoid"), "place_geoid"), stateFips, "place_geoid");
             String stateCode = stateCode(r.get("state_code"));
-            String year = range(required(integer(r.get("data_year"), "data_year"), "data_year"), 1990, 2100, "data_year");
+            String year = range(required(integer(r.get("data_year"), "data_year"), "data_year"), 1990, 2100,
+                "data_year");
             String ori = required(r.get("agency_ori"), "agency_ori");
             if (!AGENCY_ORI.matcher(ori).matches()) {
-                throw new IllegalArgumentException("agency_ori must be a 9-character FBI agency id such as FL0130600, not " + ori);
+                throw new IllegalArgumentException(
+                    "agency_ori must be a 9-character FBI agency id such as FL0130600, not " + ori);
             }
             String population = range(required(integer(r.get("population"), "population"), "population"), 1,
                 Integer.MAX_VALUE, "population");
@@ -80,7 +82,8 @@ public final class MapOverlayReferenceRows {
                 12, "months_reported");
             return values(r.getRecordNumber(), geoid, stateCode, year, ori,
                 limit(required(r.get("agency_name"), "agency_name"), 160, "agency_name"), population, months,
-                count(r.get("incident_count"), "incident_count"), count(r.get("person_offense_count"), "person_offense_count"),
+                count(r.get("incident_count"), "incident_count"),
+                count(r.get("person_offense_count"), "person_offense_count"),
                 count(r.get("property_offense_count"), "property_offense_count"),
                 count(r.get("society_offense_count"), "society_offense_count"),
                 limit(required(r.get("source_url"), "source_url"), 500, "source_url"));
@@ -126,15 +129,18 @@ public final class MapOverlayReferenceRows {
 
         @Override
         public List<String> map(CSVRecord r) {
-            String level = required(oneOf(r.get("geography_level"), PERMIT_LEVELS, "geography_level"), "geography_level");
+            String level = required(oneOf(r.get("geography_level"), PERMIT_LEVELS, "geography_level"),
+                "geography_level");
             String state = required(r.get("state_fips"), "state_fips");
             if (!state.equals(stateFips)) {
-                throw new IllegalArgumentException("state_fips " + state + " is not the state " + stateFips + " of this import");
+                throw new IllegalArgumentException(
+                    "state_fips " + state + " is not the state " + stateFips + " of this import");
             }
             String county = countyFips(r.get("county_fips5"), stateFips);
             String key = limit(required(r.get("geography_key"), "geography_key"), 20, "geography_key");
             if (level.equals("COUNTY") && !key.equals(county)) {
-                throw new IllegalArgumentException("a COUNTY row's geography_key must be its county_fips5 " + county + ", not " + key);
+                throw new IllegalArgumentException(
+                    "a COUNTY row's geography_key must be its county_fips5 " + county + ", not " + key);
             }
             String place = text(r.get("place_geoid"));
             if (place != null) {
@@ -213,7 +219,8 @@ public final class MapOverlayReferenceRows {
         private static final List<Column> COLUMNS = columnList("source_row", "integer", "source_key", "text",
             "mode", "text", "source_stop_id", "text", "name", "text", "county_fips5", "text", "municipality", "text",
             "zip", "text", "is_active", "boolean", "wheelchair_accessible", "boolean", "shelters", "smallint",
-            "benches", "smallint", "longitude", "double precision", "latitude", "double precision", "source_url", "text");
+            "benches", "smallint", "longitude", "double precision", "latitude", "double precision",
+            "source_url", "text");
         private final String stateFips;
 
         TransitStops(String stateFips) { this.stateFips = stateFips; }
@@ -223,7 +230,9 @@ public final class MapOverlayReferenceRows {
         @Override
         public List<String> map(CSVRecord r) {
             String zip = text(r.get("zip"));
-            if (zip != null && !ZIP.matcher(zip).matches()) throw new IllegalArgumentException("zip must be five digits, not " + zip);
+            if (zip != null && !ZIP.matcher(zip).matches()) {
+                throw new IllegalArgumentException("zip must be five digits, not " + zip);
+            }
             String shelters = optionalCount(r.get("shelters"), "shelters");
             String benches = optionalCount(r.get("benches"), "benches");
             if ((shelters != null && Long.parseLong(shelters) > Short.MAX_VALUE)
@@ -266,7 +275,8 @@ public final class MapOverlayReferenceRows {
     /** A 7-digit Census place GEOID of the state of the import. */
     static String placeGeoid(String value, String stateFips, String column) {
         if (!PLACE_GEOID.matcher(value).matches() || !value.startsWith(stateFips)) {
-            throw new IllegalArgumentException(column + " " + value + " is not a 7-digit place of the state " + stateFips);
+            throw new IllegalArgumentException(
+                column + " " + value + " is not a 7-digit place of the state " + stateFips);
         }
         return value;
     }
@@ -290,7 +300,8 @@ public final class MapOverlayReferenceRows {
     static String sourceKey(String value) {
         String key = required(value, "source_key");
         if (!SOURCE_KEY.matcher(key).matches() || key.length() > 40) {
-            throw new IllegalArgumentException("source_key must be upper-case words joined by '_', e.g. MIAMI_DADE_COUNTY, not " + key);
+            throw new IllegalArgumentException(
+                "source_key must be upper-case words joined by '_', e.g. MIAMI_DADE_COUNTY, not " + key);
         }
         return key;
     }
@@ -307,7 +318,9 @@ public final class MapOverlayReferenceRows {
 
     private static String stateCode(String value) {
         String code = required(value, "state_code");
-        if (!STATE_CODE.matcher(code).matches()) throw new IllegalArgumentException("state_code must be two capital letters, not " + code);
+        if (!STATE_CODE.matcher(code).matches()) {
+            throw new IllegalArgumentException("state_code must be two capital letters, not " + code);
+        }
         return code;
     }
 

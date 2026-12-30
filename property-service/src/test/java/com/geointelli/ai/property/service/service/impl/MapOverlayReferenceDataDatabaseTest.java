@@ -33,8 +33,8 @@ import com.geointelli.ai.property.service.service.ReferenceDataImportService.Loa
 import com.geointelli.ai.property.service.service.ReferenceDataImportService.LoadResult;
 
 /**
- * Opt-in checks of migration V76 and the SCRUM-218 map overlay loads on a real PostgreSQL + PostGIS database (H2 has
- * no PostGIS). Same rules as ReferenceDataImportDatabaseTest: a schema of its own on a dedicated local test database
+ * Opt-in checks of migration V76 and the map overlay loads on a real PostgreSQL + PostGIS database (H2 has no
+ * PostGIS). Same rules as ReferenceDataImportDatabaseTest: a schema of its own on a dedicated local test database
  * whose name ends with _test, dropped afterwards; never the application's database. The tables come from the real
  * migrations V42, V61 and V76; properties and parcels are reduced to the columns the permit load reads.
  */
@@ -69,7 +69,8 @@ class MapOverlayReferenceDataDatabaseTest {
         // PostGIS lives in public.
         dataSource.setCurrentSchema(SCHEMA + ",public");
         jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("CREATE TABLE states (id bigint PRIMARY KEY, code varchar(2) NOT NULL, name varchar(100) NOT NULL)");
+        jdbc.execute("CREATE TABLE states (id bigint PRIMARY KEY, code varchar(2) NOT NULL, "
+            + "name varchar(100) NOT NULL)");
         jdbc.execute("CREATE TABLE counties (id bigint PRIMARY KEY, state_id bigint NOT NULL REFERENCES states(id), "
             + "name varchar(100) NOT NULL)");
         jdbc.execute("INSERT INTO states VALUES (1, 'FL', 'Florida')");
@@ -91,7 +92,8 @@ class MapOverlayReferenceDataDatabaseTest {
         // as a Miami-Dade permit, which must not be linked.
         jdbc.execute("INSERT INTO properties VALUES (10, 1, '3050320100320'), (11, 1, '3059050230360'), "
             + "(12, 2, '0142000000000')");
-        jdbc.execute("INSERT INTO parcels VALUES (100, 10, ST_Multi(ST_MakeEnvelope(-80.45, 25.60, -80.4498, 25.6002, 4326)))");
+        jdbc.execute("INSERT INTO parcels VALUES (100, 10, ST_Multi(ST_MakeEnvelope(-80.45, 25.60, -80.4498, 25.6002, "
+            + "4326)))");
         transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         importer = new ReferenceDataImportServiceImpl(dataSource, new ObjectMapper());
     }
@@ -113,18 +115,30 @@ class MapOverlayReferenceDataDatabaseTest {
     private static LoadResult load(IngestionDataset dataset, Path file) {
         return transaction.execute(status -> {
             try {
-                return importer.load(new LoadRequest(dataset, file, file.getFileName().toString(), FLORIDA, DOWNLOADED, null));
+                return importer.load(new LoadRequest(dataset, file, file.getFileName().toString(), FLORIDA, DOWNLOADED,
+                    null));
             } catch (IOException unreadable) {
                 throw new UncheckedIOException(unreadable);
             }
         });
     }
 
+    private static final String PLACES_HEADER = "geoid,state_fips,state_code,name,full_name,place_type,county_fips5s,"
+        + "land_area_m2,water_area_m2,source_url,vintage,geom_wkt";
+    private static final String MIAMI_PLACE = "1245000,12,FL,Miami,Miami city,CITY,12086,92000000,25000000,"
+        + "https://www2.census.gov/geo/tiger/GENZ2024/shp,2024,"
+        + "\"POLYGON((-80.32 25.70, -80.13 25.70, -80.13 25.86, -80.32 25.86, -80.32 25.70))\"";
+    private static final String PERMITS_HEADER = "geography_level,geography_key,state_fips,county_fips5,place_geoid,"
+        + "name,period_month,buildings_1_unit,units_1_unit,value_1_unit,buildings_2_units,units_2_units,value_2_units,"
+        + "buildings_3_4_units,units_3_4_units,value_3_4_units,buildings_5_plus_units,units_5_plus_units,"
+        + "value_5_plus_units,imputed,source_file";
+
     private static final String CRIME_HEADER = "place_geoid,state_code,data_year,agency_ori,agency_name,population,"
         + "months_reported,incident_count,person_offense_count,property_offense_count,society_offense_count,source_url";
 
     @Test
-    @DisplayName("Crime per city: the rate per 1,000 residents is computed, a year is replaced, an unknown place is refused")
+    @DisplayName("Crime per city: the rate per 1,000 residents is computed, a year is replaced, an unknown place is "
+        + "refused")
     void crime() {
         load(IngestionDataset.PLACE_CRIME_RATES, csv("florida_2024.csv", CRIME_HEADER,
             "1245000,FL,2024,FL0130600,Miami,490000,12,20000,5000,14000,2000,https://cde.ucr.cjis.gov/#/x"));
@@ -151,18 +165,22 @@ class MapOverlayReferenceDataDatabaseTest {
     }
 
     @Test
-    @DisplayName("Building permits: county and place files of the same months replace only their own rows; totals are generated")
+    @DisplayName("Building permits: county and place files of the same months replace only their own rows; totals are "
+        + "generated")
     void buildingPermits() {
         String header = "geography_level,geography_key,state_fips,county_fips5,place_geoid,name,period_month,"
             + "buildings_1_unit,units_1_unit,value_1_unit,buildings_2_units,units_2_units,value_2_units,"
             + "buildings_3_4_units,units_3_4_units,value_3_4_units,buildings_5_plus_units,units_5_plus_units,"
             + "value_5_plus_units,imputed,source_file";
         load(IngestionDataset.BUILDING_PERMITS, csv("florida_county_month.csv", header,
-            "COUNTY,12086,12,12086,,Miami-Dade County,2025-01-01,57,57,20000000,0,0,0,0,0,0,2,185,23593507,false,co2501c.txt",
-            "COUNTY,12086,12,12086,,Miami-Dade County,2025-02-01,40,40,15000000,1,2,500000,0,0,0,0,0,0,true,co2502c.txt"));
+            "COUNTY,12086,12,12086,,Miami-Dade County,2025-01-01,57,57,20000000,0,0,0,0,0,0,2,185,23593507,false,"
+                + "co2501c.txt",
+            "COUNTY,12086,12,12086,,Miami-Dade County,2025-02-01,40,40,15000000,1,2,500000,0,0,0,0,0,0,true,"
+                + "co2502c.txt"));
         load(IngestionDataset.BUILDING_PERMITS, csv("florida_place_month.csv", header,
             "PLACE,126789,12,12086,1245000,Miami,2025-01-01,3,3,1000000,0,0,0,0,0,0,1,120,15000000,false,so2501c.txt",
-            "PLACE,126790,12,12086,,Unincorporated Miami-Dade,2025-01-01,54,54,19000000,0,0,0,0,0,0,1,65,8593507,false,so2501c.txt"));
+            "PLACE,126790,12,12086,,Unincorporated Miami-Dade,2025-01-01,54,54,19000000,0,0,0,0,0,0,1,65,8593507,false,"
+                + "so2501c.txt"));
         Map<String, Object> january = jdbc.queryForMap("SELECT units_total, value_total, source_file "
             + "FROM building_permit_counts WHERE geography_level = 'COUNTY' AND period_month = DATE '2025-01-01'");
         assertEquals(242, ((Number) january.get("units_total")).intValue());
@@ -171,21 +189,53 @@ class MapOverlayReferenceDataDatabaseTest {
 
         // Reloading January of the county file leaves February and the places alone.
         load(IngestionDataset.BUILDING_PERMITS, csv("florida_county_month.csv", header,
-            "COUNTY,12086,12,12086,,Miami-Dade County,2025-01-01,58,58,20500000,0,0,0,0,0,0,2,185,23593507,false,co2501c.txt"));
+            "COUNTY,12086,12,12086,,Miami-Dade County,2025-01-01,58,58,20500000,0,0,0,0,0,0,2,185,23593507,false,"
+                + "co2501c.txt"));
         assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM building_permit_counts", Integer.class));
         assertEquals(58, jdbc.queryForObject("SELECT units_1_unit FROM building_permit_counts "
             + "WHERE geography_level = 'COUNTY' AND period_month = DATE '2025-01-01'", Integer.class));
     }
 
     @Test
+    @DisplayName("A places reload that drops a city removes the city's crime rows and unlinks its building permit rows")
+    void placesReloadThatDropsACity() {
+        jdbc.execute("INSERT INTO place_boundaries (geoid, state_fips, state_code, name, full_name, place_type, "
+            + "incorporated, county_fips5s, geom, source, source_url, vintage, source_file) VALUES ('1230000', '12', "
+            + "'FL', 'Hialeah', 'Hialeah city', 'CITY', true, ARRAY['12086'], "
+            + "ST_Multi(ST_MakeEnvelope(-80.33, 25.84, -80.25, 25.89, 4326)), 'test', 'test', '2024', 'test')");
+        try {
+            load(IngestionDataset.PLACE_CRIME_RATES, csv("florida_2023.csv", CRIME_HEADER,
+                "1230000,FL,2023,FL0130500,Hialeah,220000,12,5000,1000,3500,500,https://cde.ucr.cjis.gov/#/x"));
+            load(IngestionDataset.BUILDING_PERMITS, csv("florida_place_2306.csv", PERMITS_HEADER,
+                "PLACE,126500,12,12086,1230000,Hialeah,2023-06-01,2,2,600000,0,0,0,0,0,0,0,0,0,false,so2306c.txt"));
+
+            // The new places file no longer has Hialeah.
+            LoadResult places = load(IngestionDataset.PLACES, csv("places_12.csv", PLACES_HEADER, MIAMI_PLACE));
+            assertEquals(1, places.rowsRead());
+            assertEquals(List.of("1245000"), jdbc.queryForList("SELECT geoid FROM place_boundaries", String.class));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM place_crime_rates WHERE place_geoid = '1230000'",
+                Integer.class), "the city's crime rows go with it");
+            Map<String, Object> permit = jdbc.queryForMap("SELECT place_geoid, units_total FROM building_permit_counts "
+                + "WHERE geography_key = '126500'");
+            assertNull(permit.get("place_geoid"), "unlinked, like an unincorporated area");
+            assertEquals(2, ((Number) permit.get("units_total")).intValue(), "the survey figures stay");
+        } finally {
+            jdbc.update("DELETE FROM building_permit_counts WHERE geography_key = '126500'");
+            jdbc.update("DELETE FROM place_crime_rates WHERE agency_ori = 'FL0130500'");
+            jdbc.update("DELETE FROM place_boundaries WHERE geoid = '1230000'");
+        }
+    }
+
+    @Test
     @DisplayName("Development permits: linked to the property of their folio in their county and placed on its parcel")
     void developmentPermits() {
         String header = "source_key,permit_number,county_fips5,folio,issued_on,applied_on,permit_type,application_type,"
-            + "is_new_construction,residential_commercial,proposed_use_code,proposed_use,work_description,estimated_value,"
-            + "square_feet,units,floors,address,city,completed_on,source_url";
+            + "is_new_construction,residential_commercial,proposed_use_code,proposed_use,work_description,"
+            + "estimated_value,square_feet,units,floors,address,city,completed_on,source_url";
         LoadResult result = load(IngestionDataset.DEVELOPMENT_PERMITS, csv("miami_dade_permits.csv", header,
             "MIAMI_DADE_COUNTY,2020020472,12086,3050320100320,2020-01-03,2020-01-03,PLUM,NEW,true,R,320,DUPLEX,"
-                + "\"NEW DUPLEX, 2 STORIES\",300000,3670,2,2,10385 SW 173 TER,MIAMI,,https://gis-mdc.opendata.arcgis.com/x",
+                + "\"NEW DUPLEX, 2 STORIES\",300000,3670,2,2,10385 SW 173 TER,MIAMI,,"
+                + "https://gis-mdc.opendata.arcgis.com/x",
             "MIAMI_DADE_COUNTY,2021000001,12086,3059050230360,2021-05-01,,BLDG,NEW,true,C,600,HOSPITAL,,25000000,,,,,,"
                 + "2023-06-30,https://gis-mdc.opendata.arcgis.com/x",
             "MIAMI_DADE_COUNTY,2022000002,12086,0142000000000,2022-02-02,,BLDG,NEW,true,R,110,SINGLE FAMILY,,,,,,,,,"
@@ -209,7 +259,8 @@ class MapOverlayReferenceDataDatabaseTest {
             load(IngestionDataset.DEVELOPMENT_PERMITS, csv("twice.csv", header,
                 "MIAMI_DADE_COUNTY,1,12086,,2020-01-03,,,NEW,true,R,,,,,,,,,,,https://x",
                 "MIAMI_DADE_COUNTY,1,12086,,2020-01-04,,,NEW,true,R,,,,,,,,,,,https://x")));
-        assertTrue(duplicate.getMessage().contains("MIAMI_DADE_COUNTY 1 appears more than once"), duplicate.getMessage());
+        assertTrue(duplicate.getMessage().contains("MIAMI_DADE_COUNTY 1 appears more than once"),
+            duplicate.getMessage());
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM development_permits", Integer.class));
     }
 
@@ -232,12 +283,15 @@ class MapOverlayReferenceDataDatabaseTest {
 
         String routes = "source_key,mode,source_route_id,short_name,name,county_fips5,geom_wkt,source_url";
         load(IngestionDataset.TRANSIT_ROUTES, csv("transit_routes.csv", routes,
-            "MIAMI_DADE_DTPW,BUS,100,100,Downtown-Aventura,12086,\"MULTILINESTRING ((-80.19 25.77, -80.14 25.95))\",https://x",
-            "MIAMI_DADE_DTPW,COMMUTER_RAIL,TRI-RAIL,,Tri-Rail,12086,\"LINESTRING (-80.25 25.79, -80.20 25.95)\",https://x"));
+            "MIAMI_DADE_DTPW,BUS,100,100,Downtown-Aventura,12086,\"MULTILINESTRING ((-80.19 25.77, -80.14 25.95))\","
+                + "https://x",
+            "MIAMI_DADE_DTPW,COMMUTER_RAIL,TRI-RAIL,,Tri-Rail,12086,\"LINESTRING (-80.25 25.79, -80.20 25.95)\","
+                + "https://x"));
         assertEquals(List.of("MULTILINESTRING", "MULTILINESTRING"), jdbc.queryForList(
             "SELECT upper(replace(GeometryType(geom), 'ST_', '')) FROM transit_routes ORDER BY id", String.class));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM transit_stops t JOIN transit_routes r "
-            + "ON r.source_route_id = '100' AND ST_DWithin(t.geom::geography, r.geom::geography, 2000)", Integer.class));
+            + "ON r.source_route_id = '100' AND ST_DWithin(t.geom::geography, r.geom::geography, 2000)",
+            Integer.class));
         assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM reference_dataset_loads "
             + "WHERE dataset IN ('TRANSIT_STOPS', 'TRANSIT_ROUTES')", Integer.class), "every load is logged");
     }

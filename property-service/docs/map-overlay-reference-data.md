@@ -59,8 +59,8 @@ mapped to JPA entities (`ddl-auto: validate` is unaffected).
 
 | Table | Key | What one row is |
 |---|---|---|
-| `place_crime_rates` | `(agency_ori, data_year)` | one city police agency and year: population served, months reported, incidents, offenses against persons, property and society; `incidents_per_1000` is computed by the database. `place_geoid` references `place_boundaries` |
-| `building_permit_counts` | `(geography_level, geography_key, period_month)` | one county (`COUNTY`) or permit-issuing place (`PLACE`) and month: buildings, units and value for 1, 2, 3-4 and 5+ unit buildings; `units_total`, `value_total` computed; `imputed` = the Census estimated the figures because the office sent no report. `place_geoid` is set for an incorporated place we hold, `NULL` for the unincorporated part of a county |
+| `place_crime_rates` | `(agency_ori, data_year)` | one city police agency and year: population served, months reported, incidents, offenses against persons, property and society; `incidents_per_1000` is computed by the database. `place_geoid` references `place_boundaries`; a places reload that drops the city deletes its rows |
+| `building_permit_counts` | `(geography_level, geography_key, period_month)` | one county (`COUNTY`) or permit-issuing place (`PLACE`) and month: buildings, units and value for 1, 2, 3-4 and 5+ unit buildings; `units_total`, `value_total` computed; `imputed` = the Census estimated the figures because the office sent no report. `place_geoid` is set for an incorporated place we hold, `NULL` for the unincorporated part of a county; a places reload that drops the place sets it back to `NULL` and keeps the figures |
 | `development_permits` | `(source_key, permit_number)` | one permit: dates, application type, residential (`R`) or commercial (`C`), proposed use, description, estimated value, square feet, units, floors, address. `property_id` and `geom` come from the property with the same folio in the same county |
 | `transit_stops` | `(source_key, mode, source_stop_id)` | one stop or station: `BUS`, `METRORAIL`, `METROMOVER` or `COMMUTER_RAIL`; active or not, wheelchair access, shelters, benches; point |
 | `transit_routes` | `(source_key, mode, source_route_id)` | one bus route or rail line, its pieces merged into one MultiLineString |
@@ -90,6 +90,9 @@ parcels before `development-permits`.
 
 - `place-crime-rates` refuses the whole file when one city is missing from `place_boundaries`:
   `the place 1245000 is not in place_boundaries: load the state's places (places dataset) first`.
+- A `places` reload deletes the state's cities that are no longer in the file. Their crime rows go with them (a crime
+  row only describes its city); their permit rows stay, unlinked (`place_geoid` `NULL`), like an unincorporated area.
+  Load the places again before reloading crime for that city.
 - `development-permits` loads even without properties; a permit whose folio has no stored property (or no parcel)
   keeps `property_id` and `geom` `NULL` and is not drawn. Loading the permits again after the parcels places them.
 
@@ -141,7 +144,7 @@ At most 500 features (`truncated: true` when more exist); GeoJSON with 5 decimal
 | Layer | Features | Order |
 |---|---|---|
 | `crime` | the county outlines with their **newest** county score, and the city outlines with their FBI rate of the **newest full year** (12 months reported), or the newest year when none is full | counties first, then cities, the largest first |
-| `building-permits` | county and city outlines with the sums of the **newest 12 months** of each level; cities only when they are a Census place we hold | counties first, the largest first |
+| `building-permits` | county and city outlines with the sums of the **newest 12 months** of each level, counted per state, so a state loaded up to an older month still shows; cities only when they are a Census place we hold | counties first, the largest first |
 | `development-permits` | new-construction permits placed on a parcel | newest issued first |
 | `transit-stops` | **active** stops only | rail stations first, then bus stops |
 | `transit-routes` | lines | rail first, then the longest bus routes |
@@ -198,9 +201,10 @@ estimated because the office sent no report.
 |---|---|
 | `MapOverlayReferenceRowsTest` | each mapper on real-looking rows: required columns, ranges, place and agency formats, month rule, modes, source keys, WKT lines |
 | `MapOverlayReferenceSqlTest` | target tables, V76 as the required migration, duplicate keys, the unknown-place check, delete scopes and inserts |
-| `MapOverlayReferenceDataDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only) | V76 on PostgreSQL + PostGIS: the crime rate computed, a year replaced, an unknown city refused; permit totals; a permit placed on its folio's parcel, a folio of another county not linked, a duplicate refused; transit sources replaced and every load logged |
-| `MapOverlayLayerDatabaseTest` (opt-in, same database) | the catalogue lists the five layers with coverage; crime newest county score and newest full city year; building permits summed over the newest 12 months; points and lines in their order, inactive stops hidden; the message for a box outside the data; the filters |
+| `MapOverlayReferenceDataDatabaseTest` (opt-in, `ENVIRONMENTAL_TEST_DB_URL`, a `_test` database only) | V76 on PostgreSQL + PostGIS: the crime rate computed, a year replaced, an unknown city refused; permit totals; a places reload that drops a city deletes its crime rows and unlinks its permits; a permit placed on its folio's parcel, a folio of another county not linked, a duplicate refused; transit sources replaced and every load logged |
+| `MapOverlayLayerDatabaseTest` (opt-in, same database) | the catalogue lists the five layers with coverage; crime newest county score and newest full city year; building permits summed over the newest 12 months of each state (a state with older data still shown); points and lines in their order, inactive stops hidden; the message for a box outside the data; the filters |
 | `MapLayerServiceImplTest` | the overlay layers routed like the hazard and school layers; the parcels message |
+| `IngestionLaunchServiceImplTest` | each overlay file checked against the chosen state by its key column; a missing V76 table answers 409 |
 
 Manual checks: [postman/SCRUM-218-map-overlays.postman_collection.json](postman/SCRUM-218-map-overlays.postman_collection.json)
 (29 requests: the five imports, the catalogue, each layer in a Miami box, a box outside the data, invalid filters and a
