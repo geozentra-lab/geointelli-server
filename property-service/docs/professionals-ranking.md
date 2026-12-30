@@ -69,11 +69,30 @@ this morning at 10:00 (under 24 hours) do not count.
 
 ## Paging and speed
 
-One SQL query ranks and pages (`JdbcProfessionalRankingRepository`), with a second one for the total. Existing indexes
-cover every lookup (`idx_property_contact_professional`, `idx_crm_activity_subject`, `idx_crm_transactions_owner`,
-`idx_realtor_service_zips_zcta`, `idx_role_grant_events_user_role`); no migration. Measured on PostgreSQL 16 with 5,000
-realtors licensed in the state, 15,000 service ZIPs and 50,000 contact requests: about 250 ms for the first page and
-350 ms for the last.
+One SQL query ranks and pages (`JdbcProfessionalRankingRepository`), with a second one for the total. Every realtor
+licensed in the state is scored before the page is cut, so the cost grows with the number of realtors and their
+recent requests, not with the page.
+
+Indexes: `idx_property_contact_professional_submitted` (**V79**, new: a realtor's requests by submission time, with
+the lead), `idx_crm_activity_subject`, `idx_crm_transactions_owner_stage`, `idx_realtor_service_zips_zcta` and
+`idx_role_grant_events_user_role`. Without V79 the query still works, but reads every request a realtor ever received:
+the older `idx_property_contact_professional` (realtor, ID) has no submission time.
+
+Measured on PostgreSQL 16 with 5,000 realtors licensed in the state and 15,000 service ZIPs, counted in buffers read
+because the times depend on the machine:
+
+| Contact requests | Without V79 | With V79 |
+|---|---|---|
+| 50,000, all in the last 90 days | 335,000 buffers (about 0.6 s) | 285,000 buffers |
+| 1,000,000 over two years, 50,000 in the last 90 days | 1,290,000 buffers (4 to 14 s) | 285,000 buffers |
+
+The first and the last page cost the same. Most of what remains is one lookup per counted request in
+`crm_activities`, to see whether it was answered in time.
+
+### Deployment
+
+Apply `V79__add_contact_request_professional_submitted_index.sql` by hand (`psql -1 -f`), before or after deploying
+this version: it adds one index and changes no data. It is safe to run again.
 
 ## Tests
 

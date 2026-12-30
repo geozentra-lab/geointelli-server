@@ -80,8 +80,8 @@ class ContactRequestServiceImplTest {
         try (Connection connection = jdbc.getDataSource().getConnection()) {
             String url = connection.getMetaData().getURL();
             assertTrue(url.startsWith("jdbc:postgresql://127.0.0.1:") && url.endsWith("/contacts_test"));
-            for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox","property_contact_requests",
-                    "crm_activities",
+            for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox",
+                    "property_contact_requests","crm_activities",
                     "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
@@ -107,20 +107,25 @@ class ContactRequestServiceImplTest {
             jdbc.execute("CREATE TABLE properties(id BIGINT PRIMARY KEY, county_id BIGINT)");
             jdbc.execute("CREATE TABLE addresses(id BIGINT PRIMARY KEY, property_id BIGINT, address VARCHAR(255), "
                 + "city VARCHAR(255), zip VARCHAR(255))");
-            // SCRUM-252: ZIP areas (no geometry needed) and the realtors' service ZIPs (V74)
+            // ZIP areas (no geometry needed) and the realtors' service ZIPs (V74)
             jdbc.execute("CREATE TABLE zcta_boundaries(id BIGSERIAL PRIMARY KEY, zcta CHAR(5) NOT NULL UNIQUE, "
                 + "state_code CHAR(2) NOT NULL, county_fips5s VARCHAR(5)[] NOT NULL)");
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V21__add_clients_leads_and_activity.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V23__add_crm_tasks_and_transactions.sql"));
             ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V25__add_property_contact_requests.sql"));
-            ScriptUtils.executeSqlScript(connection,new ClassPathResource("db/migration/V74__add_realtor_service_zips.sql"));
+            ScriptUtils.executeSqlScript(connection,
+                new ClassPathResource("db/migration/V74__add_realtor_service_zips.sql"));
+            // the index the ranking reads a realtor's requests through, applied twice: it must be safe to run again
+            for (int run = 0; run < 2; run++)
+                ScriptUtils.executeSqlScript(connection,
+                    new ClassPathResource("db/migration/V79__add_contact_request_professional_submitted_index.sql"));
         }
         json.registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
     @BeforeEach void setup() {
-        for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox","property_contact_requests",
-                    "crm_activities",
+        for (String table : List.of("realtor_service_zips","zcta_boundaries","contact_request_outbox",
+                    "property_contact_requests","crm_activities",
                 "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
             jdbc.update("DELETE FROM " + table);
@@ -428,7 +433,7 @@ class ContactRequestServiceImplTest {
         assertEquals(3,count("property_contact_requests"));
     }
 
-    // ---- SCRUM-252: ranking by service area, then answered share, closed deals and ID ----
+    // ---- Ranking by service area, then answered share, closed deals and ID ----
 
     private int contactKeys;
 
@@ -465,15 +470,18 @@ class ContactRequestServiceImplTest {
         jdbc.update("UPDATE crm_activities SET created_at=? WHERE subject_type='LEAD' AND subject_id=?",
             java.sql.Timestamp.from(submitted.plusSeconds(60)), request.leadId());
         if (answerType != null)
-            jdbc.update("INSERT INTO crm_activities(user_id,client_id,subject_type,subject_id,activity_type,description,"
-                + "created_at) SELECT user_id,client_id,'LEAD',id,?,'answer',? FROM crm_leads WHERE id=?", answerType,
-                java.sql.Timestamp.from(submitted.plus(java.time.Duration.ofHours(answerAfterHours))), request.leadId());
+            jdbc.update("INSERT INTO crm_activities(user_id,client_id,subject_type,subject_id,activity_type,"
+                + "description,created_at) SELECT user_id,client_id,'LEAD',id,?,'answer',? FROM crm_leads WHERE id=?",
+                answerType,
+                java.sql.Timestamp.from(submitted.plus(java.time.Duration.ofHours(answerAfterHours))),
+                request.leadId());
     }
     /** A CRM deal of the realtor, closed {@code daysAgo} days ago, or still open when null. */
     private void deal(long realtor, Integer daysAgo) {
         Long client = jdbc.queryForObject("INSERT INTO crm_clients(user_id,name,email) VALUES(?,?,?) RETURNING id",
             Long.class, realtor, "Buyer", "buyer" + (++contactKeys) + "@example.com");
-        jdbc.update("INSERT INTO crm_transactions(user_id,client_id,property_id,title,stage,closed_at) VALUES(?,?,100,'Deal',?,?)",
+        jdbc.update("INSERT INTO crm_transactions(user_id,client_id,property_id,title,stage,closed_at) "
+            + "VALUES(?,?,100,'Deal',?,?)",
             realtor, client, daysAgo == null ? "OFFER" : "CLOSED",
             daysAgo == null ? null : java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofDays(daysAgo))));
     }

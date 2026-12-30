@@ -20,10 +20,11 @@ import com.geointelli.ai.property.service.dto.ProfessionalMatch;
 import lombok.RequiredArgsConstructor;
 
 /**
- * SCRUM-252: the realtors of the professionals list for one property, ranked in a single query (paging included).
+ * The realtors of the professionals list for one property, ranked in a single query (paging included).
  *
- * <p>The realtors are the active realtors licensed in the property's state ({@link UserRepository#ACTIVE_REALTOR_IN_STATE},
- * SCRUM-250). Each falls in one group, from their service ZIPs ({@code realtor_service_zips}, SCRUM-251):
+ * <p>The realtors are the active realtors licensed in the property's state
+ * ({@link UserRepository#ACTIVE_REALTOR_IN_STATE}). Each falls in one group, from their service ZIPs
+ * ({@code realtor_service_zips}):
  * <ol>
  * <li>{@code ZIP}: a service ZIP is the property's ZIP, the first five digits of its address when that ZIP is a known
  * ZIP area ({@code zcta_boundaries});</li>
@@ -39,6 +40,10 @@ import lombok.RequiredArgsConstructor;
  * within {@value #ANSWER_HOURS} hours of the submission. {@code LEAD_CREATED} does not count: the system writes it when
  * it creates the lead. A deal counts when its CRM transaction is {@code CLOSED} with {@code closed_at} in the last
  * {@value #DEAL_MONTHS} months.
+ *
+ * <p>A realtor's requests are read through {@code idx_property_contact_professional_submitted} (V79), which holds
+ * {@code submitted_at} and {@code lead_id}: the older {@code idx_property_contact_professional} has no submission time,
+ * so every request a realtor ever received would be read on each call.
  */
 @Repository
 @RequiredArgsConstructor

@@ -52,8 +52,8 @@ class ContactRequestEventPayloadTest {
     private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final ContactRequestServiceImpl contacts = new ContactRequestServiceImpl(requests, outbox, users,
-            properties, mock(JdbcProfessionalRankingRepository.class), new CrmValidationServiceImpl(FACTORY.getValidator()),
-            crm, json);
+            properties, mock(JdbcProfessionalRankingRepository.class),
+            new CrmValidationServiceImpl(FACTORY.getValidator()), crm, json);
     private final AtomicReference<ContactRequestOutbox> saved = new AtomicReference<>();
 
     @AfterAll

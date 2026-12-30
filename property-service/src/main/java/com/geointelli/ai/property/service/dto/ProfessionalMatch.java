@@ -1,8 +1,8 @@
 package com.geointelli.ai.property.service.dto;
 
 /**
- * SCRUM-252: how close a realtor of the professionals list works to the property, best first. Read from the realtor's
- * service ZIP codes (SCRUM-251).
+ * How close a realtor of the professionals list works to the property, best first. Read from the realtor's service
+ * ZIP codes.
  */
 public enum ProfessionalMatch {
     /** One of the realtor's service ZIPs is the property's ZIP. */

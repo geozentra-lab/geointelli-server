@@ -138,10 +138,10 @@ public class ContactRequestServiceImpl implements ContactRequestService {
         if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
         if (!properties.existsById(propertyId))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
-        // SCRUM-250: a property without a county has no known state, so no realtor can be shown as licensed there
+        // a property without a county has no known state, so no realtor can be shown as licensed there
         String state = properties.findStateCode(propertyId).orElse(null);
         if (state == null) return page(Page.<ContactProfessionalDTO>empty(unsorted), page, size);
-        // SCRUM-252: service area first (ZIP, COUNTY, STATE), then answered share, closed deals and ID
+        // service area first (ZIP, COUNTY, STATE), then answered share, closed deals and ID
         return page(ranking.rank(propertyId, state, Instant.now(), unsorted)
             .map(r -> professional(r.id(), r.firstName(), r.lastName(), r.match())), page, size);
     }

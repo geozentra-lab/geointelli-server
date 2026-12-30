@@ -39,7 +39,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * Condition of an active realtor licensed in the state :state (SCRUM-250), on users alias u: {@link #ACTIVE_REALTOR}
      * with the state inside the license check, so one and the same license must be VERIFIED, valid on :today and issued
      * for :state. A valid license elsewhere and an expired or rejected one in :state do not add up. The professionals
-     * list for a property reads it in {@code JdbcProfessionalRankingRepository} (SCRUM-252).
+     * list for a property reads it in {@code JdbcProfessionalRankingRepository}.
      */
     String ACTIVE_REALTOR_IN_STATE = """
         btrim(u.keycloak_user_id) <> ''
