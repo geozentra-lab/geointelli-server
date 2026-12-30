@@ -17,8 +17,10 @@ import org.hibernate.query.criteria.HibernateCriteriaBuilder;
 import org.hibernate.query.criteria.JpaCriteriaQuery;
 import org.hibernate.query.criteria.JpaSubQuery;
 import org.locationtech.jts.geom.Geometry;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.geointelli.ai.property.service.dto.PropertySearchItem;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
@@ -28,6 +30,8 @@ import com.geointelli.ai.property.service.entity.County;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.PropertyValuePrediction;
+import com.geointelli.ai.property.service.entity.SearchCurrentListing;
+import com.geointelli.ai.property.service.entity.SearchListingObservation;
 import com.geointelli.ai.property.service.entity.State;
 import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
@@ -51,11 +55,13 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * {@link PropertySearchService} built on JPA Criteria queries: every filter given in the request
  * becomes one SQL predicate, and the same predicates drive both the page query and the count query.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PropertySearchServiceImpl implements PropertySearchService {
@@ -75,6 +81,11 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private static final String PLACE_OUTLINE = "placeOutline";
     /** Valuation statuses whose value is shown to users, so the only ones a price filter can match (SCRUM-246). */
     private static final List<String> SHOWN_VALUATION_STATUSES = List.of("supported", "limited");
+    /**
+     * Answer (503) to a listing filter asked for before the listing tables exist, the same as the listings page's: no
+     * match would claim that no property has a listing.
+     */
+    static final String LISTING_FILTERS_UNAVAILABLE = "Listing data is not available on this server yet";
     /** Rows a county is first asked for in a search county by county; each further batch doubles (SCRUM-225). */
     private static final int FIRST_COUNTY_BATCH = 50;
     /**
@@ -97,6 +108,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     @Transactional(readOnly = true)
     public PropertySearchResponse search(PropertySearchRequest request) {
         searchValidation.validate(request);
+        requireListingTables(request);
         // unknown state (SCRUM-208) or place (SCRUM-219) -> 400, before any query runs
         List<Long> stateCounties = stateCounties(request);
         PlaceFilter place = placeFilter(request);
@@ -182,13 +194,15 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      *     <li>a county, a picked city, ZIP code area or neighborhood, or a map area;</li>
      *     <li>a typed city, ZIP code, address or neighborhood ({@link #filtersByTypedPlace});</li>
      *     <li>a price filter ({@link #filtersByPrice});</li>
+     *     <li>a listing filter ({@link #filtersByListing});</li>
      *     <li>a page that starts past {@link #COUNTY_MERGE_MAX_OFFSET}.</li>
      * </ul>
      */
     private List<Long> searchedCounties(PropertySearchRequest r, List<Long> stateCounties, PlaceFilter place) {
         long offset = (long) r.getPage() * r.getSize();
         if (r.getCountyId() != null || place.countyId() != null || place.outline() != null || r.getMinLon() != null
-                || filtersByTypedPlace(r) || filtersByPrice(r) || offset > COUNTY_MERGE_MAX_OFFSET) {
+                || filtersByTypedPlace(r) || filtersByPrice(r) || filtersByListing(r)
+                || offset > COUNTY_MERGE_MAX_OFFSET) {
             return null;
         }
         List<Long> counties = stateCounties;
@@ -224,6 +238,18 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      */
     private boolean filtersByPrice(PropertySearchRequest r) {
         return r.getMinPrice() != null || r.getMaxPrice() != null;
+    }
+
+    /**
+     * Whether the request filters by the current listing ({@code minListPrice}, {@code maxListPrice},
+     * {@code listingStatus} or {@code priceReduced=true}). Like the price filter, its matches are found from
+     * the listing tables, far smaller than {@code properties}, which the single query reads once; county by county,
+     * every county would read them again.
+     */
+    private boolean filtersByListing(PropertySearchRequest r) {
+        return r.getMinListPrice() != null || r.getMaxListPrice() != null
+            || (r.getListingStatus() != null && !r.getListingStatus().isEmpty())
+            || Boolean.TRUE.equals(r.getPriceReduced());
     }
 
     /**
@@ -425,6 +451,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     @Transactional(readOnly = true)
     public List<Long> findMatchingIds(PropertySearchRequest request, long afterPropertyId, int limit) {
         searchValidation.validate(request);
+        requireListingTables(request);
         if (afterPropertyId < 0 || limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
@@ -537,8 +564,89 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (r.getMaxLotSize() != null) filters.add(cb.le(p.<Double>get("lotSize"), r.getMaxLotSize().doubleValue()));
         if (r.getMinLon() != null) filters.add(inBoundingBox(r, q, p, cb));
         if (r.getMinPrice() != null || r.getMaxPrice() != null) filters.add(shownValueInRange(r, q, p, cb));
+        if (filtersByListing(r)) filters.add(currentListingMatches(r, q, p, cb));
         return filters.toArray(Predicate[]::new);
     }
+
+    /**
+     * Matches properties whose current listing passes the listing filters: the listing
+     * {@code GET /api/properties/id/{id}/listings} shows, one per property ({@link SearchCurrentListing}). Only that
+     * listing is tested, so an older listing of the same property never makes it match. Written as
+     * {@code properties.id IN (...)}: a property is kept once however many listings it has, so pages and totals hold
+     * no duplicates, and PostgreSQL can start from the listings.
+     * <ul>
+     *     <li>{@code minListPrice}/{@code maxListPrice}: asking price in the range, both bounds inclusive; a listing
+     *     without an asking price never matches;</li>
+     *     <li>{@code listingStatus}: one of the given statuses;</li>
+     *     <li>{@code priceReduced=true}: the asking price is below the first known asking price of the same listing
+     *     ({@link #firstAskingPrice}); a listing with a single known price, or none, never matches.</li>
+     * </ul>
+     */
+    private Predicate currentListingMatches(PropertySearchRequest r, CommonAbstractCriteria q, Root<Property> p,
+            CriteriaBuilder cb) {
+        Subquery<Long> matching = q.subquery(Long.class);
+        Root<SearchCurrentListing> current = matching.from(SearchCurrentListing.class);
+        List<Predicate> where = new ArrayList<>();
+        Expression<BigDecimal> askingPrice = current.get("askingPrice");
+        if (r.getMinListPrice() != null || r.getMaxListPrice() != null) {
+            where.add(cb.isNotNull(askingPrice));
+            range(where, cb, askingPrice, r.getMinListPrice(), r.getMaxListPrice());
+        }
+        if (r.getListingStatus() != null && !r.getListingStatus().isEmpty()) {
+            where.add(current.get("listingStatus").in(
+                r.getListingStatus().stream().map(this::upperCaseStatus).distinct().toList()));
+        }
+        if (Boolean.TRUE.equals(r.getPriceReduced())) {
+            where.add(cb.lessThan(askingPrice, firstAskingPrice(matching, current.get("listingId"), cb)));
+        }
+        matching.select(current.<Long>get("propertyId")).where(where.toArray(Predicate[]::new));
+        return p.get("id").in(matching);
+    }
+
+    /**
+     * 503 when a listing filter is asked for before its tables exist: V66 ({@code listings}) and V70
+     * ({@code listing_property_matches}) for every listing filter, V72 ({@code listing_observations}) for
+     * {@code priceReduced}. The listing views are not checked at startup, so the application starts without these
+     * tables; only these filters need them, and a search without one never reads them.
+     */
+    private void requireListingTables(PropertySearchRequest r) {
+        if (!filtersByListing(r)) return;
+        String missing = !hasTable("listings") ? "V66 (listings)"
+            : !hasTable("listing_property_matches") ? "V70 (listing_property_matches)"
+            : Boolean.TRUE.equals(r.getPriceReduced()) && !hasTable("listing_observations")
+                ? "V72 (listing_observations)" : null;
+        if (missing != null) {
+            log.warn("Listing filters requested but migration {} is not applied", missing);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, LISTING_FILTERS_UNAVAILABLE);
+        }
+    }
+
+    /** Whether a table exists in the current schema; {@code information_schema} answers on PostgreSQL and H2 alike. */
+    private boolean hasTable(String table) {
+        Number found = (Number) entityManager.createNativeQuery("""
+                SELECT count(*) FROM information_schema.tables
+                WHERE lower(table_name) = :table AND lower(table_schema) = lower(current_schema)""")
+            .setParameter("table", table)
+            .getSingleResult();
+        return found.longValue() > 0;
+    }
+
+    /**
+     * The first known asking price of a listing (price reduced): the price of its first observation
+     * ({@code listing_observations}, V72) that has one. Null when no observation has a price, so the comparison is then
+     * never true.
+     */
+    private Subquery<BigDecimal> firstAskingPrice(Subquery<?> outer, Expression<Long> listingId, CriteriaBuilder cb) {
+        JpaSubQuery<BigDecimal> first = (JpaSubQuery<BigDecimal>) outer.subquery(BigDecimal.class);
+        Root<SearchListingObservation> observation = first.from(SearchListingObservation.class);
+        Expression<BigDecimal> price = observation.get("askingPrice");
+        first.select(price).where(cb.equal(observation.get("listingId"), listingId), cb.isNotNull(price));
+        first.orderBy(cb.asc(observation.get("id")));
+        first.fetch(1);
+        return first;
+    }
+
+    private String upperCaseStatus(String status) { return status.trim().toUpperCase(Locale.ROOT); }
 
     /**
      * Properties in one of these counties: a state filters by its counties (SCRUM-227). The list is compared with

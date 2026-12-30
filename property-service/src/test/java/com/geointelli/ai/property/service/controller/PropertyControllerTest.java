@@ -404,4 +404,51 @@ public class PropertyControllerTest {
             verifyNoInteractions(propertySearchService);
         }
     }
+
+    @Nested
+    @DisplayName("Search by listing")
+    class SearchByListingTest {
+
+        @Test
+        @DisplayName("When listing filters are given, then they reach the search; comma-separated statuses become "
+            + "a list")
+        void whenListingFiltersGiven_thenPassedToTheSearch() throws Exception {
+            when(propertySearchService.search(any(PropertySearchRequest.class)))
+                    .thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, true, 0, true, true));
+
+            mockMvc.perform(get("/api/properties/search").param("state", "FL")
+                            .param("listingStatus", "FOR_SALE,pending").param("minListPrice", "300000")
+                            .param("maxListPrice", "500000.50").param("priceReduced", "true"))
+                    .andExpect(status().isOk());
+
+            ArgumentCaptor<PropertySearchRequest> request = ArgumentCaptor.forClass(PropertySearchRequest.class);
+            verify(propertySearchService).search(request.capture());
+            PropertySearchRequest value = request.getValue();
+            org.junit.jupiter.api.Assertions.assertEquals(List.of("FOR_SALE", "pending"), value.getListingStatus());
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                new BigDecimal("300000").compareTo(value.getMinListPrice()));
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    new BigDecimal("500000.50").compareTo(value.getMaxListPrice()));
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.TRUE, value.getPriceReduced());
+        }
+
+        @Test
+        @DisplayName("When a listing price or priceReduced is not valid, then 400 without calling the search")
+        void whenListingValuesInvalid_thenReturn400() throws Exception {
+            mockMvc.perform(get("/api/properties/search").param("maxListPrice", "abc"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("maxListPrice: invalid value"));
+            mockMvc.perform(get("/api/properties/search").param("minListPrice", "-1"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", startsWith("minListPrice: ")));
+            mockMvc.perform(get("/api/properties/search").param("priceReduced", "maybe"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("priceReduced: invalid value"));
+            mockMvc.perform(get("/api/properties/search")
+                            .param("listingStatus", "FOR_SALE,PENDING,SOLD,OFF_MARKET,OTHER,FOR_SALE"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message", startsWith("listingStatus: ")));
+            verifyNoInteractions(propertySearchService);
+        }
+    }
 }
