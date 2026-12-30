@@ -406,11 +406,12 @@ public class PropertyControllerTest {
     }
 
     @Nested
-    @DisplayName("Search by listing (SCRUM-123)")
+    @DisplayName("Search by listing")
     class SearchByListingTest {
 
         @Test
-        @DisplayName("When listing filters are given, then they reach the search; comma-separated statuses become a list")
+        @DisplayName("When listing filters are given, then they reach the search; comma-separated statuses become "
+            + "a list")
         void whenListingFiltersGiven_thenPassedToTheSearch() throws Exception {
             when(propertySearchService.search(any(PropertySearchRequest.class)))
                     .thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, true, 0, true, true));
@@ -424,7 +425,8 @@ public class PropertyControllerTest {
             verify(propertySearchService).search(request.capture());
             PropertySearchRequest value = request.getValue();
             org.junit.jupiter.api.Assertions.assertEquals(List.of("FOR_SALE", "pending"), value.getListingStatus());
-            org.junit.jupiter.api.Assertions.assertEquals(0, new BigDecimal("300000").compareTo(value.getMinListPrice()));
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                new BigDecimal("300000").compareTo(value.getMinListPrice()));
             org.junit.jupiter.api.Assertions.assertEquals(0,
                     new BigDecimal("500000.50").compareTo(value.getMaxListPrice()));
             org.junit.jupiter.api.Assertions.assertEquals(Boolean.TRUE, value.getPriceReduced());

@@ -27,7 +27,7 @@ import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
 /**
- * The listing filters of the property search (SCRUM-123), run by the real Criteria queries on an in-memory H2
+ * The listing filters of the property search, run by the real Criteria queries on an in-memory H2
  * database: only the current listing of a property is tested (latest listing date, then latest change at the source,
  * then highest id, among MATCHED listings of an authorized source), a property is returned once however many listings
  * it has, and the filters combine with the geography filters.
@@ -242,7 +242,9 @@ class PropertySearchListingFilterTest {
         assertThat(response.totalElements()).isEqualTo(5);
         assertThat(response.totalElementsExact()).isTrue();
         assertThat(response.content()).isEmpty();
-        assertThat(RecordedStatements.SQL).hasSize(1)
+        // the listing tables are checked first, then the search is one query
+        assertThat(RecordedStatements.SQL).filteredOn(sql -> sql.contains("information_schema")).hasSize(2);
+        assertThat(RecordedStatements.SQL).filteredOn(sql -> !sql.contains("information_schema")).hasSize(1)
             .allSatisfy(sql -> assertThat(sql).containsPattern(IN_COUNTIES).doesNotContainPattern(ONE_COUNTY));
     }
 

@@ -73,33 +73,33 @@ public class PropertySearchRequest {
     @DecimalMin("0")
     private BigDecimal maxPrice;
     /**
-     * SCRUM-123: lowest asking price of the property's current listing, in USD. The current listing is the most recent
+     * Lowest asking price of the property's current listing, in USD. The current listing is the most recent
      * listing of an authorized source linked to the property (as {@code GET /api/properties/id/{id}/listings} shows
      * it); a property without one, or whose current listing has no asking price, never matches.
      */
-    @Schema(description = "Lowest asking price of the current listing in USD (SCRUM-123). Properties without a "
+    @Schema(description = "Lowest asking price of the current listing in USD. Properties without a "
         + "current listing or without an asking price never match.", example = "300000")
     @DecimalMin("0")
     private BigDecimal minListPrice;
-    /** SCRUM-123: highest asking price of the current listing, in USD; see {@link #minListPrice}. */
-    @Schema(description = "Highest asking price of the current listing in USD (SCRUM-123).", example = "500000")
+    /** Highest asking price of the current listing, in USD; see {@link #minListPrice}. */
+    @Schema(description = "Highest asking price of the current listing in USD.", example = "500000")
     @DecimalMin("0")
     private BigDecimal maxListPrice;
     /**
-     * SCRUM-123: statuses of the current listing to keep, any of FOR_SALE, PENDING, SOLD, OFF_MARKET and OTHER, in any
+     * Statuses of the current listing to keep, any of FOR_SALE, PENDING, SOLD, OFF_MARKET and OTHER, in any
      * letter case; {@code listingStatus=FOR_SALE,PENDING} keeps both. A property without a current listing never
      * matches.
      */
-    @Schema(description = "Statuses of the current listing (SCRUM-123): FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER, "
+    @Schema(description = "Statuses of the current listing: FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER, "
         + "comma-separated.", example = "FOR_SALE,PENDING")
     @Size(max = 5)
     private List<String> listingStatus;
     /**
-     * SCRUM-123: when true, keeps the properties whose current listing asks less than its first known asking price
+     * When true, keeps the properties whose current listing asks less than its first known asking price
      * (the first observation of the same listing with a price). False or absent: no filter.
      */
-    @Schema(description = "true: only properties whose current listing asks less than its first known asking price "
-        + "(SCRUM-123). false or absent: no filter.", example = "true")
+    @Schema(description = "true: only properties whose current listing asks less than its first known asking "
+        + "price. false or absent: no filter.", example = "true")
     private Boolean priceReduced;
     @DecimalMin("-180") @DecimalMax("180")
     private BigDecimal minLon;

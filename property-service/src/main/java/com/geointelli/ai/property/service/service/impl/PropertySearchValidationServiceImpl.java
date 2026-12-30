@@ -18,7 +18,7 @@ import jakarta.validation.Validator;
 public class PropertySearchValidationServiceImpl implements PropertySearchValidationService {
     private static final Set<String> SORT_FIELDS = Set.of(
         "id", "bedrooms", "bathrooms", "livingAreaSqft", "lotSize", "yearBuilt");
-    /** SCRUM-123: listing statuses a search can ask for: the ones stored in listings (V66). */
+    /** Listing statuses a search can ask for: the ones stored in listings (V66). */
     private static final Set<String> LISTING_STATUSES = Set.of("FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER");
     private final Validator validator;
 
@@ -57,7 +57,7 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
     }
 
     /**
-     * SCRUM-123: every listing status is one the listings table stores. FOR_RENT is never stored (rentals are rejected
+     * Every listing status is one the listings table stores. FOR_RENT is never stored (rentals are rejected
      * by the import), so it is refused rather than silently matching nothing.
      */
     private void checkListingStatuses(List<String> statuses) {

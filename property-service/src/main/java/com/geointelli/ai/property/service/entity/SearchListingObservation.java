@@ -3,23 +3,27 @@ package com.geointelli.ai.property.service.entity;
 import java.math.BigDecimal;
 
 import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.Subselect;
+import org.hibernate.annotations.Synchronize;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * Read-only view of {@code listing_observations} (V72) for the price-reduction filter of the property search
- * (SCRUM-123): the asking prices a listing had, in the order they were observed. Written by the import, never through
- * this entity.
+ * Read-only view of {@code listing_observations} (V72) for the price-reduction filter of the property search: the
+ * asking prices a listing had, in the order they were observed. Written by the import, never through this entity.
+ *
+ * <p>Mapped with {@link Subselect}, not a table, like {@link SearchCurrentListing}: the application starts where V72
+ * is not applied yet, and the search checks the table before the price-reduction filter reads it.
  */
 @Entity
 @Immutable
-@Table(name = "listing_observations")
+@Subselect("SELECT id, listing_id, asking_price FROM listing_observations")
+@Synchronize("listing_observations")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SearchListingObservation {
