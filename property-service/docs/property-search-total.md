@@ -223,6 +223,87 @@ frontend offers the filter.
 property. The filter finds properties once estimates are published again with a status; the rule is not widened to
 `NULL`, which would show prices the valuation page hides.
 
+## Listing filters (SCRUM-123)
+
+Three filters read the **current listing** of a property, the one `GET /api/properties/id/{id}/listings` shows
+(docs/property-listings.md): among the listings of an authorized source linked to the property (link status `MATCHED`,
+not a record of a home never listed at the source), the latest `listed_at`, then the latest `source_updated_at`, then
+the highest id. A missing date comes after every known one. Only that listing is tested: an older listing of the same
+property never makes it match.
+
+| Filter | Keeps the properties whose current listing... |
+|---|---|
+| `minListPrice`, `maxListPrice` (USD, inclusive, 0 or more) | asks a price in the range. A listing without an asking price never matches. |
+| `listingStatus` (comma-separated, any letter case) | has one of the statuses: `FOR_SALE`, `PENDING`, `SOLD`, `OFF_MARKET`, `OTHER`. |
+| `priceReduced=true` | asks less than its **first known asking price**. `false` or absent: no filter. |
+
+**Price reduced.** The first known asking price is the price of the listing's first observation that has one
+(`listing_observations`, V72). Only the same listing counts, never an older listing of the property. Example:
+
+| Observed asking prices of the current listing | Price now | Reduced |
+|---|---|---|
+| 400,000, then 350,000 | 350,000 | yes |
+| 400,000, then 380,000, then 390,000 | 390,000 | yes (below 400,000) |
+| 480,000, then 520,000, then 500,000 | 500,000 | no (above 480,000) |
+| none, then 310,000, then 299,999.99 | 299,999.99 | yes (the first price is 310,000) |
+| a single price, or none | | no |
+
+The history starts when V72 was applied: a listing imported before then starts with the price it had at that time.
+
+**Properties without a listing** never match a listing filter. Without any listing filter the search is unchanged.
+
+**No duplicates, stable pages.** The filter is `properties.id IN (property IDs of the matching current listings)`, so
+a property is returned once however many listings it has, the total and the page use the same filters, and the order
+(and so the pagination) is the one of the search without the filter. Like the price filter, a whole state filtered by
+listing runs as one query, not county by county (`PropertySearchServiceImpl.filtersByListing`): PostgreSQL can start
+from the listing tables, far smaller than `properties`.
+
+**Combining.** The listing filters combine with each other and with every other filter (state, county, picked place,
+map area, characteristics, ZentraValue price). Saved searches and alerts accept them too (`SavedSearchFilters` extends
+the search request).
+
+```
+GET /api/properties/search?state=FL&listingStatus=FOR_SALE,PENDING
+GET /api/properties/search?countyId=1&listingStatus=FOR_SALE&minListPrice=300000&maxListPrice=500000
+GET /api/properties/search?state=FL&priceReduced=true&sortBy=bedrooms&direction=desc
+```
+
+**Errors (400):** a negative price (`minListPrice: ...` or `maxListPrice: ...`), `minListPrice` above `maxListPrice`
+(`Invalid listing price range: require 0 <= minimum <= maximum`), an unknown status or `FOR_RENT` (never stored:
+`listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER`), more than 5 statuses, or a value that is not a
+number or a boolean.
+
+**Ownership.** The search is open to guests and returns no private data, so there is no ownership check.
+
+**Listing tables not applied (503).** The search reads the listing tables through read-only views
+(`@Subselect`), which Hibernate does not check when the application starts, so property-service starts where V66, V70
+or V72 is not applied yet. A listing filter then answers 503 `Listing data is not available on this server yet`, like
+the listings page: V66 and V70 are needed by every listing filter, V72 by `priceReduced`. A search without a listing
+filter never reads these tables. An alert with a listing filter gets the same error instead of finding nothing.
+
+**Speed.** The current listing of every property is found in one pass over the links (`SearchCurrentListing`,
+`DISTINCT ON`) instead of being looked up listing by listing. Measured on a throwaway PostgreSQL 16 with 600,000
+properties, 60,000 listings (52,800 linked) and 150,000 observations, best of five runs on a busy machine (compare the
+numbers, do not quote them):
+
+| Search | Looked up listing by listing | One pass |
+|---|---|---|
+| Whole state, `listingStatus=FOR_SALE`: the count | 909 ms | 384 ms |
+| Whole state, `listingStatus=FOR_SALE`: a batch of 1,000 IDs (alerts) | 827 ms | 272 ms |
+| One county, `minListPrice=300000&maxListPrice=500000`: the count | 464 ms | 304 ms |
+| Whole state, `priceReduced=true`: the count | 1,981 ms | 1,477 ms |
+
+Every listing filter reads all linked listings once, so the time grows with the number of listings, not with the
+area searched, and `priceReduced` also reads the first observation of each current listing. Not measured on RDS:
+measure a whole state with `listingStatus=FOR_SALE` and with `priceReduced=true` before the frontend offers the
+filters.
+
+**Code:** `PropertySearchServiceImpl.currentListingMatches`, `firstAskingPrice`, `requireListingTables`; read-only
+views `SearchCurrentListing` and `SearchListingObservation`; validation in `PropertySearchValidationServiceImpl`. Tests:
+`PropertySearchListingFilterTest` and `PropertySearchListingTablesMissingTest` (H2), `SearchListingViewsSchemaTest`
+(startup without the listing tables) and `PropertySearchValidationServiceImplTest`.
+Postman: `docs/postman/SCRUM-123-listing-search-filters.postman_collection.json`.
+
 ## Not covered
 
 - **A rare filter without a county index** (for example a rare property type over a whole state) still reads every

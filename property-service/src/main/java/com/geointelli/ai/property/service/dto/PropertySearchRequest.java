@@ -1,6 +1,7 @@
 package com.geointelli.ai.property.service.dto;
 
 import java.math.BigDecimal;
+import java.util.List;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -71,6 +72,35 @@ public class PropertySearchRequest {
         + "estimate match a price filter.", example = "500000")
     @DecimalMin("0")
     private BigDecimal maxPrice;
+    /**
+     * Lowest asking price of the property's current listing, in USD. The current listing is the most recent
+     * listing of an authorized source linked to the property (as {@code GET /api/properties/id/{id}/listings} shows
+     * it); a property without one, or whose current listing has no asking price, never matches.
+     */
+    @Schema(description = "Lowest asking price of the current listing in USD. Properties without a "
+        + "current listing or without an asking price never match.", example = "300000")
+    @DecimalMin("0")
+    private BigDecimal minListPrice;
+    /** Highest asking price of the current listing, in USD; see {@link #minListPrice}. */
+    @Schema(description = "Highest asking price of the current listing in USD.", example = "500000")
+    @DecimalMin("0")
+    private BigDecimal maxListPrice;
+    /**
+     * Statuses of the current listing to keep, any of FOR_SALE, PENDING, SOLD, OFF_MARKET and OTHER, in any
+     * letter case; {@code listingStatus=FOR_SALE,PENDING} keeps both. A property without a current listing never
+     * matches.
+     */
+    @Schema(description = "Statuses of the current listing: FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER, "
+        + "comma-separated.", example = "FOR_SALE,PENDING")
+    @Size(max = 5)
+    private List<String> listingStatus;
+    /**
+     * When true, keeps the properties whose current listing asks less than its first known asking price
+     * (the first observation of the same listing with a price). False or absent: no filter.
+     */
+    @Schema(description = "true: only properties whose current listing asks less than its first known asking "
+        + "price. false or absent: no filter.", example = "true")
+    private Boolean priceReduced;
     @DecimalMin("-180") @DecimalMax("180")
     private BigDecimal minLon;
     @DecimalMin("-90") @DecimalMax("90")
