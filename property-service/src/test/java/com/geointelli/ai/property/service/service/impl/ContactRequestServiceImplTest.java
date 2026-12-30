@@ -115,7 +115,7 @@ class ContactRequestServiceImplTest {
                 "crm_tasks","crm_transactions","crm_leads","crm_clients","properties","counties","states","realtor_license_verifications",
                     "role_grant_events","users","addresses"))
             jdbc.update("DELETE FROM " + table);
-        // SCRUM-240: a listed or contactable realtor needs a first and a last name
+        // A listed or contactable realtor needs a first and a last name
         jdbc.update("INSERT INTO users(id,keycloak_user_id,persona,first_name,last_name) VALUES "
             + "(7,'requester','USER','User','Buyer'),(8,'professional','REALTOR','Realtor','Eight'),"
             + "(9,'outsider','REALTOR','Other','Nine')");
@@ -400,7 +400,8 @@ class ContactRequestServiceImplTest {
 
     @Test void submitRefusesARealtorNotLicensedInThePropertysState() {
         realtorsInSeveralStates();
-        jdbc.update("INSERT INTO users(id,keycloak_user_id,first_name,last_name) VALUES (14,'inactive','Inactive','Realtor')");
+        jdbc.update("INSERT INTO users(id,keycloak_user_id,first_name,last_name) VALUES "
+            + "(14,'inactive','Inactive','Realtor')");
         var inactive=assertThrows(ResponseStatusException.class,()->contacts.submit(7L,about(100,14),"inactive"));
         // AZ-only realtor about a Florida property: the same answer as an inactive realtor
         var azOnly=assertThrows(ResponseStatusException.class,()->contacts.submit(7L,about(100,10),"az-only"));
@@ -420,7 +421,7 @@ class ContactRequestServiceImplTest {
         assertEquals(3,count("property_contact_requests"));
     }
 
-    // SCRUM-240: full names only, and the license that qualifies the realtor
+    // Full names only, and the license that qualifies the realtor
 
     @Test void realtorWithoutAFullNameIsNeitherListedNorContactable() {
         String[][] incomplete = {{"Realtor", null}, {"Realtor", "  "}, {null, "Eight"}, {"", "Eight"}, {null, null}};
@@ -456,8 +457,10 @@ class ContactRequestServiceImplTest {
 
     @Test void directoryShowsThePropertysStateLicenseOrTheOneThatLastsLongest() {
         realtorsInSeveralStates();
-        jdbc.update("UPDATE realtor_license_verifications SET brokerage_name='Florida Homes' WHERE user_id=11 AND licensing_state='FL'");
-        jdbc.update("UPDATE realtor_license_verifications SET brokerage_name='Desert Realty' WHERE user_id=11 AND licensing_state='AZ'");
+        jdbc.update("UPDATE realtor_license_verifications SET brokerage_name='Florida Homes'"
+            + " WHERE user_id=11 AND licensing_state='FL'");
+        jdbc.update("UPDATE realtor_license_verifications SET brokerage_name='Desert Realty'"
+            + " WHERE user_id=11 AND licensing_state='AZ'");
         // a Florida property: 11's FL license, even though the AZ one lasts longer
         var florida = row(contacts.professionals(100L, 0, 20).content(), 11L);
         assertEquals("FL", florida.licensingState()); assertEquals("Florida Homes", florida.brokerageName());
@@ -471,12 +474,15 @@ class ContactRequestServiceImplTest {
         assertEquals("AZ", row(contacts.professionals(0, 20).content(), 12L).licensingState());
         assertEquals("AZ", row(contacts.professionals(0, 20).content(), 13L).licensingState());
         // two dated licenses: the later date; the same date: the newest submission
-        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=? WHERE user_id=11 AND licensing_state='AZ'",
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=?"
+            + " WHERE user_id=11 AND licensing_state='AZ'",
             today().plusDays(400));
-        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=? WHERE user_id=11 AND licensing_state='FL'",
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=?"
+            + " WHERE user_id=11 AND licensing_state='FL'",
             today().plusDays(900));
         assertEquals("FL", row(contacts.professionals(0, 20).content(), 11L).licensingState());
-        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=? WHERE user_id=11", today().plusDays(900));
+        jdbc.update("UPDATE realtor_license_verifications SET license_expiration_date=? WHERE user_id=11",
+            today().plusDays(900));
         assertEquals("AZ", row(contacts.professionals(0, 20).content(), 11L).licensingState());
     }
 

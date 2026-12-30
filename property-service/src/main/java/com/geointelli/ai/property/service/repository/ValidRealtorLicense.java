@@ -3,7 +3,7 @@ package com.geointelli.ai.property.service.repository;
 import java.time.LocalDate;
 
 /**
- * The few license values the professionals list shows (SCRUM-240), read without the rest of the submission.
+ * The few license values the professionals list shows, read without the rest of the submission.
  *
  * @param id                    license submission ID, the newest winning a tie
  * @param userId                the realtor

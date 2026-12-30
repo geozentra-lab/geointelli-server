@@ -27,6 +27,7 @@ public class CrmWorkMapper {
     public CrmTransactionDTO toDTO(CrmTransaction value) {
         return new CrmTransactionDTO(value.getId(), value.getTitle(), value.getDescription(), value.getStage(),
             value.getClientId(), value.getLeadId(), value.getPropertyId(), value.getExpectedCloseDate(),
-            value.getClosedAt(), value.getCreatedAt(), value.getUpdatedAt());
+            value.getClosedAt(), value.getSalePrice(), value.getCommissionPercent(), value.getCommissionAmount(),
+            value.getSide(), value.getCreatedAt(), value.getUpdatedAt());
     }
 }

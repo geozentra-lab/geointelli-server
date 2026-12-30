@@ -150,10 +150,11 @@ public class ContactRequestServiceImpl implements ContactRequestService {
             result = state == null ? Page.empty(unsorted) : users.findActiveRealtorsLicensedIn(state, today, unsorted);
         }
         Map<Long, ValidRealtorLicense> shown = shownLicenses(result.getContent(), state, today);
-        // SCRUM-240: the query lists only realtors with a first and a last name, so no placeholder name is needed
+        // The query lists only realtors with a first and a last name, so no placeholder name is needed
         List<ContactProfessionalDTO> content = result.getContent().stream().map(user -> {
             ValidRealtorLicense license = shown.get(user.getId());
-            return new ContactProfessionalDTO(user.getId(), user.getFirstName().trim() + " " + user.getLastName().trim(),
+            String name = user.getFirstName().trim() + " " + user.getLastName().trim();
+            return new ContactProfessionalDTO(user.getId(), name,
                 license == null ? null : license.brokerageName(),
                 license == null ? null : RealtorLicenseVerificationStatus.VERIFIED.name(),
                 license == null ? null : license.licensingState(),
@@ -163,7 +164,7 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     }
 
     /**
-     * The license shown for each realtor of the page (SCRUM-240), read in one query. With a state (the property's),
+     * The license shown for each realtor of the page, read in one query. With a state (the property's),
      * the valid verified license of that state; without, the valid verified license that lasts longest (no
      * expiration date first, then the latest date), the newest submission winning a tie.
      */

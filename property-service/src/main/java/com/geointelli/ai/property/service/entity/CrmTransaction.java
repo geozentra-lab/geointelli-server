@@ -1,5 +1,6 @@
 package com.geointelli.ai.property.service.entity;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import jakarta.persistence.Column;
@@ -32,4 +33,11 @@ public class CrmTransaction extends AuditableEntity {
     private CrmTransactionStage stage = CrmTransactionStage.PROSPECT;
     private LocalDate expectedCloseDate;
     private Instant closedAt;
+    // SCRUM-243: entered by the realtor, all optional; at most one of the two commission forms is set (V73)
+    @Column(precision = 14, scale = 2) private BigDecimal salePrice;
+    @Column(precision = 5, scale = 2) private BigDecimal commissionPercent;
+    @Column(precision = 14, scale = 2) private BigDecimal commissionAmount;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private CrmTransactionSide side;
 }

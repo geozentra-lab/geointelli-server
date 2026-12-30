@@ -66,6 +66,10 @@
       "value": ""
     },
     {
+      "key": "adminEmail",
+      "value": ""
+    },
+    {
       "key": "homeBuyerToken",
       "value": ""
     },
@@ -201,7 +205,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
-                  "pm.collectionVariables.set('adminUserId', pm.response.json().id);"
+                  "pm.collectionVariables.set('adminUserId', pm.response.json().id);",
+                  "pm.collectionVariables.set('adminEmail', pm.response.json().email);"
                 ]
               }
             }
@@ -573,7 +578,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
-                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); });"
+                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); pm.expect(r.decidedByEmail).to.eql(pm.collectionVariables.get('adminEmail')); });"
                 ]
               }
             }
@@ -911,7 +916,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
-                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); });"
+                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); pm.expect(r.decidedByEmail).to.eql(pm.collectionVariables.get('adminEmail')); });"
                 ]
               }
             }
@@ -1668,7 +1673,7 @@
                 "exec": [
                   "pm.test('200', () => pm.response.to.have.status(200));",
                   "const r = pm.response.json();",
-                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); });"
+                  "pm.test('APPROVED by the admin (503 instead means role management is off)', () => { pm.expect(r.status).to.eql('APPROVED'); pm.expect(r.decidedByUserId).to.eql(Number(pm.collectionVariables.get('adminUserId'))); pm.expect(r.decidedByEmail).to.eql(pm.collectionVariables.get('adminEmail')); });"
                 ]
               }
             }

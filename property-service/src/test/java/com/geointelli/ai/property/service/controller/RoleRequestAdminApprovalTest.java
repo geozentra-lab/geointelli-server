@@ -45,6 +45,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.RoleRequestRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.RoleGrantService;
 import com.geointelli.ai.property.service.service.impl.RoleRequestServiceImpl;
@@ -81,6 +82,8 @@ class RoleRequestAdminApprovalTest {
     private RoleGrantService roleGrants;
     @MockBean
     private OnboardingService accountRoles;
+    @MockBean
+    private LenderOrganizationService lenderOrganizations;
 
     /** role_requests, newest first. */
     private final Map<Long, RoleRequest> table = new TreeMap<>(Comparator.reverseOrder());

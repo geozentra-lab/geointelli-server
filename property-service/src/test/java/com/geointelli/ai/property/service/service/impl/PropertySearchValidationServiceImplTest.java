@@ -83,6 +83,48 @@ class PropertySearchValidationServiceImplTest {
     }
 
     @Test
+    void priceRangeIsInclusiveAndRefusesReversedOrNegativeValues() {
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setMinPrice(new BigDecimal("500000"));
+        request.setMaxPrice(new BigDecimal("300000"));
+        assertEquals("Invalid price range: require 0 <= minimum <= maximum",
+            assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage());
+        request.setMaxPrice(new BigDecimal("500000.00"));
+        assertDoesNotThrow(() -> validation.validate(request), "min = max is a valid one-price range");
+        request.setMinPrice(BigDecimal.ZERO);
+        request.setMaxPrice(BigDecimal.ZERO);
+        assertDoesNotThrow(() -> validation.validate(request), "0 is allowed on both ends");
+        request.setMaxPrice(null);
+        assertDoesNotThrow(() -> validation.validate(request), "a lower bound alone is valid");
+        request.setMinPrice(null);
+        request.setMaxPrice(new BigDecimal("450000"));
+        assertDoesNotThrow(() -> validation.validate(request), "an upper bound alone is valid");
+
+        request.setMaxPrice(null);
+        request.setMinPrice(new BigDecimal("-1"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage()
+            .startsWith("minPrice: "));
+        request.setMinPrice(null);
+        request.setMaxPrice(new BigDecimal("-0.01"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> validation.validate(request)).getMessage()
+            .startsWith("maxPrice: "));
+    }
+
+    @Test
+    void reversedPriceRangeIsRefusedBeforeTouchingTheDatabase() {
+        EntityManager entityManager = mock(EntityManager.class);
+        PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
+            mock(LocationService.class), mock(PlaceSearchReader.class));
+        PropertySearchRequest request = new PropertySearchRequest();
+        request.setState("FL");
+        request.setMinPrice(new BigDecimal("500000"));
+        request.setMaxPrice(new BigDecimal("300000"));
+        assertThrows(IllegalArgumentException.class, () -> service.search(request));
+        assertThrows(IllegalArgumentException.class, () -> service.findMatchingIds(request, 0, 100));
+        verifyNoInteractions(entityManager);
+    }
+
+    @Test
     void boundingBoxRequiresAllCoordinatesAndValidBounds() {
         PropertySearchRequest request = new PropertySearchRequest();
         request.setMinLon(new BigDecimal("-80"));

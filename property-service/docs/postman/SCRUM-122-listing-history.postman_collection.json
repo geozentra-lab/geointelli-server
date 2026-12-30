@@ -1,0 +1,882 @@
+{
+  "info": {
+    "name": "SCRUM-122 Listing and asking-price history",
+    "description": "Manual verification of the History section of docs/property-listings.md on a LOCAL database only. Needs V66, V70 and V72, the REALTOR_COM source AUTHORIZED locally, the SCRUM-120 test data (listing t120-01 imported at 500,000 on 2026-12-01 and MATCHED to property 12001; property 1 without a listing). Folder 0 imports a price drop and a sale of t120-01 through the real import, then folders 1 and 2 read the history. Running it again gives the same results: the imports are then unchanged or older. Fill the *_password variables (kept empty here) and run folders 0 to 2 in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "0. Tokens and imports (admin)",
+      "item": [
+        {
+          "name": "Token admin",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{admin_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{admin_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"token\", function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_admin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token user_a",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{user_a_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{user_a_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"token\", function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_user_a', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Token user_b",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{keycloak_client_id}}"
+                },
+                {
+                  "key": "username",
+                  "value": "{{user_b_username}}"
+                },
+                {
+                  "key": "password",
+                  "value": "{{user_b_password}}"
+                }
+              ]
+            },
+            "url": "{{keycloak_url}}/realms/{{keycloak_realm}}/protocol/openid-connect/token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"token\", function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('token_user_b', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Import 1: price drop 500,000 -> 480,000 (changed 2026-12-10)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum122-1.json\",\n  \"collectedAt\": \"2026-12-15T08:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-01\",\n      \"listing_id\": \"t120-01-L\",\n      \"status\": \"for_sale\",\n      \"last_update_date\": \"2026-12-10T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"120\",\n          \"street_name\": \"Ocean\",\n          \"street_suffix\": \"Dr\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"120 Ocean Dr\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      },\n      \"list_price\": 480000\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"one record, written or already stored\", function () { pm.expect(b.read).to.eql(1); pm.expect(b.rejected).to.eql(0); pm.expect(b.created).to.eql(0); pm.expect(b.updated + b.unchanged + b.older).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Import 1 again: nothing new",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum122-1.json\",\n  \"collectedAt\": \"2026-12-15T08:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-01\",\n      \"listing_id\": \"t120-01-L\",\n      \"status\": \"for_sale\",\n      \"last_update_date\": \"2026-12-10T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"120\",\n          \"street_name\": \"Ocean\",\n          \"street_suffix\": \"Dr\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"120 Ocean Dr\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      },\n      \"list_price\": 480000\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"not written again\", function () { pm.expect(b.read).to.eql(1); pm.expect(b.rejected).to.eql(0); pm.expect(b.created).to.eql(0); pm.expect(b.updated).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Import 2: sold, no asking price in the record (changed 2026-12-18)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/admin/listings/import",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceCode\": \"REALTOR_COM\",\n  \"fileName\": \"scrum122-2.json\",\n  \"collectedAt\": \"2026-12-19T08:00:00Z\",\n  \"records\": [\n    {\n      \"property_id\": \"t120-01\",\n      \"listing_id\": \"t120-01-L\",\n      \"status\": \"sold\",\n      \"last_update_date\": \"2026-12-18T10:00:00Z\",\n      \"location\": {\n        \"address\": {\n          \"street_number\": \"120\",\n          \"street_name\": \"Ocean\",\n          \"street_suffix\": \"Dr\",\n          \"city\": \"Miami Beach\",\n          \"state_code\": \"FL\",\n          \"postal_code\": \"33139\",\n          \"line\": \"120 Ocean Dr\",\n          \"coordinate\": {\n            \"lat\": 25.78,\n            \"lon\": -80.13\n          }\n        },\n        \"county\": {\n          \"fips_code\": \"12086\",\n          \"name\": \"Miami-Dade\"\n        }\n      }\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"one record, written or already stored\", function () { pm.expect(b.read).to.eql(1); pm.expect(b.rejected).to.eql(0); pm.expect(b.created).to.eql(0); pm.expect(b.updated + b.unchanged).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. History (signed-in user, no ownership)",
+      "item": [
+        {
+          "name": "History, default page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"listed, current is the sold listing\", function () { pm.expect(b.status).to.eql('LISTED'); pm.expect(b.current.listingStatus).to.eql('SOLD'); });",
+                  "pm.test(\"3 entries, newest first\", function () { const e = b.history.content; pm.expect(b.history.totalElements).to.eql(3); pm.expect(e.map(x => x.change)).to.eql(['STATUS_CHANGE', 'PRICE_CHANGE', 'FIRST_SEEN']); });",
+                  "pm.test(\"asking prices before and after\", function () { const e = b.history.content; pm.expect(e.map(x => x.askingPrice)).to.eql([480000, 480000, 500000]); pm.expect(e.map(x => x.previousAskingPrice)).to.eql([480000, 500000, null]); });",
+                  "pm.test(\"statuses\", function () { const e = b.history.content; pm.expect(e.map(x => x.listingStatus)).to.eql(['SOLD', 'FOR_SALE', 'FOR_SALE']); });",
+                  "pm.test(\"change dates from the source, observation dates from the imports\", function () { const e = b.history.content; pm.expect(e.map(x => x.changedAt)).to.eql(['2026-12-18T10:00:00Z', '2026-12-10T10:00:00Z', '2026-12-01T10:00:00Z']); e.forEach(x => pm.expect(x.observedAt).to.be.a('string')); });",
+                  "pm.test(\"order: newest change first\", function () { const e = b.history.content; for (let i = 1; i < e.length; i++) { pm.expect((e[i-1].changedAt || e[i-1].observedAt) >= (e[i].changedAt || e[i].observedAt)).to.be.true; } });",
+                  "pm.test(\"source on every entry\", function () { const e = b.history.content; e.forEach(x => { pm.expect(x.source.code).to.eql('REALTOR_COM'); pm.expect(x.source.name).to.be.a('string'); }); });",
+                  "pm.test(\"no sale price anywhere in the history\", function () { pm.expect(JSON.stringify(b.history).toLowerCase()).to.not.include('sold_price').and.to.not.include('soldprice').and.to.not.include('saleprice'); });",
+                  "pm.test(\"page fields\", function () { pm.expect(b.history.page).to.eql(0); pm.expect(b.history.size).to.eql(20); pm.expect(b.history.totalPages).to.eql(1); pm.expect(b.history.first).to.be.true; pm.expect(b.history.last).to.be.true; });",
+                  "pm.collectionVariables.set('historyBodyUserA', pm.response.text());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History page 0, size 1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=0&historySize=1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"first entry only\", function () { const e = b.history.content; pm.expect(e.length).to.eql(1); pm.expect(e[0].change).to.eql('STATUS_CHANGE'); pm.expect(b.history.totalPages).to.eql(3); pm.expect(b.history.first).to.be.true; pm.expect(b.history.last).to.be.false; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History page 1, size 1: the previous price is still known",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=1&historySize=1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"price change 500,000 -> 480,000\", function () { const e = b.history.content; pm.expect(e[0].change).to.eql('PRICE_CHANGE'); pm.expect(e[0].previousAskingPrice).to.eql(500000); pm.expect(e[0].askingPrice).to.eql(480000); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History page 2, size 1: the last page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=2&historySize=1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"first seen\", function () { const e = b.history.content; pm.expect(e[0].change).to.eql('FIRST_SEEN'); pm.expect(e[0].previousAskingPrice).to.eql(null); pm.expect(b.history.last).to.be.true; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History page past the end",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=5&historySize=1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"empty page, true totals\", function () { const e = b.history.content; pm.expect(e).to.eql([]); pm.expect(b.history.totalElements).to.eql(3); pm.expect(b.history.page).to.eql(5); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "History as user B: the same answer",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_b}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"same body as user A\", function () { pm.expect(pm.response.text()).to.eql(pm.collectionVariables.get('historyBodyUserA')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Property without a listing",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{noListingPropertyId}}/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"NO_LISTING with an empty history\", function () { pm.expect(b.status).to.eql('NO_LISTING'); pm.expect(b.current).to.eql(null); pm.expect(b.history.content).to.eql([]); pm.expect(b.history.totalElements).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Property without a listing, page 3",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{noListingPropertyId}}/listings?historyPage=3",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"still empty\", function () { pm.expect(b.history.content).to.eql([]); pm.expect(b.history.page).to.eql(3); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Invalid input and access",
+      "item": [
+        {
+          "name": "historyPage -1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=-1",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql(\"historyPage must be 0 or greater, got -1\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "historySize 0",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historySize=0",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql(\"historySize must be between 1 and 100, got 0\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "historySize 101",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historySize=101",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql(\"historySize must be between 1 and 100, got 101\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "historySize abc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historySize=abc",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql(\"historySize: invalid value\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "historyPage abc",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings?historyPage=abc",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql(\"historyPage: invalid value\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown property",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/999999/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", function () { pm.response.to.have.status(404); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql('Property not found: 999999'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Property id 0",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/0/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", function () { pm.response.to.have.status(400); });",
+                  "const b = pm.response.json();",
+                  "pm.test(\"message\", function () { pm.expect(b.message).to.eql('id must be positive, got 0'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/properties/id/{{listedPropertyId}}/listings",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "not-a-valid-token",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "keycloak_url",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "keycloak_realm",
+      "value": "geozentra"
+    },
+    {
+      "key": "keycloak_client_id",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "listedPropertyId",
+      "value": "12001"
+    },
+    {
+      "key": "noListingPropertyId",
+      "value": "1"
+    },
+    {
+      "key": "admin_username",
+      "value": "lic_admin"
+    },
+    {
+      "key": "admin_password",
+      "value": ""
+    },
+    {
+      "key": "user_a_username",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "user_a_password",
+      "value": ""
+    },
+    {
+      "key": "user_b_username",
+      "value": "lic_user_b"
+    },
+    {
+      "key": "user_b_password",
+      "value": ""
+    },
+    {
+      "key": "token_admin",
+      "value": ""
+    },
+    {
+      "key": "token_user_a",
+      "value": ""
+    },
+    {
+      "key": "token_user_b",
+      "value": ""
+    },
+    {
+      "key": "historyBodyUserA",
+      "value": ""
+    }
+  ]
+}

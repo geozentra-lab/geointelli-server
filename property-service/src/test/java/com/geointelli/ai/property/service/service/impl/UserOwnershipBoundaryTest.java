@@ -49,6 +49,7 @@ import com.geointelli.ai.property.service.service.AlertEvaluationScheduleService
 import com.geointelli.ai.property.service.service.CrmInboundContactService;
 import com.geointelli.ai.property.service.service.CrmValidationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.PropertySearchService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -95,7 +96,7 @@ class UserOwnershipBoundaryTest {
             mock(RealtorLicenseVerificationRepository.class));
     private final RoleRequestServiceImpl roleRequestService = new RoleRequestServiceImpl(roleRequests,
             mock(UserRepository.class), current, mock(RoleGrantService.class), mock(OnboardingProperties.class),
-            mock(OnboardingService.class));
+            mock(OnboardingService.class), mock(LenderOrganizationService.class));
 
     @BeforeEach
     void signedInAsUser7() {

@@ -57,7 +57,7 @@ public interface RealtorLicenseVerificationRepository extends JpaRepository<Real
 
     /**
      * Verified licenses of these users that are valid on {@code today} (no expiration date, or expiring today or
-     * later), for the professionals list (SCRUM-240): one query per page instead of one per realtor.
+     * later), for the professionals list: one query per page instead of one per realtor.
      *
      * @param userIds  the realtors on the page
      * @param verified {@link RealtorLicenseVerificationStatus#VERIFIED}

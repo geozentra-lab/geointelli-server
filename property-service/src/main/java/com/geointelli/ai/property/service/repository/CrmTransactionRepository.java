@@ -26,7 +26,9 @@ public interface CrmTransactionRepository extends JpaRepository<CrmTransaction, 
     @Query("SELECT t FROM CrmTransaction t WHERE t.id = :id AND t.userId = :owner")
     Optional<CrmTransaction> findOwnedForUpdate(@Param("id") Long id, @Param("owner") Long owner);
 
-    @Query("SELECT t.stage AS stage, COUNT(t) AS count FROM CrmTransaction t WHERE t.userId = :owner GROUP BY t.stage")
+    /** Counts by stage, with the sum and count of sale prices per stage (SCRUM-243), in one query. */
+    @Query("SELECT t.stage AS stage, COUNT(t) AS count, SUM(t.salePrice) AS priceSum, COUNT(t.salePrice) AS pricedCount "
+        + "FROM CrmTransaction t WHERE t.userId = :owner GROUP BY t.stage")
     List<CrmPipelineCount> pipeline(@Param("owner") Long owner);
 
     /**

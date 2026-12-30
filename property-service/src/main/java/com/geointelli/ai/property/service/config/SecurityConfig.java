@@ -101,6 +101,8 @@ public class SecurityConfig {
                     "/api/property-transportation-analysis/*/calculate-property-score")
                     .hasRole(ApplicationRoles.ADMIN);
 
+            // SCRUM-251: a realtor's own service ZIPs; admins have none.
+            requests.requestMatchers("/api/realtors/me/**").hasRole(ApplicationRoles.REALTOR);
             requests.requestMatchers("/api/clients/**", "/api/leads/**", "/api/tasks/**", "/api/transactions/**",
                     "/api/crm/**", "/api/dashboards/realtor/**")
                     .hasAnyRole(ApplicationRoles.REALTOR, ApplicationRoles.ADMIN);

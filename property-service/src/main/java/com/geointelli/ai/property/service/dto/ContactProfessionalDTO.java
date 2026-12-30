@@ -3,8 +3,8 @@ package com.geointelli.ai.property.service.dto;
 import java.time.LocalDate;
 
 /**
- * Selectable REALTOR account; private email, phone and Keycloak subject are never listed. Since SCRUM-240 only
- * realtors with a first and a last name are listed, with the verified license that qualifies them.
+ * Selectable REALTOR account; private email, phone and Keycloak subject are never listed. Only realtors with a
+ * first and a last name are listed, with the verified license that qualifies them.
  *
  * @param id                    local user ID, sent back as professionalUserId of a contact request
  * @param name                  first and last name
