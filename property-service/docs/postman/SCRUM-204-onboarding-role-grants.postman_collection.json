@@ -1085,7 +1085,8 @@
                   "pm.test('the two-state realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('two_state_realtor_id'))));",
                   "pm.test('the Florida-only realtor is listed', () => pm.expect(ids).to.include(Number(pm.variables.get('fl_only_realtor_id'))));",
                   "pm.test('the other-state-only realtor is not listed', () => pm.expect(ids).to.not.include(Number(pm.variables.get('other_state_only_realtor_id'))));",
-                  "pm.test('newest first', () => pm.expect(ids).to.eql([...ids].sort((a, b) => b - a)));"
+                  "const ranks = pm.response.json().content.map(x => ({ ZIP: 1, COUNTY: 2, STATE: 3 })[x.match]);",
+                  "pm.test('ranked ZIP, then COUNTY, then STATE (SCRUM-252)', () => pm.expect(ranks).to.eql([...ranks].sort()));"
                 ]
               }
             }
@@ -1152,7 +1153,7 @@
                   "const r = pm.response.json();",
                   "pm.test('same page fields', () => pm.expect(Object.keys(r).sort()).to.eql(['content', 'page', 'size', 'totalElements', 'totalPages']));",
                   "pm.test('one item of a larger total', () => { pm.expect(r.content.length).to.eql(1); pm.expect(r.totalElements).to.be.at.least(2); pm.expect(r.totalPages).to.eql(r.totalElements); });",
-                  "pm.test('each row has the six SCRUM-240 fields', () => r.content.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'name'])));"
+                  "pm.test('each row has the seven fields, match included', () => r.content.forEach(x => pm.expect(Object.keys(x).sort()).to.eql(['brokerageName', 'id', 'licenseExpirationDate', 'licenseStatus', 'licensingState', 'match', 'name'])));"
                 ]
               }
             }

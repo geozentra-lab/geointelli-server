@@ -49,7 +49,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /**
      * Condition of an active realtor licensed in the state :state (SCRUM-250), on users alias u: {@link #ACTIVE_REALTOR}
      * with the state inside the license check, so one and the same license must be VERIFIED, valid on :today and issued
-     * for :state. A valid license elsewhere and an expired or rejected one in :state do not add up.
+     * for :state. A valid license elsewhere and an expired or rejected one in :state do not add up. The professionals
+     * list for a property reads it in {@code JdbcProfessionalRankingRepository}.
      */
     String ACTIVE_REALTOR_IN_STATE = """
         btrim(u.keycloak_user_id) <> ''
@@ -76,20 +77,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(value = "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = :userId AND " + ACTIVE_REALTOR + ")",
         nativeQuery = true)
     boolean isActiveRealtor(@Param("userId") Long userId, @Param("today") java.time.LocalDate today);
-
-    /**
-     * Active realtors licensed in a state (see {@link #ACTIVE_REALTOR_IN_STATE}), newest first, as
-     * {@link #findActiveRealtors}. Pass an unsorted page: the order is part of the query.
-     *
-     * @param state    two-letter state code, e.g. FL
-     * @param today    the day a license must still be valid on
-     * @param pageable the requested page
-     * @return one page of those realtors
-     */
-    @Query(value = "SELECT u.* FROM users u WHERE " + ACTIVE_REALTOR_IN_STATE + " ORDER BY u.id DESC",
-        countQuery = "SELECT COUNT(*) FROM users u WHERE " + ACTIVE_REALTOR_IN_STATE, nativeQuery = true)
-    Page<User> findActiveRealtorsLicensedIn(@Param("state") String state, @Param("today") java.time.LocalDate today,
-            Pageable pageable);
 
     /**
      * Whether the user is an active realtor licensed in a state (see {@link #ACTIVE_REALTOR_IN_STATE}).

@@ -21,9 +21,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.geointelli.ai.property.service.advice.ContactRequestExceptionHandler;
 import com.geointelli.ai.property.service.advice.GlobalExceptionHandler;
+import com.geointelli.ai.property.service.dto.ContactProfessionalDTO;
 import com.geointelli.ai.property.service.dto.ContactResponseDTO;
 import com.geointelli.ai.property.service.dto.ContactRequestSubmissionDTO;
 import com.geointelli.ai.property.service.dto.CrmPageDTO;
+import com.geointelli.ai.property.service.dto.ProfessionalMatch;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.service.ContactRequestService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
@@ -59,6 +61,21 @@ class ContactRequestControllerTest {
         mvc.perform(get("/api/contact-requests/professionals")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
         when(contacts.get(7L, 1L)).thenReturn(result());
         mvc.perform(get("/api/contact-requests/1")).andExpect(status().isOk()).andExpect(jsonPath("$.professionalUserId").value(8));
+    }
+    @Test void listsEachProfessionalsMatchForAProperty() throws Exception {
+        when(contacts.professionals(100L, 0, 20)).thenReturn(new CrmPageDTO<>(List.of(
+            new ContactProfessionalDTO(23L, "Ali Ben", "Sunshine Realty LLC", "VERIFIED", "FL", null,
+                ProfessionalMatch.ZIP),
+            new ContactProfessionalDTO(8L, "Omar Diaz", null, "VERIFIED", "FL", null, ProfessionalMatch.STATE)),
+            0, 20, 2, 1));
+        mvc.perform(get("/api/contact-requests/professionals").param("propertyId", "100")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.content[0].id").value(23)).andExpect(jsonPath("$.content[0].match").value("ZIP"))
+            .andExpect(jsonPath("$.content[0].brokerageName").value("Sunshine Realty LLC"))
+            .andExpect(jsonPath("$.content[1].match").value("STATE"));
+        when(contacts.professionals(null, 0, 20)).thenReturn(new CrmPageDTO<>(List.of(
+            new ContactProfessionalDTO(8L, "Omar Diaz", null, "VERIFIED", "FL", null, null)), 0, 20, 1, 1));
+        mvc.perform(get("/api/contact-requests/professionals")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.content[0].match", org.hamcrest.Matchers.nullValue()));
     }
     @ParameterizedTest @ValueSource(strings={"{", "{\"requesterUserId\":8}", "{\"consent\":{}}"})
     void malformedOrForgedBodyCannotReachService(String body) throws Exception {

@@ -28,12 +28,15 @@ import com.geointelli.ai.property.service.dto.ContactResponseDTO;
 import com.geointelli.ai.property.service.dto.ContactRequestEventDTO;
 import com.geointelli.ai.property.service.dto.ContactRequestSubmissionDTO;
 import com.geointelli.ai.property.service.dto.CrmPageDTO;
+import com.geointelli.ai.property.service.dto.ProfessionalMatch;
 import com.geointelli.ai.property.service.dto.PropertyContactRequest;
 import com.geointelli.ai.property.service.entity.ContactRequestOutbox;
 import com.geointelli.ai.property.service.entity.PropertyContact;
 import com.geointelli.ai.property.service.entity.RealtorLicenseVerificationStatus;
 import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.ContactRequestOutboxRepository;
+import com.geointelli.ai.property.service.repository.JdbcProfessionalRankingRepository;
+import com.geointelli.ai.property.service.repository.JdbcProfessionalRankingRepository.RankedRealtor;
 import com.geointelli.ai.property.service.repository.PropertyContactRepository;
 import com.geointelli.ai.property.service.repository.PropertyRepository;
 import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
@@ -54,6 +57,7 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     private final ContactRequestOutboxRepository outbox;
     private final UserRepository users;
     private final PropertyRepository properties;
+    private final JdbcProfessionalRankingRepository ranking;
     private final CrmValidationService validation;
     private final CrmInboundContactService crm;
     private final ObjectMapper json;
@@ -136,31 +140,45 @@ public class ContactRequestServiceImpl implements ContactRequestService {
     public CrmPageDTO<ContactProfessionalDTO> professionals(Long propertyId, int page, int size) {
         Pageable requested = validation.page(page, size);
         Pageable unsorted = PageRequest.of(requested.getPageNumber(), requested.getPageSize());
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        Page<User> result;
-        String state = null;
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
         if (propertyId == null) {
-            result = users.findActiveRealtors(today, unsorted);
-        } else {
-            if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
-            if (!properties.existsById(propertyId))
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
-            // SCRUM-250: a property without a county has no known state, so no realtor can be shown as licensed there
-            state = properties.findStateCode(propertyId).orElse(null);
-            result = state == null ? Page.empty(unsorted) : users.findActiveRealtorsLicensedIn(state, today, unsorted);
+            Page<User> result = users.findActiveRealtors(today, unsorted);
+            Map<Long, ValidRealtorLicense> shown =
+                shownLicenses(result.getContent().stream().map(User::getId).toList(), null, today);
+            return page(result.map(user -> professional(user.getId(), user.getFirstName(), user.getLastName(),
+                shown.get(user.getId()), null)), page, size);
         }
-        Map<Long, ValidRealtorLicense> shown = shownLicenses(result.getContent(), state, today);
-        // The query lists only realtors with a first and a last name, so no placeholder name is needed
-        List<ContactProfessionalDTO> content = result.getContent().stream().map(user -> {
-            ValidRealtorLicense license = shown.get(user.getId());
-            String name = user.getFirstName().trim() + " " + user.getLastName().trim();
-            return new ContactProfessionalDTO(user.getId(), name,
-                license == null ? null : license.brokerageName(),
-                license == null ? null : RealtorLicenseVerificationStatus.VERIFIED.name(),
-                license == null ? null : license.licensingState(),
-                license == null ? null : license.licenseExpirationDate());
-        }).toList();
-        return new CrmPageDTO<>(content, page, size, result.getTotalElements(), result.getTotalPages());
+        if (propertyId <= 0) throw new IllegalArgumentException("propertyId must be a positive number");
+        if (!properties.existsById(propertyId))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Property not found");
+        // a property without a county has no known state, so no realtor can be shown as licensed there
+        String state = properties.findStateCode(propertyId).orElse(null);
+        if (state == null) return page(Page.<ContactProfessionalDTO>empty(unsorted), page, size);
+        // service area first (ZIP, COUNTY, STATE), then answered share, closed deals and ID
+        Page<RankedRealtor> ranked = ranking.rank(propertyId, state, now, unsorted);
+        Map<Long, ValidRealtorLicense> shown =
+            shownLicenses(ranked.getContent().stream().map(RankedRealtor::id).toList(), state, today);
+        return page(ranked.map(r -> professional(r.id(), r.firstName(), r.lastName(), shown.get(r.id()),
+            r.match())), page, size);
+    }
+
+    /**
+     * One row of the list. Both queries list only realtors with a first and a last name, so no placeholder name is
+     * needed; the license fields stay null if the license stopped being valid between the two reads.
+     */
+    private static ContactProfessionalDTO professional(Long id, String firstName, String lastName,
+            ValidRealtorLicense license, ProfessionalMatch match) {
+        return new ContactProfessionalDTO(id, firstName.trim() + " " + lastName.trim(),
+            license == null ? null : license.brokerageName(),
+            license == null ? null : RealtorLicenseVerificationStatus.VERIFIED.name(),
+            license == null ? null : license.licensingState(),
+            license == null ? null : license.licenseExpirationDate(),
+            match);
+    }
+
+    private static CrmPageDTO<ContactProfessionalDTO> page(Page<ContactProfessionalDTO> result, int page, int size) {
+        return new CrmPageDTO<>(result.getContent(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /**
@@ -168,14 +186,13 @@ public class ContactRequestServiceImpl implements ContactRequestService {
      * the valid verified license of that state; without, the valid verified license that lasts longest (no
      * expiration date first, then the latest date), the newest submission winning a tie.
      */
-    private Map<Long, ValidRealtorLicense> shownLicenses(List<User> realtors, String state, LocalDate today) {
-        if (realtors.isEmpty()) return Map.of();
+    private Map<Long, ValidRealtorLicense> shownLicenses(List<Long> realtorIds, String state, LocalDate today) {
+        if (realtorIds.isEmpty()) return Map.of();
         Comparator<ValidRealtorLicense> lastsLongest = Comparator
             .comparing(ValidRealtorLicense::licenseExpirationDate,
                 Comparator.nullsLast(Comparator.<LocalDate>naturalOrder()))
             .thenComparing(ValidRealtorLicense::id);
-        return licenses.findValidLicenses(realtors.stream().map(User::getId).toList(),
-                RealtorLicenseVerificationStatus.VERIFIED, today).stream()
+        return licenses.findValidLicenses(realtorIds, RealtorLicenseVerificationStatus.VERIFIED, today).stream()
             .filter(license -> state == null || state.equals(license.licensingState()))
             .collect(Collectors.toMap(ValidRealtorLicense::userId, Function.identity(),
                 (a, b) -> lastsLongest.compare(a, b) >= 0 ? a : b));
