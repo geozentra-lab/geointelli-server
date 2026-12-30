@@ -72,7 +72,8 @@ class ReferenceLayerDatabaseTest {
         ObjectMapper mapper = new ObjectMapper();
         return new MapLayerServiceImpl(mock(ParcelRepository.class), mock(GeometryMapper.class),
                 mock(LocationService.class), new JdbcBoundaryLayerReader(template, mapper),
-                new JdbcReferenceLayerReader(template, mapper));
+                new JdbcReferenceLayerReader(template, mapper),
+                mock(com.geointelli.ai.property.service.repository.MapOverlayLayerReader.class));
     }
 
     private static String box(double minLng, double minLat, double maxLng, double maxLat) {

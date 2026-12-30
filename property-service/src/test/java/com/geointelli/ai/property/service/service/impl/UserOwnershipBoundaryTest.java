@@ -33,6 +33,7 @@ import com.geointelli.ai.property.service.mapper.AlertRuleMapper;
 import com.geointelli.ai.property.service.mapper.FinancialRecordMapper;
 import com.geointelli.ai.property.service.mapper.PortfolioMapper;
 import com.geointelli.ai.property.service.mapper.ScenarioMapper;
+import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
 import com.geointelli.ai.property.service.repository.AlertRuleRepository;
 import com.geointelli.ai.property.service.repository.ContactRequestOutboxRepository;
 import com.geointelli.ai.property.service.repository.HoldingFinancialRecordRepository;
@@ -49,6 +50,7 @@ import com.geointelli.ai.property.service.service.AlertEvaluationScheduleService
 import com.geointelli.ai.property.service.service.CrmInboundContactService;
 import com.geointelli.ai.property.service.service.CrmValidationService;
 import com.geointelli.ai.property.service.service.CurrentUserService;
+import com.geointelli.ai.property.service.service.LenderOrganizationService;
 import com.geointelli.ai.property.service.service.OnboardingService;
 import com.geointelli.ai.property.service.service.PropertySearchService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -92,10 +94,11 @@ class UserOwnershipBoundaryTest {
     private final ContactRequestServiceImpl contactService = new ContactRequestServiceImpl(contacts,
             mock(ContactRequestOutboxRepository.class), mock(UserRepository.class), properties,
             mock(JdbcProfessionalRankingRepository.class),
-            mock(CrmValidationService.class), mock(CrmInboundContactService.class), new ObjectMapper());
+            mock(CrmValidationService.class), mock(CrmInboundContactService.class), new ObjectMapper(),
+            mock(RealtorLicenseVerificationRepository.class));
     private final RoleRequestServiceImpl roleRequestService = new RoleRequestServiceImpl(roleRequests,
             mock(UserRepository.class), current, mock(RoleGrantService.class), mock(OnboardingProperties.class),
-            mock(OnboardingService.class));
+            mock(OnboardingService.class), mock(LenderOrganizationService.class));
 
     @BeforeEach
     void signedInAsUser7() {

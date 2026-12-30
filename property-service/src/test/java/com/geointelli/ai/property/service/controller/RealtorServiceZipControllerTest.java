@@ -28,10 +28,16 @@ import com.geointelli.ai.property.service.advice.GlobalExceptionHandler;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsDTO;
 import com.geointelli.ai.property.service.dto.RealtorServiceZipsRequest;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionDTO;
+import com.geointelli.ai.property.service.dto.ServiceZipSuggestionsDTO;
 import com.geointelli.ai.property.service.dto.SkippedServiceZipDTO;
+import com.geointelli.ai.property.service.enums.ServiceZipSuggestionSource;
 import com.geointelli.ai.property.service.service.RealtorServiceZipService;
 
-/** SCRUM-251: binding of GET and PUT /api/realtors/me/service-zips and their 400 and 409 answers. */
+/**
+ * Binding of GET and PUT /api/realtors/me/service-zips, their 400 and 409 answers, and GET
+ * /api/realtors/me/service-zips/suggestions.
+ */
 class RealtorServiceZipControllerTest {
     private static final String URL = "/api/realtors/me/service-zips";
 
@@ -86,5 +92,21 @@ class RealtorServiceZipControllerTest {
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "no license")).when(service).replaceMine(any());
         mvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"zips\":[\"33101\"]}"))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("no license"));
+    }
+
+    @Test
+    void suggestionsAnswerTheList() throws Exception {
+        when(service.suggestMine()).thenReturn(new ServiceZipSuggestionsDTO(List.of(new ServiceZipSuggestionDTO(
+                "33131", "FL", List.of("Miami-Dade"), ServiceZipSuggestionSource.DEAL, 42,
+                "Deal: Brickell condo sale")), 1, 50));
+        mvc.perform(get(URL + "/suggestions")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.suggestions[0].zip").value("33131"))
+            .andExpect(jsonPath("$.suggestions[0].stateCode").value("FL"))
+            .andExpect(jsonPath("$.suggestions[0].counties[0]").value("Miami-Dade"))
+            .andExpect(jsonPath("$.suggestions[0].source").value("DEAL"))
+            .andExpect(jsonPath("$.suggestions[0].sourceId").value(42))
+            .andExpect(jsonPath("$.suggestions[0].reason").value("Deal: Brickell condo sale"))
+            .andExpect(jsonPath("$.count").value(1))
+            .andExpect(jsonPath("$.limit").value(50));
     }
 }

@@ -64,13 +64,16 @@ class ContactRequestControllerTest {
     }
     @Test void listsEachProfessionalsMatchForAProperty() throws Exception {
         when(contacts.professionals(100L, 0, 20)).thenReturn(new CrmPageDTO<>(List.of(
-            new ContactProfessionalDTO(23L, "Ali Ben", ProfessionalMatch.ZIP),
-            new ContactProfessionalDTO(8L, "Realtor", ProfessionalMatch.STATE)), 0, 20, 2, 1));
+            new ContactProfessionalDTO(23L, "Ali Ben", "Sunshine Realty LLC", "VERIFIED", "FL", null,
+                ProfessionalMatch.ZIP),
+            new ContactProfessionalDTO(8L, "Omar Diaz", null, "VERIFIED", "FL", null, ProfessionalMatch.STATE)),
+            0, 20, 2, 1));
         mvc.perform(get("/api/contact-requests/professionals").param("propertyId", "100")).andExpect(status().isOk())
             .andExpect(jsonPath("$.content[0].id").value(23)).andExpect(jsonPath("$.content[0].match").value("ZIP"))
+            .andExpect(jsonPath("$.content[0].brokerageName").value("Sunshine Realty LLC"))
             .andExpect(jsonPath("$.content[1].match").value("STATE"));
         when(contacts.professionals(null, 0, 20)).thenReturn(new CrmPageDTO<>(List.of(
-            new ContactProfessionalDTO(8L, "Realtor", null)), 0, 20, 1, 1));
+            new ContactProfessionalDTO(8L, "Omar Diaz", null, "VERIFIED", "FL", null, null)), 0, 20, 1, 1));
         mvc.perform(get("/api/contact-requests/professionals")).andExpect(status().isOk())
             .andExpect(jsonPath("$.content[0].match", org.hamcrest.Matchers.nullValue()));
     }

@@ -8,14 +8,18 @@ Without `propertyId` nothing changes: every active realtor, newest ID first, wit
 
 ## Response
 
-Each realtor now carries `match`, its group, so the frontend can label it:
+Each realtor now carries `match`, its group, so the frontend can label it. The other fields (the name and the
+license shown) are described in [onboarding-role-grants.md](onboarding-role-grants.md).
 
 ```json
 {
   "content": [
-    { "id": 23, "name": "Ali Ben", "match": "ZIP" },
-    { "id": 22, "name": "Sara Kay", "match": "COUNTY" },
-    { "id": 8, "name": "Omar Diaz", "match": "STATE" }
+    { "id": 23, "name": "Ali Ben", "brokerageName": "Sunshine Realty LLC", "licenseStatus": "VERIFIED",
+      "licensingState": "FL", "licenseExpirationDate": "2030-03-31", "match": "ZIP" },
+    { "id": 22, "name": "Sara Kay", "brokerageName": null, "licenseStatus": "VERIFIED",
+      "licensingState": "FL", "licenseExpirationDate": null, "match": "COUNTY" },
+    { "id": 8, "name": "Omar Diaz", "brokerageName": "Gulf Homes", "licenseStatus": "VERIFIED",
+      "licensingState": "FL", "licenseExpirationDate": "2027-06-30", "match": "STATE" }
   ],
   "page": 0, "size": 20, "totalElements": 3, "totalPages": 1
 }

@@ -16,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
@@ -792,6 +794,55 @@ class IngestionLaunchServiceImplTest {
             var busy = assertThrows(ResponseStatusException.class,
                 () -> service.startRecordedSalePrices(month, month, null));
             assertEquals(HttpStatus.CONFLICT, busy.getStatusCode());
+            verify(jobService, never()).create(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Starting map overlay reference loads")
+    class StartMapOverlayReference {
+        private static final LocalDate DOWNLOADED = LocalDate.of(2026, 12, 20);
+
+        /** A file with the dataset's columns and one row whose {@code column} holds {@code value}. */
+        private InputSource file(IngestionDataset dataset, String column, String value) throws Exception {
+            List<String> headers = dataset.getRequiredHeaders();
+            String row = String.join(",", headers.stream().map(h -> h.equals(column) ? value : "x").toList());
+            String name = dataset.getPathSegment() + ".csv";
+            Files.writeString(staging.resolve(name), String.join(",", headers) + "\n" + row + "\n");
+            return service.staged(name, name);
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "PLACE_CRIME_RATES,place_geoid,1245000,1304000", "BUILDING_PERMITS,state_fips,12,13",
+            "DEVELOPMENT_PERMITS,county_fips5,12086,13121", "TRANSIT_STOPS,county_fips5,12086,13121",
+            "TRANSIT_ROUTES,county_fips5,12086,13121" })
+        @DisplayName("Each overlay file is checked against the state by its own column: Florida is queued, Georgia is "
+            + "refused before anything is stored")
+        void eachFileCheckedByItsStateColumn(IngestionDataset dataset, String column, String florida, String georgia)
+                throws Exception {
+            when(scopes.hasTable(ReferenceDataSql.targetTable(dataset))).thenReturn(true);
+            InputSource ofGeorgia = file(dataset, column, georgia);
+
+            var refused = assertThrows(IllegalArgumentException.class,
+                () -> service.startReference(dataset, null, "FL", ofGeorgia, DOWNLOADED, null));
+            assertEquals("The file " + dataset.getPathSegment() + ".csv is for " + georgia + ", not the state 12",
+                refused.getMessage());
+            verify(store, never()).store(any(), any(), any(), anyLong());
+
+            service.startReference(dataset, null, "FL", file(dataset, column, florida), DOWNLOADED, "admin-1");
+            assertEquals(dataset, createdJob().getDataset());
+        }
+
+        @Test
+        @DisplayName("When migration V76 is not applied, then an overlay load is refused with 409 naming it")
+        void whenTableMissing_thenConflict() throws Exception {
+            InputSource stops = file(IngestionDataset.TRANSIT_STOPS, "county_fips5", "12086");
+
+            var missing = assertThrows(ResponseStatusException.class, () -> service.startReference(
+                IngestionDataset.TRANSIT_STOPS, null, "FL", stops, DOWNLOADED, null));
+            assertEquals(HttpStatus.CONFLICT, missing.getStatusCode());
+            assertTrue(missing.getReason().contains("transit_stops is missing: apply migration V76 first"),
+                missing.getReason());
             verify(jobService, never()).create(any());
         }
     }

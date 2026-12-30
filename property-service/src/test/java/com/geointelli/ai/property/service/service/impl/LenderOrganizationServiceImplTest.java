@@ -23,6 +23,7 @@ import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.dto.LenderMemberDTO;
+import com.geointelli.ai.property.service.dto.LenderOrganizationDTO;
 import com.geointelli.ai.property.service.entity.LenderOrganization;
 import com.geointelli.ai.property.service.entity.LenderOrganizationMember;
 import com.geointelli.ai.property.service.entity.User;
@@ -227,5 +228,41 @@ class LenderOrganizationServiceImplTest {
 
         assertThat(service.members(7L, 3L))
             .containsExactly(new LenderMemberDTO(7L, "owner@bank.example", "Olga", "Owner", true));
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: a granted lender without an organization gets the one named in the request, owned by them")
+    void grantedLenderGetsTheNamedOrganization() {
+        when(organizations.existsByOwnerUserId(96L)).thenReturn(false);
+        when(organizations.saveAndFlush(any())).thenAnswer(call -> {
+            LenderOrganization organization = call.getArgument(0);
+            organization.setId(12L);
+            return organization;
+        });
+
+        var created = service.createForGrantedLender(96L, "  Sunshine Lending ");
+
+        assertThat(created).contains(new LenderOrganizationDTO(12L, "Sunshine Lending", 96L));
+        ArgumentCaptor<LenderOrganization> saved = ArgumentCaptor.forClass(LenderOrganization.class);
+        verify(organizations).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getName()).isEqualTo("Sunshine Lending");
+        assertThat(saved.getValue().getOwnerUserId()).isEqualTo(96L);
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: nothing is created when the lender already owns an organization")
+    void ownerKeepsTheirOrganization() {
+        when(organizations.existsByOwnerUserId(7L)).thenReturn(true);
+
+        assertThat(service.createForGrantedLender(7L, "Second Bank")).isEmpty();
+        verify(organizations, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("SCRUM-241: a request without a name creates nothing and reads nothing")
+    void noNameNoOrganization() {
+        assertThat(service.createForGrantedLender(96L, null)).isEmpty();
+        assertThat(service.createForGrantedLender(96L, "   ")).isEmpty();
+        verifyNoInteractions(organizations);
     }
 }

@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "SCRUM-251 Realtor service ZIPs",
-    "description": "GET and PUT /api/realtors/me/service-zips (docs/realtor-service-zips.md). Accounts: realtor_a has a VERIFIED license in home_state, realtor_b only in another state, user_a no professional role, admin the admin role. The default ZIP and county values are local Florida data: Lafayette (3 ZIPs) and Gilchrist (5 ZIPs) share 32008, so with zip_a the list has 8 ZIPs; county 1 (Miami-Dade) has 81. Folders 4 and 5 need a database step before them (see their descriptions); skip them elsewhere.",
+    "name": "SCRUM-251 / SCRUM-253 Realtor service ZIPs and suggestions",
+    "description": "GET and PUT /api/realtors/me/service-zips and GET .../suggestions (SCRUM-253) (docs/realtor-service-zips.md). Accounts: realtor_a has a VERIFIED license in home_state, realtor_b only in another state, user_a no professional role, admin the admin role. The default ZIP and county values are local Florida data: Lafayette (3 ZIPs) and Gilchrist (5 ZIPs) share 32008, so with zip_a the list has 8 ZIPs; county 1 (Miami-Dade) has 81. Folders 4 and 5 need a database step before them (see their descriptions); skip them elsewhere.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -1173,7 +1173,301 @@
       ]
     },
     {
-      "name": "6. Clean up",
+      "name": "6. Suggestions (SCRUM-253)",
+      "description": "GET /api/realtors/me/service-zips/suggestions: the ZIPs of my deals' properties (newest first), then the ZIP areas of my target counties, then the ZIPs of my leads' properties; only licensed states, never a stored ZIP, each ZIP once, at most 50, nothing stored. What realtor_a gets depends on their deals, profile target counties and leads; with none the list is empty and the two requests that use a suggestion are skipped.",
+      "item": [
+        {
+          "name": "GET suggestions without a token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET suggestions as a normal user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_user_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET suggestions as an admin",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_admin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT an empty body (start from an empty list)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('list empty', function () { pm.expect(pm.response.json().count).to.eql(0); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET suggestions (realtor_a)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test('count and limit', function () { pm.expect(b.count).to.eql(b.suggestions.length); pm.expect(b.limit).to.eql(50); pm.expect(b.count).to.be.at.most(50); });",
+                  "pm.test('each ZIP once', function () { const z = b.suggestions.map(s => s.zip); pm.expect(new Set(z).size).to.eql(z.length); });",
+                  "const rank = { DEAL: 0, TARGET_COUNTY: 1, LEAD: 2 };",
+                  "pm.test('deals, then target counties, then leads', function () { const r = b.suggestions.map(s => rank[s.source]); r.forEach(x => pm.expect(x).to.be.a('number')); pm.expect(r).to.eql([...r].sort((x, y) => x - y)); });",
+                  "pm.test('every suggestion has its fields', function () { b.suggestions.forEach(s => { pm.expect(s.zip).to.match(/^[0-9]{5}$/); pm.expect(s.stateCode).to.match(/^[A-Z]{2}$/); pm.expect(s.counties).to.be.an('array'); pm.expect(s.sourceId).to.be.a('number'); pm.expect(s.reason).to.match(/^(Deal|Target county|Lead): /); }); });",
+                  "pm.test('only ZIPs of the licensed state', function () { b.suggestions.forEach(s => pm.expect(s.stateCode).to.eql(pm.variables.get('home_state'))); });",
+                  "pm.collectionVariables.set('suggested_zip', b.count ? b.suggestions[0].zip : '');",
+                  "if (!b.count) console.log('realtor_a has no deal, target county or lead with a ZIP: add a target county in the profile or a deal to see suggestions; the next two requests are skipped');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT the first suggestion",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/realtors/me/service-zips",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zips\": [\"{{suggested_zip}}\"]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('suggested_zip')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('stored', function () { pm.expect(pm.response.json().zips.map(z => z.zip)).to.include(pm.variables.get('suggested_zip')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET suggestions: the stored ZIP is no longer suggested, nothing else stored",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_a}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('suggested_zip')) pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test('the stored ZIP is left out', function () { pm.expect(b.suggestions.map(s => s.zip)).to.not.include(pm.variables.get('suggested_zip')); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET suggestions (realtor_b, licensed in another state only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/realtors/me/service-zips/suggestions",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token_realtor_b}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+                  "const b = pm.response.json();",
+                  "pm.test('count and limit', function () { pm.expect(b.count).to.eql(b.suggestions.length); pm.expect(b.limit).to.eql(50); pm.expect(b.count).to.be.at.most(50); });",
+                  "pm.test('each ZIP once', function () { const z = b.suggestions.map(s => s.zip); pm.expect(new Set(z).size).to.eql(z.length); });",
+                  "const rank = { DEAL: 0, TARGET_COUNTY: 1, LEAD: 2 };",
+                  "pm.test('deals, then target counties, then leads', function () { const r = b.suggestions.map(s => rank[s.source]); r.forEach(x => pm.expect(x).to.be.a('number')); pm.expect(r).to.eql([...r].sort((x, y) => x - y)); });",
+                  "pm.test('every suggestion has its fields', function () { b.suggestions.forEach(s => { pm.expect(s.zip).to.match(/^[0-9]{5}$/); pm.expect(s.stateCode).to.match(/^[A-Z]{2}$/); pm.expect(s.counties).to.be.an('array'); pm.expect(s.sourceId).to.be.a('number'); pm.expect(s.reason).to.match(/^(Deal|Target county|Lead): /); }); });",
+                  "pm.test('no ZIP of home_state, where realtor_b holds no license', function () { b.suggestions.forEach(s => pm.expect(s.stateCode).to.not.eql(pm.variables.get('home_state'))); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Clean up",
       "description": "",
       "item": [
         {
@@ -1339,6 +1633,10 @@
     },
     {
       "key": "stored_zips",
+      "value": ""
+    },
+    {
+      "key": "suggested_zip",
       "value": ""
     }
   ]
