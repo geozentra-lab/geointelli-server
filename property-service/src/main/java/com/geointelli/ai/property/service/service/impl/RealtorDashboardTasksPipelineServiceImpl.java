@@ -100,7 +100,8 @@ public class RealtorDashboardTasksPipelineServiceImpl implements RealtorDashboar
             new TaskSummary(summary.total(), summary.open(), summary.inProgress(), summary.completed(),
                 summary.cancelled(), summary.overdue()),
             new DueWindow(days, now, to), dueSoonCount, overdue, dueSoon));
-        card.setPipeline(new PipelineSection(pipeline.total(), openDeals, byStage));
+        card.setPipeline(new PipelineSection(pipeline.total(), openDeals, byStage, pipeline.openPipelineValue(),
+            pipeline.openDealsWithoutPrice()));
         return card;
     }
 

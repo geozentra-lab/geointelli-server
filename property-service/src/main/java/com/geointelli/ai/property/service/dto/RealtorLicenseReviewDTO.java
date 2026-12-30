@@ -24,6 +24,8 @@ import com.geointelli.ai.property.service.entity.RealtorLicenseVerificationStatu
  * @param status                PENDING_REVIEW, VERIFIED or REJECTED
  * @param decisionMethod        MANUAL or AUTOMATIC once decided, null while pending
  * @param reviewedByUserId      admin who decided (MANUAL), null while pending or when AUTOMATIC
+ * @param reviewedByEmail       account e-mail of that admin (SCRUM-239), null when reviewedByUserId is null or the
+ *                              account has none
  * @param decidedAt             when the decision was recorded, null while pending
  * @param registrySource        registry the decision was checked against, null while pending
  * @param rejectionReason       applicant-visible reason, only when REJECTED
@@ -36,7 +38,7 @@ import com.geointelli.ai.property.service.entity.RealtorLicenseVerificationStatu
 public record RealtorLicenseReviewDTO(Long id, Long applicantUserId, String applicantEmail,
         String licenseHolderName, String licensingState, String licenseNumber, LocalDate licenseExpirationDate,
         String brokerageName, String workEmail, RealtorLicenseVerificationStatus status,
-        RealtorLicenseDecisionMethod decisionMethod, Long reviewedByUserId, Instant decidedAt, String registrySource,
-        String rejectionReason, RealtorLicenseAutoCheckResult autoCheckResult, Instant autoCheckedAt,
-        String autoCheckSource, String autoCheckNote, Instant submittedAt) {
+        RealtorLicenseDecisionMethod decisionMethod, Long reviewedByUserId, String reviewedByEmail, Instant decidedAt,
+        String registrySource, String rejectionReason, RealtorLicenseAutoCheckResult autoCheckResult,
+        Instant autoCheckedAt, String autoCheckSource, String autoCheckNote, Instant submittedAt) {
 }

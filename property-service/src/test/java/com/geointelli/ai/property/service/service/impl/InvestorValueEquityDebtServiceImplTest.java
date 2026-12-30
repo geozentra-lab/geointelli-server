@@ -163,7 +163,7 @@ public class InvestorValueEquityDebtServiceImplTest {
             assertEquals(LocalDate.of(2026, 10, 20), card.getNewestValuationDate());
             assertEquals(LocalDateTime.of(2026, 11, 4, 9, 0), card.getHoldingsUpdatedAt());
             assertEquals(List.of("APPRAISAL", "AVM"), card.getValuationSources());
-            assertEquals(InvestorValueEquityDebtServiceImpl.VALUATION_SUPPORTED, card.getValuationSource());
+            assertEquals("SUPPORTED_VALUATION_SERVICE", card.getValuationSource());
             assertEquals("OWNER_REPORTED_FINANCING", card.getDebtSource());
         }
 
@@ -206,7 +206,9 @@ public class InvestorValueEquityDebtServiceImplTest {
             assertMetric(card.getDebt(), "COMPLETE", "0.00", "0.00", 1, 1);
             assertMetric(card.getEquity(), "UNAVAILABLE", null, "0.00", 0, 1);
             assertEquals(new BigDecimal("0.00"), card.getValueCoveragePercent());
-            assertEquals(InvestorValueEquityDebtServiceImpl.VALUATION_UNAVAILABLE, card.getValuationSource());
+            assertEquals("UNAVAILABLE", card.getValuationSource());
+            assertEquals("Based on available estimates and your ownership share.", card.getNote());
+            assertFalse(card.getNote().contains("SCRUM"));
             assertTrue(card.getValuationSources().isEmpty());
         }
 

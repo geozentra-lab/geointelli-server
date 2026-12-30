@@ -116,6 +116,7 @@ again; the rejected row stays as history and appears in this list with its decis
   "status": "VERIFIED",
   "decisionMethod": "MANUAL",
   "reviewedByUserId": 3,
+  "reviewedByEmail": "admin@example.test",
   "decidedAt": "2026-11-16T10:15:30.123456Z",
   "registrySource": "Florida DBPR licensee search",
   "rejectionReason": null,
@@ -128,7 +129,10 @@ again; the rejected row stays as history and appears in this list with its decis
 ```
 
 `applicantEmail` is the account e-mail of the applicant (null if the account has none), distinct from
-the submitted `workEmail`. The `autoCheck*` fields are always null today; they are reserved for a future
+the submitted `workEmail`. `reviewedByEmail` (SCRUM-239) is the account e-mail of the admin in
+`reviewedByUserId`, so the admin pages can show who decided; it is null while pending, for an automatic
+decision or when that account has no e-mail. The list reads the e-mails of applicants and reviewers of a
+whole page in one query. The `autoCheck*` fields are always null today; they are reserved for a future
 automatic registry check and shown so an admin would see its finding when it exists.
 
 Since SCRUM-252 a submission can come from any U.S. state, DC or territory. No state has an automatic
@@ -170,15 +174,15 @@ the collection is self-contained; run it on users A and B who have no pending or
 | 02 | GET list as user A (no admin role) | 403 |
 | 03 | POST user A submits a license (SCRUM-200) | 201, id saved as `submissionA` |
 | 04 | GET list `status=PENDING_REVIEW` as admin | 200, contains `submissionA` with `applicantUserId` and `applicantEmail` |
-| 05 | GET detail of `submissionA` | 200, status PENDING_REVIEW, decision fields null |
+| 05 | GET detail of `submissionA` | 200, status PENDING_REVIEW, decision fields null (also `reviewedByEmail`) |
 | 06 | POST approve without `registrySource` | 400 |
 | 07 | POST reject without `rejectionReason` | 400 |
-| 08 | POST approve `submissionA` | 200, VERIFIED, MANUAL, `reviewedByUserId` and `decidedAt` set |
+| 08 | POST approve `submissionA` | 200, VERIFIED, MANUAL, `reviewedByUserId`, `reviewedByEmail` (the admin's account e-mail) and `decidedAt` set |
 | 09 | POST approve `submissionA` again | 409 |
 | 10 | GET /api/users/me as user A | 200, `realtorLicenseStatus` = VERIFIED |
 | 11 | POST user B submits a license (SCRUM-200) | 201, id saved as `submissionB` |
-| 12 | POST reject `submissionB` with reason | 200, REJECTED, reason stored |
-| 13 | GET /api/users/me/realtor-license as user B | 200, REJECTED with the same reason |
+| 12 | POST reject `submissionB` with reason | 200, REJECTED, reason stored, same `reviewedByUserId` and `reviewedByEmail` as 08 |
+| 13 | GET /api/users/me/realtor-license as user B | 200, REJECTED with the same reason, no `reviewedByUserId` or `reviewedByEmail` |
 | 14 | POST user B submits again (SCRUM-200) | 201, new id |
 | 15 | GET list `status=VERIFIED` as admin | 200, contains `submissionA`, not `submissionB` |
 | 16 | GET detail of id 999999 | 404 |
