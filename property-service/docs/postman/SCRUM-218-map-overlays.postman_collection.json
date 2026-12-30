@@ -1,0 +1,1426 @@
+{
+  "info": {
+    "_postman_id": "3f723ef8-0c8e-5b03-a24d-ea2a25142455",
+    "name": "SCRUM-218 Map overlays (crime, building permits, development permits, transit)",
+    "description": "Manual checks of the five map overlay layers: the five imports through the reference-data job, the catalogue, each layer in a Miami box, the order and properties of the features, a box outside the data, invalid filters, and a re-import without duplicates. Run in order. Set password and adminPassword. Needs V76 applied, the Florida places (SCRUM-209) and the Miami-Dade properties and parcels loaded; the files are relative to INGESTION_STAGING_DIRECTORY. outsideBox is in a state without data (Atlanta). Contract: docs/map-overlay-reference-data.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Token for a normal user (Keycloak password grant)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{user}}"
+            },
+            {
+              "key": "password",
+              "value": "{{password}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('userToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Token for an admin",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "url": {
+          "raw": "{{keycloakUrl}}/protocol/openid-connect/token",
+          "host": [
+            "{{keycloakUrl}}"
+          ],
+          "path": [
+            "protocol",
+            "openid-connect",
+            "token"
+          ]
+        },
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "client_id",
+              "value": "{{clientId}}"
+            },
+            {
+              "key": "grant_type",
+              "value": "password"
+            },
+            {
+              "key": "username",
+              "value": "{{adminUser}}"
+            },
+            {
+              "key": "password",
+              "value": "{{adminPassword}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Import: city crime file sent for the wrong state (400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/place-crime-rates?stagedFile={{crimeFile}}&sourceState=GA&downloadedOn={{crimeDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "place-crime-rates"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{crimeFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "GA"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{crimeDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"not the state 13\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Import: city crime 2024 (202, job queued)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/place-crime-rates?stagedFile={{crimeFile}}&sourceState=FL&downloadedOn={{crimeDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "place-crime-rates"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{crimeFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{crimeDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Import: city crime job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Import: Census permits per county (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/building-permits?stagedFile={{permitsCountyFile}}&sourceState=FL&downloadedOn={{permitsDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "building-permits"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{permitsCountyFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{permitsDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Import: county permits job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Import: Census permits per city (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/building-permits?stagedFile={{permitsPlaceFile}}&sourceState=FL&downloadedOn={{permitsDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "building-permits"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{permitsPlaceFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{permitsDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Import: city permits job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Import: Miami-Dade new-construction permits (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/development-permits?stagedFile={{developmentFile}}&sourceState=FL&downloadedOn={{developmentDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "development-permits"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{developmentFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{developmentDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Import: development permits job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 Import: Miami-Dade transit stops (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/transit-stops?stagedFile={{stopsFile}}&sourceState=FL&downloadedOn={{transitDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "transit-stops"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{stopsFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{transitDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 Import: transit stops job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 Import: Miami-Dade transit lines (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/transit-routes?stagedFile={{routesFile}}&sourceState=FL&downloadedOn={{transitDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "transit-routes"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{routesFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{transitDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 Import: transit lines job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 Catalogue lists the five overlay layers with Miami-Dade",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const byId = Object.fromEntries(pm.response.json().map(l => [l.id, l]));",
+              "['crime', 'building-permits', 'development-permits', 'transit-stops', 'transit-routes'].forEach(id => pm.test(id + ' is listed with data', () => { pm.expect(byId).to.have.property(id); pm.expect(byId[id].featureCount).to.be.at.least(1); }));",
+              "pm.test('transit covers Miami-Dade', () => pm.expect(byId['transit-stops'].coverage).to.include('Miami-Dade, FL'));",
+              "pm.collectionVariables.set('stopsCount', byId['transit-stops'].featureCount);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "17 Crime in a Miami box: county score and city rates (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/crime/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "crime",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json(); const county = r.features.filter(f => f.properties.level === 'COUNTY'); const city = r.features.filter(f => f.properties.level === 'CITY');",
+              "pm.test('both levels, outlines', () => { pm.expect(county.length).to.be.at.least(1); pm.expect(city.length).to.be.at.least(1); r.features.forEach(f => pm.expect(['Polygon', 'MultiPolygon']).to.include(f.geometry.type)); });",
+              "pm.test('counties come first', () => { const levels = r.features.map(f => f.properties.level); pm.expect(levels.lastIndexOf('COUNTY')).to.be.below(levels.indexOf('CITY')); });",
+              "pm.test('city rate with its year, months and source', () => city.forEach(f => { ['incidentsPer1000', 'incidents', 'population', 'monthsReported', 'year', 'source'].forEach(k => pm.expect(f.properties).to.have.property(k)); }));",
+              "pm.test('Miami shows a full year', () => { const m = city.find(f => f.properties.name === 'Miami'); pm.expect(m, 'Miami city').to.not.eql(undefined); pm.expect(m.properties.monthsReported).to.eql(12); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "18 Crime filtered by county (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/crime/features?bbox={{miamiBox}}&county={{miamiCounty}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "crime",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "county",
+              "value": "{{miamiCounty}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('only Miami-Dade', () => pm.response.json().features.forEach(f => pm.expect(f.properties.county).to.eql(pm.collectionVariables.get('miamiCounty'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "19 Building permits: the newest 12 months (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/building-permits/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "building-permits",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('features with units, value and months', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.properties.months).to.be.within(1, 12); pm.expect(f.properties).to.have.property('unitsAuthorized'); pm.expect(f.properties).to.have.property('constructionValue'); pm.expect(f.properties).to.have.property('estimatedMonths'); pm.expect(f.properties.periodStart <= f.properties.periodEnd).to.be.true; }); });",
+              "pm.test('Miami-Dade county row', () => pm.expect(r.features.some(f => f.properties.level === 'COUNTY' && f.properties.county === '12086')).to.be.true);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "20 Development permits: points, newest first, no names (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/development-permits/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "development-permits",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('points of new permits', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.geometry.type).to.eql('Point'); pm.expect(f.properties).to.have.property('permitNumber'); pm.expect(f.properties).to.have.property('propertyId'); }); });",
+              "pm.test('newest issued first', () => { const d = r.features.map(f => f.properties.issuedOn); pm.expect(d).to.eql([...d].sort().reverse()); });",
+              "pm.test('no owner, contractor or architect', () => r.features.forEach(f => Object.keys(f.properties).forEach(k => pm.expect(k.toLowerCase()).to.not.match(/owner|contractor|architect/))));",
+              "pm.test('at most 500', () => pm.expect(r.count).to.be.at.most(500));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "21 Transit stops near Brickell: rail first, active only (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/transit-stops/features?bbox={{brickellBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "transit-stops",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{brickellBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json(); const modes = r.features.map(f => f.properties.mode);",
+              "pm.test('points with a mode and a name', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => { pm.expect(f.geometry.type).to.eql('Point'); pm.expect(['BUS', 'METRORAIL', 'METROMOVER', 'COMMUTER_RAIL']).to.include(f.properties.mode); pm.expect(f.properties.name).to.be.a('string'); }); });",
+              "pm.test('Metrorail and Metromover stations in the box', () => { pm.expect(modes).to.include('METRORAIL'); pm.expect(modes).to.include('METROMOVER'); });",
+              "pm.test('rail before bus', () => { const firstBus = modes.indexOf('BUS'); if (firstBus >= 0) pm.expect(modes.slice(firstBus).every(m => m === 'BUS')).to.be.true; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "22 Transit lines in a Miami box: rail first (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/transit-routes/features?bbox={{miamiBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "transit-routes",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json(); const modes = r.features.map(f => f.properties.mode);",
+              "pm.test('lines', () => { pm.expect(r.count).to.be.at.least(1); r.features.forEach(f => pm.expect(['LineString', 'MultiLineString']).to.include(f.geometry.type)); });",
+              "pm.test('Metrorail drawn, rail before bus', () => { pm.expect(modes).to.include('METRORAIL'); const firstBus = modes.indexOf('BUS'); if (firstBus >= 0) pm.expect(modes.slice(firstBus).every(m => m === 'BUS')).to.be.true; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "23 Transit stops outside the data (Atlanta): empty with a message (200)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/transit-stops/features?bbox={{outsideBox}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "transit-stops",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{outsideBox}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('no feature, no coverage, message names Miami-Dade', () => { pm.expect(r.features).to.eql([]); pm.expect(r.coverage).to.eql([]); pm.expect(r.message).to.include('the layer covers Miami-Dade, FL'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "24 state on an overlay layer (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/transit-stops/features?bbox={{miamiBox}}&state=FL",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "transit-stops",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "state",
+              "value": "FL"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"state is not supported for the transit-stops layer\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "25 incorporated on the crime layer (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/crime/features?bbox={{miamiBox}}&incorporated=true",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "crime",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "incorporated",
+              "value": "true"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"cities layer only\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "26 County not five digits (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers/development-permits/features?bbox={{miamiBox}}&county=12A86",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers",
+            "development-permits",
+            "features"
+          ],
+          "query": [
+            {
+              "key": "bbox",
+              "value": "{{miamiBox}}"
+            },
+            {
+              "key": "county",
+              "value": "12A86"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains', () => pm.expect(pm.response.json().message).to.include(\"five-digit county FIPS code\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "27 Import: transit stops again (202)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/import/transit-stops?stagedFile={{stopsFile}}&sourceState=FL&downloadedOn={{transitDownloadedOn}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "import",
+            "transit-stops"
+          ],
+          "query": [
+            {
+              "key": "stagedFile",
+              "value": "{{stopsFile}}"
+            },
+            {
+              "key": "sourceState",
+              "value": "FL"
+            },
+            {
+              "key": "downloadedOn",
+              "value": "{{transitDownloadedOn}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 202', () => pm.response.to.have.status(202));",
+              "pm.collectionVariables.set('jobId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "28 Import: second transit stops job completes",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/ingestion/jobs/{{jobId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "ingestion",
+            "jobs",
+            "{{jobId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const j = pm.response.json();",
+              "if (j.status === 'QUEUED' || j.status === 'RUNNING') { pm.execution.setNextRequest(pm.info.requestName); return; }",
+              "pm.test('COMPLETED with completed = total, no failure', () => { pm.expect(j.status).to.eql('COMPLETED'); pm.expect(j.completed).to.eql(j.total); pm.expect(j.failed).to.eql(0); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "29 No duplicates after the re-import",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/map/layers",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "map",
+            "layers"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const l = pm.response.json().find(x => x.id === 'transit-stops');",
+              "pm.test('same number of stops as before', () => pm.expect(l.featureCount).to.eql(Number(pm.collectionVariables.get('stopsCount'))));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8082"
+    },
+    {
+      "key": "keycloakUrl",
+      "value": "http://localhost:8090/realms/geozentra"
+    },
+    {
+      "key": "clientId",
+      "value": "geozentra-postman"
+    },
+    {
+      "key": "user",
+      "value": "lic_user_a"
+    },
+    {
+      "key": "password",
+      "value": ""
+    },
+    {
+      "key": "adminUser",
+      "value": "lic_admin"
+    },
+    {
+      "key": "adminPassword",
+      "value": ""
+    },
+    {
+      "key": "miamiBox",
+      "value": "-80.32,25.70,-80.13,25.86"
+    },
+    {
+      "key": "miamiCounty",
+      "value": "12086"
+    },
+    {
+      "key": "brickellBox",
+      "value": "-80.1960,25.7580,-80.1880,25.7700"
+    },
+    {
+      "key": "outsideBox",
+      "value": "-84.5,33.6,-84.2,33.9"
+    },
+    {
+      "key": "crimeFile",
+      "value": "florida_location/crime/fbi_city_rates/florida_2024.csv"
+    },
+    {
+      "key": "crimeDownloadedOn",
+      "value": "2026-12-25"
+    },
+    {
+      "key": "permitsCountyFile",
+      "value": "florida_location/census_building_permits/florida_county_month.csv"
+    },
+    {
+      "key": "permitsPlaceFile",
+      "value": "florida_location/census_building_permits/florida_place_month.csv"
+    },
+    {
+      "key": "permitsDownloadedOn",
+      "value": "2026-12-25"
+    },
+    {
+      "key": "developmentFile",
+      "value": "florida_location/miami_dade_permits/miami_dade_permits.csv"
+    },
+    {
+      "key": "developmentDownloadedOn",
+      "value": "2026-12-28"
+    },
+    {
+      "key": "stopsFile",
+      "value": "florida_location/transit_miami_dade/transit_stops.csv"
+    },
+    {
+      "key": "routesFile",
+      "value": "florida_location/transit_miami_dade/transit_routes.csv"
+    },
+    {
+      "key": "transitDownloadedOn",
+      "value": "2026-12-25"
+    },
+    {
+      "key": "userToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "jobId",
+      "value": ""
+    },
+    {
+      "key": "stopsCount",
+      "value": ""
+    }
+  ]
+}

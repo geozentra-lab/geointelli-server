@@ -77,6 +77,11 @@ public final class ReferenceDataRows {
             case PLACES -> new Places(scope);
             case ZCTA -> new Zctas(scope);
             case NEIGHBORHOODS -> new Neighborhoods(scope);
+            case PLACE_CRIME_RATES -> new MapOverlayReferenceRows.PlaceCrimeRates(scope);
+            case BUILDING_PERMITS -> new MapOverlayReferenceRows.BuildingPermits(scope);
+            case DEVELOPMENT_PERMITS -> new MapOverlayReferenceRows.DevelopmentPermits(scope);
+            case TRANSIT_STOPS -> new MapOverlayReferenceRows.TransitStops(scope);
+            case TRANSIT_ROUTES -> new MapOverlayReferenceRows.TransitRoutes(scope);
             default -> throw new IllegalArgumentException("Not a reference dataset: " + dataset);
         };
     }
@@ -313,7 +318,7 @@ public final class ReferenceDataRows {
         return text;
     }
 
-    private static List<Column> columnList(String... nameTypePairs) {
+    static List<Column> columnList(String... nameTypePairs) {
         List<Column> columns = new ArrayList<>();
         for (int i = 0; i < nameTypePairs.length; i += 2) columns.add(new Column(nameTypePairs[i], nameTypePairs[i + 1]));
         return List.copyOf(columns);
@@ -616,7 +621,7 @@ public final class ReferenceDataRows {
         }
     }
 
-    private static List<String> values(long row, String... values) {
+    static List<String> values(long row, String... values) {
         List<String> list = new ArrayList<>(values.length + 1);
         list.add(Long.toString(row));
         for (String value : values) list.add(value);
@@ -770,7 +775,7 @@ public final class ReferenceDataRows {
         return hours == null ? null : ZoneOffset.ofHours(hours);
     }
 
-    private static String coordinate(String value, int limit, String column) {
+    static String coordinate(String value, int limit, String column) {
         String text = number(value, column);
         if (text == null) return null;
         if (new BigDecimal(text).abs().compareTo(BigDecimal.valueOf(limit)) > 0) {

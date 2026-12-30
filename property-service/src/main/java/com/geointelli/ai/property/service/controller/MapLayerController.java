@@ -31,11 +31,14 @@ public class MapLayerController {
      * Returns the features of a supported map layer within a bounding box.
      *
      * @param layerId      catalog layer identifier: {@code parcels}, {@code cities}, {@code zips}, {@code neighborhoods},
-     *                     or (SCRUM-216) {@code flood-zones}, {@code hazard-risk} or {@code schools}
+     *                     (SCRUM-216) {@code flood-zones}, {@code hazard-risk} or {@code schools}, or the overlays
+     *                     {@code crime}, {@code building-permits}, {@code development-permits}, {@code transit-stops}
+     *                     or {@code transit-routes}
      * @param bbox         bounding box as {@code minLng,minLat,maxLng,maxLat}
      * @param state        optional: state code or name, e.g. {@code FL}; for {@code parcels} (SCRUM-208) only the
-     *                     parcels of properties in that state; refused for the hazard and school layers
-     * @param county       boundary, hazard and school layers, optional: five-digit county FIPS code, e.g. {@code 12086}
+     *                     parcels of properties in that state; refused for the hazard, school and overlay layers
+     * @param county       boundary, hazard, school and overlay layers, optional: five-digit county FIPS code, e.g.
+     *                     {@code 12086}
      * @param incorporated cities only, optional: {@code true} for municipalities, {@code false} for CDPs
      * @return 200 with at most 500 features (boundary layers: with the coverage of the box, and a message when the box is
      *         outside the loaded states; hazard and school layers: the same with the loaded counties); 400 if the bbox
