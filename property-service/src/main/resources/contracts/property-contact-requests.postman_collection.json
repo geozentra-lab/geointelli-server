@@ -94,6 +94,42 @@
                                                 ]
                                   },
                                   {
+                                      "name":  "List professionals ranked for a property (SCRUM-252)",
+                                      "request":  {
+                                                      "method":  "GET",
+                                                      "auth":  {
+                                                                   "type":  "bearer",
+                                                                   "bearer":  [
+                                                                                  {
+                                                                                      "key":  "token",
+                                                                                      "value":  "{{requesterToken}}",
+                                                                                      "type":  "string"
+                                                                                  }
+                                                                              ]
+                                                               },
+                                                      "header":  [
+
+                                                                 ],
+                                                      "url":  "{{baseUrl}}/api/contact-requests/professionals?propertyId={{propertyId}}\u0026page=0\u0026size=20",
+                                                      "description":  "Only realtors licensed in the property's state, ranked: match ZIP (serves the property's ZIP), then COUNTY (serves a ZIP in its county), then STATE; within a group, the share of contact requests of the last 90 days answered within 24 hours (no requests last), then closed CRM deals of the last 12 months, then highest ID. See docs/professionals-ranking.md."
+                                                  },
+                                      "event":  [
+                                                    {
+                                                        "listen":  "test",
+                                                        "script":  {
+                                                                       "type":  "text/javascript",
+                                                                       "exec":  [
+                                                                                    "pm.test(\"HTTP 200\", () =\u003e pm.response.to.have.status(200));",
+                                                                                    "const order = { ZIP: 1, COUNTY: 2, STATE: 3 };",
+                                                                                    "const ranks = pm.response.json().content.map(p =\u003e order[p.match]);",
+                                                                                    "pm.test(\"every realtor has a match\", () =\u003e pm.expect(ranks.every(r =\u003e r !== undefined)).to.be.true);",
+                                                                                    "pm.test(\"ZIP, then COUNTY, then STATE\", () =\u003e pm.expect(ranks).to.eql([...ranks].sort()));"
+                                                                                ]
+                                                                   }
+                                                    }
+                                                ]
+                                  },
+                                  {
                                       "name":  "Submit contact request",
                                       "request":  {
                                                       "method":  "POST",

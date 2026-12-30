@@ -12,6 +12,9 @@ import java.time.LocalDate;
  * @param licenseStatus         always VERIFIED: only realtors with a valid verified license are listed
  * @param licensingState        two-letter state of the license shown: the property's state when propertyId is given
  * @param licenseExpirationDate expiration date of that license; null when the license has none
+ * @param match                 the realtor's group for the property asked about (ZIP, COUNTY or STATE); null when
+ *                              the list was asked without a property
  */
 public record ContactProfessionalDTO(Long id, String name, String brokerageName, String licenseStatus,
-                                     String licensingState, LocalDate licenseExpirationDate) {}
+                                     String licensingState, LocalDate licenseExpirationDate,
+                                     ProfessionalMatch match) {}

@@ -58,15 +58,18 @@ public class ContactRequestController {
 
     @GetMapping("/professionals")
     @Operation(summary = "List selectable registered professionals", description = "Authenticated, paginated active "
-        + "realtors, newest ID first: a VERIFIED license valid today and a realtor role GeoZentra has not revoked "
-        + "since (SCRUM-204), with a first and a last name; page >=0, size 1-100. Each row: local user ID, name "
-        + "(first and last), brokerageName (null when none was given), licenseStatus (VERIFIED), licensingState "
-        + "and licenseExpirationDate (null when none) of the license shown: the property's state license with "
-        + "propertyId, otherwise the one that lasts longest. No private email, phone or Keycloak subject. With "
-        + "propertyId (SCRUM-250), only realtors whose verified, unexpired "
+        + "realtors: a VERIFIED license valid today and a realtor role GeoZentra has not revoked since, with a first "
+        + "and a last name; page >=0, size 1-100. Each row: local user ID, name (first and last), brokerageName "
+        + "(null when none was given), licenseStatus (VERIFIED), licensingState and licenseExpirationDate (null when "
+        + "none) of the license shown: the property's state license with propertyId, otherwise the one that lasts "
+        + "longest; and match. No private email, phone or Keycloak subject. Without propertyId, every active "
+        + "realtor, newest ID first, with match null. With propertyId, only realtors whose verified, unexpired "
         + "license is in the property's state (county, then state code); 400 for a propertyId that is not positive, "
-        + "404 for an unknown property, and an empty page for a property without a county. Without propertyId, "
-        + "every active realtor.")
+        + "404 for an unknown property, and an empty page for a property without a county. They are ranked by "
+        + "service ZIPs: match ZIP (serves the property's ZIP), then COUNTY (serves a ZIP in its county), then "
+        + "STATE; within a group, the share of contact requests of the last 90 days answered within 24 hours "
+        + "(realtors without requests last), then closed CRM deals of the last 12 months, then highest ID. See "
+        + "docs/professionals-ranking.md.")
     public CrmPageDTO<ContactProfessionalDTO> professionals(
             @Parameter(description = "Optional property the user wants to contact a realtor about (SCRUM-250)")
             @RequestParam(required = false) Long propertyId,

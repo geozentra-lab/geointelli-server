@@ -23,8 +23,10 @@ public interface ContactRequestService {
     }
 
     /**
-     * Active realtors a user can contact, newest first. With a property, only those holding a verified license valid
-     * today in the property's state (SCRUM-250); a property without a county lists none.
+     * Active realtors a user can contact. Without a property, newest first, with no match. With a property, only those
+     * holding a verified license valid today in the property's state (a property without a county lists none),
+     * ranked by service area (ZIP, then COUNTY, then STATE) and, within a group, by answered share of recent contact
+     * requests, closed deals and ID (see {@code JdbcProfessionalRankingRepository}).
      *
      * @param propertyId optional positive property ID
      * @param page       zero-based page
