@@ -32,6 +32,7 @@ import com.geointelli.ai.property.service.entity.User;
 import com.geointelli.ai.property.service.repository.ContactRequestOutboxRepository;
 import com.geointelli.ai.property.service.repository.PropertyContactRepository;
 import com.geointelli.ai.property.service.repository.PropertyRepository;
+import com.geointelli.ai.property.service.repository.RealtorLicenseVerificationRepository;
 import com.geointelli.ai.property.service.repository.UserRepository;
 import com.geointelli.ai.property.service.service.CrmInboundContactService;
 import jakarta.validation.Validation;
@@ -51,7 +52,8 @@ class ContactRequestEventPayloadTest {
     private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final ContactRequestServiceImpl contacts = new ContactRequestServiceImpl(requests, outbox, users,
-            properties, new CrmValidationServiceImpl(FACTORY.getValidator()), crm, json);
+            properties, new CrmValidationServiceImpl(FACTORY.getValidator()), crm, json,
+            mock(RealtorLicenseVerificationRepository.class));
     private final AtomicReference<ContactRequestOutbox> saved = new AtomicReference<>();
 
     @AfterAll
