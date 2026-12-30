@@ -15,7 +15,7 @@ import com.geointelli.ai.property.service.repository.BoundaryLayerReader.LayerSu
  * in {@code counties}). Features and summaries use the records of {@link BoundaryLayerReader}. The tables are not JPA
  * entities, so the implementation uses native SQL. Every method is a read.
  */
-public interface ReferenceLayerReader {
+public interface ReferenceLayerReader extends CountyLayerReader {
 
     /**
      * Features of a hazard or school layer intersecting a bounding box. Flood zones come with the high-risk zones
