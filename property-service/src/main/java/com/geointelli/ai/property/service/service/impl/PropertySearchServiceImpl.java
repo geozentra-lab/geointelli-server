@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
 
@@ -27,14 +28,17 @@ import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.entity.Address;
 import com.geointelli.ai.property.service.entity.County;
+import com.geointelli.ai.property.service.entity.ExtraFeature;
 import com.geointelli.ai.property.service.entity.Parcel;
 import com.geointelli.ai.property.service.entity.Property;
 import com.geointelli.ai.property.service.entity.PropertyValuePrediction;
 import com.geointelli.ai.property.service.entity.SearchCurrentListing;
 import com.geointelli.ai.property.service.entity.SearchListingObservation;
 import com.geointelli.ai.property.service.entity.State;
+import com.geointelli.ai.property.service.enums.Amenity;
 import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
+import com.geointelli.ai.property.service.service.AmenityCoverageService;
 import com.geointelli.ai.property.service.service.PropertySearchService;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -86,6 +90,12 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      * match would claim that no property has a listing.
      */
     static final String LISTING_FILTERS_UNAVAILABLE = "Listing data is not available on this server yet";
+    /**
+     * Answer (503) to an amenity filter set to false before the first pass of {@link AmenityCoverageService} ends:
+     * without it, a property without the amenity cannot be told from one whose county publishes nothing.
+     */
+    static final String AMENITY_FILTERS_PREPARING =
+        "Amenity data is being prepared on this server; try again in a few minutes";
     /** Rows a county is first asked for in a search county by county; each further batch doubles (SCRUM-225). */
     private static final int FIRST_COUNTY_BATCH = 50;
     /**
@@ -100,6 +110,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private final PropertySearchValidationService searchValidation;
     private final LocationService locationService;
     private final PlaceSearchReader places;
+    private final AmenityCoverageService amenityCoverage;
     private static final Map<String, String> SORT_FIELDS = Map.of(
         "id", "id", "bedrooms", "bedroomCount", "bathrooms", "bathroomCount",
         "livingAreaSqft", "buildingHeatedArea", "lotSize", "lotSize", "yearBuilt", "yearBuilt");
@@ -109,6 +120,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     public PropertySearchResponse search(PropertySearchRequest request) {
         searchValidation.validate(request);
         requireListingTables(request);
+        requireAmenityCoverage(request);
         // unknown state (SCRUM-208) or place (SCRUM-219) -> 400, before any query runs
         List<Long> stateCounties = stateCounties(request);
         PlaceFilter place = placeFilter(request);
@@ -197,6 +209,8 @@ public class PropertySearchServiceImpl implements PropertySearchService {
      *     <li>a listing filter ({@link #filtersByListing});</li>
      *     <li>a page that starts past {@link #COUNTY_MERGE_MAX_OFFSET}.</li>
      * </ul>
+     * A county that does not publish an amenity the request filters by ({@link #publishingAll}) is not searched: it
+     * has no match.
      */
     private List<Long> searchedCounties(PropertySearchRequest r, List<Long> stateCounties, PlaceFilter place) {
         long offset = (long) r.getPage() * r.getSize();
@@ -210,6 +224,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
             Set<Long> picked = Set.copyOf(place.stateCounties());
             counties = counties == null ? place.stateCounties() : counties.stream().filter(picked::contains).toList();
         }
+        if (counties != null) counties = publishingAll(r, counties);
         return counties != null && counties.size() > 1 ? counties : null;
     }
 
@@ -452,6 +467,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     public List<Long> findMatchingIds(PropertySearchRequest request, long afterPropertyId, int limit) {
         searchValidation.validate(request);
         requireListingTables(request);
+        requireAmenityCoverage(request);
         if (afterPropertyId < 0 || limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("Invalid property ID cursor or batch size");
         }
@@ -565,6 +581,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         if (r.getMinLon() != null) filters.add(inBoundingBox(r, q, p, cb));
         if (r.getMinPrice() != null || r.getMaxPrice() != null) filters.add(shownValueInRange(r, q, p, cb));
         if (filtersByListing(r)) filters.add(currentListingMatches(r, q, p, cb));
+        amenities(r, q, p, cb, filters);
         return filters.toArray(Predicate[]::new);
     }
 
@@ -601,6 +618,102 @@ public class PropertySearchServiceImpl implements PropertySearchService {
         }
         matching.select(current.<Long>get("propertyId")).where(where.toArray(Predicate[]::new));
         return p.get("id").in(matching);
+    }
+
+    /**
+     * The amenity filters (SCRUM-124), read from the county's extra features with the patterns of {@link Amenity}:
+     * <ul>
+     *     <li>true: the property has an extra feature showing the amenity;</li>
+     *     <li>false: its county publishes the amenity ({@link AmenityCoverageService}) and the property has no extra
+     *     feature showing it. A property of a county that never publishes the amenity is unknown, so it is left out
+     *     of both true and false.</li>
+     * </ul>
+     * Each filter is a subquery on the property's extra features ({@code EXISTS} or {@code NOT EXISTS}), so a property
+     * is returned once however many matching features it has. Both also keep the counties that publish the amenity
+     * ({@link #publishing}): for true only once they are known, so a county without the amenity is not read for
+     * nothing (on RDS, hasPool=true over a county of 750,000 properties without pool features: 27 s for no match).
+     */
+    private void amenities(PropertySearchRequest r, CommonAbstractCriteria q, Root<Property> p, CriteriaBuilder cb,
+            List<Predicate> filters) {
+        for (Amenity amenity : Amenity.values()) {
+            Boolean wanted = amenityFilter(r, amenity);
+            if (wanted == null) continue;
+            publishing(amenity, wanted).ifPresent(counties -> filters.add(
+                counties.isEmpty() ? cb.disjunction() : p.get("county").get("id").in(counties)));
+            Predicate shown = cb.exists(featuresShowing(amenity, q, p, cb));
+            filters.add(wanted ? shown : cb.not(shown));
+        }
+    }
+
+    /** The property's extra features whose description shows the amenity ({@link Amenity#shownBy}, in SQL). */
+    private Subquery<Long> featuresShowing(Amenity amenity, CommonAbstractCriteria q, Root<Property> p,
+            CriteriaBuilder cb) {
+        Subquery<Long> features = q.subquery(Long.class);
+        Root<ExtraFeature> feature = features.from(ExtraFeature.class);
+        Expression<String> text = cb.upper(feature.get("description"));
+        List<Predicate> where = new ArrayList<>(List.of(cb.equal(feature.get("property"), p),
+            matches(text, amenity.include(), cb)));
+        if (amenity.exclude() != null) where.add(cb.not(matches(text, amenity.exclude(), cb)));
+        features.select(feature.<Long>get("id")).where(where.toArray(Predicate[]::new));
+        return features;
+    }
+
+    /** {@code regexp_like(text, pattern)}, a function of PostgreSQL (15 and later) and H2 alike. */
+    private Predicate matches(Expression<String> text, String pattern, CriteriaBuilder cb) {
+        return cb.isTrue(cb.function("regexp_like", Boolean.class, text, cb.literal(pattern)));
+    }
+
+    /** The request's value for this amenity: true, false, or null when it does not filter by it. */
+    private Boolean amenityFilter(PropertySearchRequest r, Amenity amenity) {
+        return switch (amenity) {
+            case POOL -> r.getHasPool();
+            case SPA -> r.getHasSpa();
+            case GARAGE -> r.getHasGarage();
+            case FIREPLACE -> r.getHasFireplace();
+            case DOCK -> r.getHasDock();
+        };
+    }
+
+    /**
+     * The counties that publish the amenity, to which a filter by it is limited. For false they are required: only
+     * called after {@link #requireAmenityCoverage} passed. For true they only spare reading counties without the
+     * amenity, so the filter runs without them while they are not computed yet. A county whose first features show the
+     * amenity is found by true once the next pass (at most a day later) counts it.
+     */
+    private Optional<Set<Long>> publishing(Amenity amenity, boolean wanted) {
+        Optional<Set<Long>> counties = amenityCoverage.countiesPublishing(amenity);
+        if (!wanted && counties.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, AMENITY_FILTERS_PREPARING);
+        }
+        return counties;
+    }
+
+    /** The given counties publishing every amenity the request filters by ({@link #publishing}), in the same order. */
+    private List<Long> publishingAll(PropertySearchRequest r, List<Long> counties) {
+        List<Long> kept = counties;
+        for (Amenity amenity : Amenity.values()) {
+            Boolean wanted = amenityFilter(r, amenity);
+            if (wanted == null) continue;
+            Optional<Set<Long>> publishing = publishing(amenity, wanted);
+            if (publishing.isPresent()) kept = kept.stream().filter(publishing.get()::contains).toList();
+        }
+        return kept;
+    }
+
+    /**
+     * 503 when an amenity filter is set to false before the publishing counties are known: the first pass of
+     * {@link AmenityCoverageService} runs in the background for minutes, started by the first search that needs
+     * it. Filters set to true need no such answer and are never refused.
+     */
+    private void requireAmenityCoverage(PropertySearchRequest r) {
+        for (Amenity amenity : Amenity.values()) {
+            if (Boolean.FALSE.equals(amenityFilter(r, amenity))
+                    && amenityCoverage.countiesPublishing(amenity).isEmpty()) {
+                log.info("Amenity filter {}=false refused: the publishing counties are not computed yet",
+                    amenity.parameter());
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, AMENITY_FILTERS_PREPARING);
+            }
+        }
     }
 
     /**

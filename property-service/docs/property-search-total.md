@@ -304,6 +304,93 @@ views `SearchCurrentListing` and `SearchListingObservation`; validation in `Prop
 (startup without the listing tables) and `PropertySearchValidationServiceImplTest`.
 Postman: `docs/postman/SCRUM-123-listing-search-filters.postman_collection.json`.
 
+## Amenity filters (SCRUM-124)
+
+Five filters read the **extra features** the county property appraiser publishes for a property (`extra_features`,
+free text such as `POOL - RESIDENTIAL` or `GARAGE 2 VEHICLE`). They are the only amenity data in the database: no table
+or listing field holds amenities with data behind it (checked on RDS, December 2026).
+
+| Filter | Counts (description in upper case contains) | Does not count | Counties publishing it on RDS |
+|---|---|---|---|
+| `hasPool` | `POOL`, except as the end of `WHIRLPOOL`: `SWIMMING POOL`, `SWPOOL`, `IGPOOL`, `POOL DECK`, `A/C-POOL HEATERS` | `WHIRLPOOL` alone | 53 |
+| `hasSpa` | the word `SPA` or `SPAS`, `JACUZZI`, `HOT TUB`, `WHIRLPOOL` | `PARKING SPACE`, `WHIRLPOOL BATH TUB`, `WHIRLPOOL TUB` | 50 |
+| `hasGarage` | `GARAGE` (attached, detached, finished...) | `PARKING GARAGE` (structure of a commercial building) | 49 |
+| `hasFireplace` | `FIREPLACE`, `FIREPL`, `FIRE PLACE`... | `NON-FUNCTIONING` | 33 |
+| `hasDock` | `DOCK`, `BOAT LIFT`, `BOAT SLIP`, `BOAT HOUSE`, `BOATHOUSE`... | `LOADING DOCK`, `DOCK LEVELER` | 49 |
+
+54 counties on RDS have extra features with a description. The rules were chosen from the 3,270 distinct
+descriptions on RDS that mention one of these words (`Amenity`, one enum constant per filter, with the look-alikes
+in `AmenityTest`). Each county has its own vocabulary, so a new county may need a new spelling: add it to `Amenity`
+and a case to `AmenityTest`.
+
+**Unknown is not false.** A county publishes an amenity when at least one of its properties has a feature showing it.
+
+| Filter value | Keeps |
+|---|---|
+| `true` | the properties with a feature showing the amenity |
+| `false` | the properties **of a county that publishes the amenity** without such a feature |
+| absent | every property (no filter) |
+
+Example: in a county that publishes pools, a home with a `POOL` feature matches `hasPool=true` and a home without one
+matches `hasPool=false`. In a county that never publishes pools (or has no extra features at all), nothing is known:
+its homes match neither.
+
+**Which counties publish what** is read in one pass over `extra_features`, grouped by county
+(`JdbcAmenityCoverageReader`): 165 s on RDS for the five amenities. `AmenityCoverageServiceImpl` runs that pass on a
+background thread, started by the first search with an amenity filter, and keeps the answer in memory for 24 hours;
+then a new pass runs in the background and the old answer is used meanwhile. Until the first pass ends, **`false`
+answers 503** `Amenity data is being prepared on this server; try again in a few minutes`; `true` is never refused.
+A county imported since the last pass is only known after the next one (at most a day later): until then `false`
+leaves it out, and `true` skips it once the pass knows the other counties.
+
+**No duplicates, stable pages.** Each filter is `EXISTS` (or `NOT EXISTS`) on the property's features, so a property
+with three pool features is returned once, and the order and pagination are those of the search without the filter. A
+whole state is still searched county by county, without the counties that do not publish a filtered amenity
+(`publishingAll`); when one county is left the search is a single query.
+
+**Combining.** The five filters combine with each other and with every other filter. Saved searches and alerts accept
+them too (`SavedSearchFilters` extends the search request); an alert with `false` gets the 503 error while the first
+pass runs and retries.
+
+```
+GET /api/properties/search?countyId=33&hasPool=true
+GET /api/properties/search?state=FL&hasPool=true&hasGarage=true
+GET /api/properties/search?state=FL&hasDock=true&hasFireplace=false
+```
+
+**Errors (400):** a value that is not a boolean (`hasPool: invalid value`).
+
+**Ownership.** The search is open to guests and returns no private data, so there is no ownership check.
+
+**Speed (no new table, no index).** The features are read with a regular expression at every search, which costs
+seconds to minutes on large counties. Measured on RDS (read-only, December 2026), the count stops at 10,001:
+
+| Search | Time |
+|---|---|
+| County 71 (1.75 million properties, publishes pools): `hasPool=true`, the count | 47 s |
+| same, the first page of 20 | 0.2 s |
+| same, `hasPool=false`, the count | 0.5 s |
+| County 50 (754,557 properties, no extra features): `hasPool=true` | 27 s before the pass, then skipped |
+| County 33 (26,632 properties, no extra features): `hasPool=true` | 5 s before the pass, then skipped |
+
+If this is too slow for the frontend, store the result per property (a table `property_amenities` filled from the same
+rules) and read it instead: the API stays the same, only `PropertySearchServiceImpl.amenities` changes.
+
+**Not offered, no data supports them** (SCRUM-124 asks for filters only where source evidence exists):
+
+| Filter | Why not |
+|---|---|
+| New construction | `listings.flag_new_construction` exists but RDS holds no listing. `minYearBuilt` already finds recent homes from the county's year built. |
+| Distress (foreclosure, short sale, tax lien...) | No table or column holds it. |
+| HOA | `listings.hoa_fee_monthly` exists but RDS holds no listing. No HOA filter without HOA data. |
+
+**Code:** `Amenity`; `PropertySearchServiceImpl.amenities`, `featuresShowing`, `publishing`, `publishingAll`,
+`requireAmenityCoverage`; `AmenityCoverageService` and `AmenityCoverageServiceImpl` (the answer kept in memory, the
+background pass); `AmenityCoverageReader` and `JdbcAmenityCoverageReader` (the SQL). Tests: `AmenityTest` (the rules
+on RDS descriptions), `JdbcAmenityCoverageReaderTest` and `PropertySearchAmenityFilterTest` (H2),
+`AmenityCoverageServiceImplTest` (fake reader) and `PropertyControllerTest`. Postman:
+`docs/postman/SCRUM-124-amenity-search-filters.postman_collection.json`.
+
 ## Not covered
 
 - **A rare filter without a county index** (for example a rare property type over a whole state) still reads every

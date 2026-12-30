@@ -24,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.StateDTO;
+import com.geointelli.ai.property.service.repository.JdbcAmenityCoverageReader;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -38,7 +39,7 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
     "spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import(PropertySearchServiceImpl.class)
+@Import({PropertySearchServiceImpl.class, AmenityCoverageServiceImpl.class, JdbcAmenityCoverageReader.class})
 class PropertySearchListingTablesMissingTest {
 
     @Autowired JdbcTemplate jdbc;
