@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import jakarta.validation.Valid;
 import com.geointelli.ai.property.service.service.PropertySearchService;
+import com.geointelli.ai.property.service.service.PropertySearchMetadataService;
 import com.geointelli.ai.property.service.dto.PropertyExtraFeaturesDTO;
 import com.geointelli.ai.property.service.service.ExtraFeatureService;
 import com.geointelli.ai.property.service.service.ValuationService;
@@ -34,6 +35,7 @@ public class PropertyController {
     private final PropertySearchService propertySearchService;
     private final ExtraFeatureService extraFeatureService;
     private final ValuationService valuationService;
+    private final PropertySearchMetadataService searchMetadataService;
 
     /**
      * Reads the monthly model estimate, display explanations and separate supporting comparables.
@@ -69,6 +71,25 @@ public class PropertyController {
         + "minListPrice above maxListPrice or an unknown listingStatus")
     public ResponseEntity<PropertySearchResponse> search(@Valid @ModelAttribute PropertySearchRequest request) {
         return ResponseEntity.ok(propertySearchService.search(request));
+    }
+
+    /**
+     * SCRUM-262: the filters, ranges, sort options and paging that {@link #search} accepts, for the Explore controls.
+     * Public like the search; built from the search's rules without reading any data.
+     *
+     * @return 200 with the catalogue, the same for every caller
+     */
+    @GetMapping("/search/metadata")
+    @Operation(summary = "List the property-search filters and sort options", description = "Catalogue of the "
+        + "query parameters GET /api/properties/search accepts: name, label, value type, unit, allowed values and "
+        + "validation bounds of each filter; min/max pairs (both ends inclusive); accepted sortBy values and "
+        + "directions; default and maximum page size. ZentraValue (minPrice/maxPrice, the platform's estimate) and "
+        + "the current listing's asking price (minListPrice/maxListPrice) are separate filters. Works without a "
+        + "token, contains no user data and reads no property or listing data. A supported filter does not mean "
+        + "every area has data for it.")
+    @ApiResponse(responseCode = "200", description = "The search catalogue")
+    public ResponseEntity<PropertySearchMetadataDTO> searchMetadata() {
+        return ResponseEntity.ok(searchMetadataService.metadata());
     }
 
     @GetMapping("/external/{folio}")

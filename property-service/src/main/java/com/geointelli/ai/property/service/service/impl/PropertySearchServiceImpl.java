@@ -38,6 +38,7 @@ import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.PropertySearchService;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
+import com.geointelli.ai.property.service.util.PropertySearchOptions;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -100,9 +101,6 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     private final PropertySearchValidationService searchValidation;
     private final LocationService locationService;
     private final PlaceSearchReader places;
-    private static final Map<String, String> SORT_FIELDS = Map.of(
-        "id", "id", "bedrooms", "bedroomCount", "bathrooms", "bathroomCount",
-        "livingAreaSqft", "buildingHeatedArea", "lotSize", "lotSize", "yearBuilt", "yearBuilt");
 
     @Override
     @Transactional(readOnly = true)
@@ -168,7 +166,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
             order.add(ascending ? cb.asc(property.get("id")) : cb.desc(property.get("id")));
         } else {
             Expression<?> sort = "yearBuilt".equals(request.getSortBy())
-                ? validYear(property, cb) : property.get(SORT_FIELDS.get(request.getSortBy()));
+                ? validYear(property, cb) : property.get(PropertySearchOptions.SORT_FIELDS.get(request.getSortBy()));
             order.add(cb.asc(cb.<Integer>selectCase().when(cb.isNull(sort), 1).otherwise(0)));
             order.add(ascending ? cb.asc(sort) : cb.desc(sort));
             if (!"id".equals(request.getSortBy())) {
@@ -299,7 +297,7 @@ public class PropertySearchServiceImpl implements PropertySearchService {
     /** The value a page is sorted by, or null when it is sorted by ID only. */
     private Expression<?> sortValue(String sortBy, Root<Property> p, CriteriaBuilder cb) {
         if ("id".equals(sortBy)) return null;
-        return "yearBuilt".equals(sortBy) ? validYear(p, cb) : p.get(SORT_FIELDS.get(sortBy));
+        return "yearBuilt".equals(sortBy) ? validYear(p, cb) : p.get(PropertySearchOptions.SORT_FIELDS.get(sortBy));
     }
 
     /**

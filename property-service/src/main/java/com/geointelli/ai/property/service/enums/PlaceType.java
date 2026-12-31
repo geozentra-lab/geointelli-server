@@ -47,6 +47,11 @@ public enum PlaceType {
         return plural;
     }
 
+    /** Format of this type's {@code placeId}, for messages and the search catalogue, e.g. {@code a five-digit ZIP code, e.g. 33139}. */
+    public String idFormat() {
+        return idFormat;
+    }
+
     /**
      * Table holding the outline the property search filters by; null for states and counties, which are matched by
      * the property's county.

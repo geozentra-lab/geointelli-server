@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.geointelli.ai.property.service.service.PropertySearchMetadataService;
 import com.geointelli.ai.property.service.advice.GlobalExceptionHandler;
 import com.geointelli.ai.property.service.dto.ComparableResponse;
 import com.geointelli.ai.property.service.entity.PropertyValuePrediction;
@@ -74,7 +75,7 @@ class PropertyValuePredictionControllerTest {
             Mappers.getMapper(PropertyValuePredictionMapper.class), valuation, new ObjectMapper());
         mvc = MockMvcBuilders.standaloneSetup(new PropertyValuePredictionController(stored),
                 new PropertyController(mock(PropertyService.class), mock(PropertySearchService.class),
-                    mock(ExtraFeatureService.class), valuation))
+                    mock(ExtraFeatureService.class), valuation, mock(PropertySearchMetadataService.class)))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 

@@ -38,7 +38,7 @@ public class SecurityConfig {
      * or creates the current user; the favorite flag answers false for a guest (see docs/guest-access.md).
      */
     static final String[] GUEST_READS = {
-            "/api/properties/search", "/api/properties/*",
+            "/api/properties/search", "/api/properties/search/metadata", "/api/properties/*",
             "/api/properties/id/*", "/api/properties/id/*/children", "/api/properties/id/*/extra-features",
             "/api/properties/id/*/valuation", "/api/properties/id/*/valuations", "/api/properties/id/*/forecast",
             "/api/properties/id/*/price-divergence", "/api/properties/id/*/comparables",

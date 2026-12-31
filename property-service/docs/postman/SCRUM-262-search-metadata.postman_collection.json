@@ -1,0 +1,235 @@
+{
+  "info": {
+    "name": "SCRUM-262 Search filters and sort catalogue",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "GET /api/properties/search/metadata (docs/property-search-metadata.md): the filters, ranges, sort options and paging the property search accepts. Run the requests in order: request 1 saves the values the others use. Public: request 1 has no token; request 2 uses {{access_token}} (any signed-in account) and must get the same answer. Requests 3 to 7 check the catalogue against the real search. Set base_url, county_id (a county with properties) and access_token."
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "county_id",
+      "value": "1"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "metadata_json",
+      "value": ""
+    },
+    {
+      "key": "sort_fields",
+      "value": "[]"
+    },
+    {
+      "key": "max_size",
+      "value": "100"
+    },
+    {
+      "key": "too_large_size",
+      "value": "101"
+    },
+    {
+      "key": "example_query",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Catalogue as a guest (no token)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search/metadata",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('filters, ranges, sort, paging and notes', () => { pm.expect(r.filters).to.be.an('array').that.is.not.empty; pm.expect(r.ranges).to.be.an('array').that.is.not.empty; pm.expect(r.sort.fields).to.be.an('array').that.is.not.empty; pm.expect(r.paging.maxSize).to.be.a('number'); pm.expect(r.notes).to.be.an('array'); });",
+              "pm.test('every filter has a name, label, group, type and example', () => r.filters.forEach(f => { pm.expect(f.name).to.be.a('string'); pm.expect(f.label).to.be.a('string'); pm.expect(['PLACE','PROPERTY','PRICE']).to.include(f.group); pm.expect(f.type).to.be.a('string'); pm.expect(f.example).to.be.a('string'); }));",
+              "pm.test('no filter name twice', () => { const n = r.filters.map(f => f.name); pm.expect(new Set(n).size).to.eql(n.length); });",
+              "pm.test('every range points at two advertised filters, both ends inclusive', () => { const n = r.filters.map(f => f.name); r.ranges.forEach(g => { pm.expect(n).to.include(g.minParam); pm.expect(n).to.include(g.maxParam); pm.expect(g.inclusive).to.eql(true); }); });",
+              "pm.test('ZentraValue and asking price are separate filters', () => { const f = Object.fromEntries(r.filters.map(x => [x.name, x])); pm.expect(f.minPrice.label).to.include('ZentraValue'); pm.expect(f.minListPrice.label).to.include('Asking price'); });",
+              "pm.test('sort: asc and desc, default id asc', () => { pm.expect(r.sort.directions).to.eql(['asc','desc']); pm.expect(r.sort.defaultSortBy).to.eql('id'); pm.expect(r.sort.defaultDirection).to.eql('asc'); });",
+              "pm.test('paging: default 20, max 100', () => { pm.expect(r.paging.defaultSize).to.eql(20); pm.expect(r.paging.maxSize).to.eql(100); });",
+              "pm.collectionVariables.set('metadata_json', pm.response.text());",
+              "pm.collectionVariables.set('sort_fields', JSON.stringify(r.sort.fields.map(s => s.value)));",
+              "pm.collectionVariables.set('max_size', r.paging.maxSize);",
+              "// every PROPERTY filter with its example: the examples form valid ranges together",
+              "pm.collectionVariables.set('example_query', r.filters.filter(f => f.group === 'PROPERTY').map(f => f.name + '=' + encodeURIComponent(f.example)).join('&'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Same catalogue when signed in ({{access_token}})",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search/metadata",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('identical to the guest answer: no user-specific data', () => pm.expect(pm.response.text()).to.eql(pm.collectionVariables.get('metadata_json')));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Every advertised sort option is accepted by search",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&page=0&size=1",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const fields = JSON.parse(pm.collectionVariables.get('sort_fields'));",
+              "fields.forEach(field => ['asc', 'desc'].forEach(direction => {",
+              "  const url = pm.variables.replaceIn('{{base_url}}/api/properties/search?countyId={{county_id}}&page=0&size=1&sortBy=') + field + '&direction=' + direction;",
+              "  pm.sendRequest(url, (err, res) => pm.test('sortBy=' + field + ' direction=' + direction + ' answers 200', () => { pm.expect(err).to.eql(null); pm.expect(res.code).to.eql(200); }));",
+              "}));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Search with the catalogue's example values (property filters)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&{{example_query}}&page=0&size=5",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200: every example is accepted', () => pm.response.to.have.status(200));",
+              "pm.test('a page of the search', () => pm.expect(pm.response.json().content).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Largest advertised page size is accepted",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&page=0&size={{max_size}}",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "pm.test('at most max_size properties', () => pm.expect(pm.response.json().content.length).to.be.at.most(Number(pm.collectionVariables.get('max_size'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Invalid: one more than the largest page size",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&page=0&size={{too_large_size}}",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('too_large_size', Number(pm.collectionVariables.get('max_size')) + 1);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Invalid: a sort field the catalogue does not list (internal name)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/properties/search?countyId={{county_id}}&sortBy=bedroomCount",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 400', () => pm.response.to.have.status(400));",
+              "pm.test('not advertised', () => pm.expect(JSON.parse(pm.collectionVariables.get('sort_fields'))).to.not.include('bedroomCount'));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
