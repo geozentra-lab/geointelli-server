@@ -304,6 +304,125 @@ views `SearchCurrentListing` and `SearchListingObservation`; validation in `Prop
 (startup without the listing tables) and `PropertySearchValidationServiceImplTest`.
 Postman: `docs/postman/SCRUM-123-listing-search-filters.postman_collection.json`.
 
+## Amenity filters (SCRUM-124)
+
+Five filters read the **extra features** the county property appraiser publishes for a property (`extra_features`,
+free text such as `POOL - RESIDENTIAL` or `GARAGE 2 VEHICLE`). They are the only amenity data in the database: no table
+or listing field holds amenities with data behind it (checked on RDS, December 2026).
+
+| Filter | Counts (description in upper case contains) | Does not count | Counties showing it / publishing it on RDS |
+|---|---|---|---|
+| `hasPool` | `POOL`, except as the end of `WHIRLPOOL`: `SWIMMING POOL`, `SWPOOL`, `IGPOOL`, `POOL DECK`, `A/C-POOL HEATERS` | `WHIRLPOOL` alone | 55 / 53 |
+| `hasSpa` | the word `SPA` or `SPAS`, `JACUZZI`, `HOT TUB`, `WHIRLPOOL` | `PARKING SPACE`, `WHIRLPOOL BATH TUB`, `WHIRLPOOL TUB` | 51 / 41 |
+| `hasGarage` | `GARAGE` (attached, detached, finished...) | `PARKING GARAGE` (structure of a commercial building) | 51 / 42 |
+| `hasFireplace` | `FIREPLACE`, `FIREPL`, `FIRE PLACE`... | `NON-FUNCTIONING` | 35 / 26 |
+| `hasDock` | `DOCK`, `BOAT LIFT`, `BOAT SLIP`, `BOAT HOUSE`, `BOATHOUSE`... | `LOADING DOCK`, `DOCK LEVELER` | 51 / 40 |
+
+56 counties on RDS have extra features with a description (25.3 million feature rows, December 2026). "Publishing"
+uses the rule below, counted over all roll years. The rules were chosen from the 3,270 distinct descriptions on RDS
+that mention one of these words (`Amenity`, one enum constant per filter, with the look-alikes in `AmenityTest`). Each
+county has its own vocabulary, so a new county may need a new spelling: add it to `Amenity` and a case to
+`AmenityTest`; the next rebuild applies it.
+
+### The amenity index (migration V78)
+
+The search does not read `extra_features`: it reads two tables filled from it.
+
+| Table | Rows | Content |
+|---|---|---|
+| `property_amenities` | about 4.9 million | one row per property and amenity it has (`property_id`, `amenity`, `roll_year`); index on `(amenity, property_id)` |
+| `county_amenity_coverage` | about 250 | per county and amenity shown there: `properties_showing`, `properties_with_features` (properties with any described feature) |
+
+**Latest roll year only.** Several counties keep the features of several roll years (8 counties on RDS; 410,377 of the
+582,589 properties of county 31). Only the features of a property's latest roll year count, so a pool removed years
+ago no longer shows. A property whose features have no roll year uses all of them.
+
+**Filling.** `JdbcAmenityIndexReader.rebuild` empties both tables and fills them again in one transaction, so searches
+keep the previous rows until it commits (the same query, counting only, took 3 min 11 s on RDS). It runs:
+
+| When | How |
+|---|---|
+| two minutes after the application starts, while the index is empty | `AmenityIndexScheduler` (`search.amenities.refresh.*`) |
+| when an admin asks for it, after importing or updating a county's extra features | `POST /api/admin/amenity-index/refresh` |
+
+The admin endpoint answers **202** at once and the rebuild runs in the background (it takes minutes, longer than
+CloudFront waits); **409** when a rebuild is already running on the server or V78 is not applied.
+`GET /api/admin/amenity-index/status` shows it:
+
+```json
+{
+  "running": false,
+  "lastStartedAt": "2026-12-31T09:00:00Z",
+  "lastFinishedAt": "2026-12-31T09:05:12Z",
+  "lastOutcome": "SUCCESS",
+  "properties": { "POOL": 1829640, "SPA": 371159, "GARAGE": 1843453, "FIREPLACE": 648805, "DOCK": 228393 },
+  "lastError": null
+}
+```
+
+`lastOutcome` is SUCCESS, SKIPPED (another server held the rebuild lock) or FAILED (with `lastError`; the previous
+rows stay). Each server keeps its own status since it started. One rebuild at a time per server, and an advisory lock
+keeps two servers from rebuilding at once: the second one skips. A search never starts a rebuild. A county imported
+since the last rebuild is found from the next one.
+
+### true, false and unknown
+
+**Unknown is not false.** A county **publishes** an amenity when at least 1 % of its properties with described
+features show it (`search.amenities.min-county-share`, default `0.01`). One stray line does not make a county
+trusted: county 31 has one garage among 582,589 properties, county 38 four pools among 222,332.
+
+| Filter value | Keeps |
+|---|---|
+| `true` | the properties with a row of the amenity, in any county |
+| `false` | the properties **of a county that publishes the amenity** without a row of it |
+| absent | every property (no filter) |
+
+Example: in a county that publishes pools, a home with a `POOL` feature matches `hasPool=true` and a home without one
+matches `hasPool=false`. In a county that shows pools too rarely, or never, nothing is known about the others: they
+match neither.
+
+**Before the index is built** (V78 not applied, or the first fill not finished), every amenity filter answers **503**
+`Amenity data is being prepared on this server; try again later`. A search without one is not affected.
+
+**No duplicates, stable pages.** Each filter is `EXISTS` (or `NOT EXISTS`) on the property's row in
+`property_amenities`, one row per property and amenity, so a property is returned once, and the order and pagination
+are those of the search without the filter. A whole state is still searched county by county, without the counties
+that a filter leaves out (`publishingAll`): for `true` those where no property has the amenity, for `false` those not
+publishing it; when one county is left the search is a single query. The county coverage is read from the database at
+most once a minute.
+
+**Combining.** The five filters combine with each other and with every other filter. Saved searches and alerts accept
+them too (`SavedSearchFilters` extends the search request).
+
+```
+GET /api/properties/search?countyId=33&hasPool=true
+GET /api/properties/search?state=FL&hasPool=true&hasGarage=true
+GET /api/properties/search?state=FL&hasDock=true&hasFireplace=false
+```
+
+**Errors (400):** a value that is not a boolean (`hasPool: invalid value`).
+
+**Ownership.** The search is open to guests and returns no private data, so there is no ownership check.
+
+**Not offered, no data supports them** (SCRUM-124 asks for filters only where source evidence exists):
+
+| Filter | Why not |
+|---|---|
+| New construction | `listings.flag_new_construction` exists but RDS holds no listing. `minYearBuilt` already finds recent homes from the county's year built. |
+| Distress (foreclosure, short sale, tax lien...) | No table or column holds it. |
+| HOA | `listings.hoa_fee_monthly` exists but RDS holds no listing. No HOA filter without HOA data. |
+
+**Code:** `Amenity` (the rules); migration `V78__add_property_amenities.sql`; `PropertyAmenity` (read-only view of
+`property_amenities`); `AmenityIndexReader` and `JdbcAmenityIndexReader` (the SQL); `AmenityIndexService` and
+`AmenityIndexServiceImpl` (rebuild, status, county coverage and the 1 % rule); `AmenityIndexScheduler`;
+`AdminAmenityIndexController` and `AmenityIndexStatusDTO`;
+`PropertySearchServiceImpl.amenities`, `amenityRow`, `countiesFor`, `publishingAll`, `requireAmenityIndex`. Tests:
+`AmenityTest` (the rules on RDS descriptions), `JdbcAmenityIndexReaderTest` (H2: rules, latest roll year, county
+counts), `AmenityIndexServiceImplTest` (fake reader: 1 % rule, background rebuild, status, failures),
+`PropertySearchAmenityFilterTest` (H2: fill then search), `PropertyControllerTest`, `AdminAmenityIndexControllerTest`
+and `SecurityPolicyTest` (admin only).
+Postman: `docs/postman/SCRUM-124-amenity-search-filters.postman_collection.json`.
+
 ## Not covered
 
 - **A rare filter without a county index** (for example a rare property type over a whole state) still reads every

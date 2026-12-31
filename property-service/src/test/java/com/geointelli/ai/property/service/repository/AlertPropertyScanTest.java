@@ -16,6 +16,7 @@ import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.StateDTO;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 import com.geointelli.ai.property.service.service.LocationService;
+import com.geointelli.ai.property.service.service.impl.AmenityIndexServiceImpl;
 import com.geointelli.ai.property.service.service.impl.PropertySearchServiceImpl;
 import com.geointelli.ai.property.service.service.impl.RecordedStatements;
 
@@ -26,7 +27,7 @@ import com.geointelli.ai.property.service.service.impl.RecordedStatements;
         +"com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import(PropertySearchServiceImpl.class)
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class})
 class AlertPropertyScanTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PropertySearchServiceImpl search;

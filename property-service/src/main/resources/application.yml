@@ -183,6 +183,15 @@ search:
       enabled: ${PLACE_SEARCH_REFRESH_ENABLED:true}
       initial-delay-millis: ${PLACE_SEARCH_REFRESH_INITIAL_DELAY_MILLIS:60000}
       delay-millis: ${PLACE_SEARCH_REFRESH_DELAY_MILLIS:86400000}
+  # Amenity index of the property search filters hasPool, hasSpa... (V78 tables property_amenities and
+  # county_amenity_coverage). Filled two minutes after startup while empty; later rebuilds by an admin (POST
+  # /api/admin/amenity-index/refresh). false trusts a county only when at least min-county-share of its properties
+  # with described extra features show the amenity.
+  amenities:
+    min-county-share: ${AMENITY_MIN_COUNTY_SHARE:0.01}
+    refresh:
+      enabled: ${AMENITY_INDEX_REFRESH_ENABLED:true}
+      initial-delay-millis: ${AMENITY_INDEX_REFRESH_INITIAL_DELAY_MILLIS:120000}
 
 # SCRUM-220: monthly sale prices by ZIP and county computed from our recorded sales (market_evidence_observations,
 # source COUNTY_APPRAISER_SALES). The daily refresh queues a job for the current month and the 5 before it; the

@@ -451,4 +451,55 @@ public class PropertyControllerTest {
             verifyNoInteractions(propertySearchService);
         }
     }
+
+    @Nested
+    @DisplayName("Search by amenity")
+    class SearchByAmenityTest {
+
+        @Test
+        @DisplayName("When amenity filters are given, then true and false reach the search and absent stays null")
+        void whenAmenityFiltersGiven_thenPassedToTheSearch() throws Exception {
+            when(propertySearchService.search(any(PropertySearchRequest.class)))
+                    .thenReturn(new PropertySearchResponse(List.of(), 0, 20, 0, true, 0, true, true));
+
+            mockMvc.perform(get("/api/properties/search").param("state", "FL").param("hasPool", "true")
+                            .param("hasSpa", "false").param("hasGarage", "TRUE").param("hasDock", "false"))
+                    .andExpect(status().isOk());
+
+            ArgumentCaptor<PropertySearchRequest> request = ArgumentCaptor.forClass(PropertySearchRequest.class);
+            verify(propertySearchService).search(request.capture());
+            PropertySearchRequest value = request.getValue();
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.TRUE, value.getHasPool());
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.FALSE, value.getHasSpa());
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.TRUE, value.getHasGarage());
+            org.junit.jupiter.api.Assertions.assertNull(value.getHasFireplace());
+            org.junit.jupiter.api.Assertions.assertEquals(Boolean.FALSE, value.getHasDock());
+        }
+
+        @Test
+        @DisplayName("When an amenity filter is not a boolean, then 400 without calling the search")
+        void whenAmenityValueInvalid_thenReturn400() throws Exception {
+            mockMvc.perform(get("/api/properties/search").param("hasPool", "maybe"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("hasPool: invalid value"));
+            mockMvc.perform(get("/api/properties/search").param("hasFireplace", "2"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("hasFireplace: invalid value"));
+            verifyNoInteractions(propertySearchService);
+        }
+
+        @Test
+        @DisplayName("When the publishing counties are still computed, then 503 with the reason")
+        void whenCoverageNotReady_thenReturn503() throws Exception {
+            when(propertySearchService.search(any(PropertySearchRequest.class))).thenThrow(
+                new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Amenity data is being prepared on this server; try again in a few minutes"));
+
+            mockMvc.perform(get("/api/properties/search").param("hasPool", "false"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.message")
+                            .value("Amenity data is being prepared on this server; try again in a few minutes"));
+        }
+    }
 }

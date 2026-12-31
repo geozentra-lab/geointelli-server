@@ -20,6 +20,7 @@ import org.springframework.test.context.ActiveProfiles;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.dto.StateDTO;
+import com.geointelli.ai.property.service.repository.JdbcAmenityIndexReader;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -36,7 +37,7 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
         + "com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import(PropertySearchServiceImpl.class)
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class})
 class PropertySearchPriceFilterTest {
 
     /** A query over the state's county list: the single query. */

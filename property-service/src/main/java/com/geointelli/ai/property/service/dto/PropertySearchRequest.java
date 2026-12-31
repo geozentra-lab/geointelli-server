@@ -101,6 +101,27 @@ public class PropertySearchRequest {
     @Schema(description = "true: only properties whose current listing asks less than its first known asking "
         + "price. false or absent: no filter.", example = "true")
     private Boolean priceReduced;
+    /*
+     * Amenities, read from the extra features the county publishes (Amenity, amenity index of V78). true: the county
+     * lists the amenity for the property. false: the county publishes the amenity but not for this property;
+     * properties of a county that does not publish it are unknown and left out. Absent: no filter.
+     */
+    /** Swimming pool (Amenity.POOL). */
+    @Schema(description = "true: a pool is listed for the property by the county. false: the county publishes pools "
+        + "but lists none for the property (unknown properties are left out). Absent: no filter.", example = "true")
+    private Boolean hasPool;
+    /** Spa, hot tub or jacuzzi (Amenity.SPA). */
+    @Schema(description = "Spa, hot tub or jacuzzi; true, false or absent as for hasPool.", example = "true")
+    private Boolean hasSpa;
+    /** Garage, attached or detached (Amenity.GARAGE). */
+    @Schema(description = "Garage, attached or detached; true, false or absent as for hasPool.", example = "true")
+    private Boolean hasGarage;
+    /** Fireplace (Amenity.FIREPLACE). */
+    @Schema(description = "Fireplace; true, false or absent as for hasPool.", example = "true")
+    private Boolean hasFireplace;
+    /** Boat dock, lift, slip or house (Amenity.DOCK). */
+    @Schema(description = "Boat dock, lift, slip or house; true, false or absent as for hasPool.", example = "true")
+    private Boolean hasDock;
     @DecimalMin("-180") @DecimalMax("180")
     private BigDecimal minLon;
     @DecimalMin("-90") @DecimalMax("90")

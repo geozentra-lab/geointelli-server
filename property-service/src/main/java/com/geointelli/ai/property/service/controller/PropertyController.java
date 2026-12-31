@@ -63,10 +63,17 @@ public class PropertyController {
         + "filter is given. minListPrice/maxListPrice (USD, inclusive), listingStatus (FOR_SALE, "
         + "PENDING, SOLD, OFF_MARKET, OTHER) and priceReduced=true filter by the current listing, the one the "
         + "listings page shows; a property without one never matches, and is returned once however many listings it "
-        + "has. The total and the page use the same filters; see docs/property-search-total.md.")
+        + "has. hasPool, hasSpa, hasGarage, hasFireplace and hasDock filter by the extra features the county "
+        + "publishes: true keeps the properties listed with the amenity, false those of a county that publishes it "
+        + "without it; a property whose county never publishes the amenity is unknown and matches neither. New "
+        + "construction, distress and HOA filters are not offered: no data supports them yet. The total and the page "
+        + "use the same filters; see docs/property-search-total.md.")
     @ApiResponse(responseCode = "200", description = "One page of matching properties")
     @ApiResponse(responseCode = "400", description = "Invalid filter, e.g. a negative price, minPrice above maxPrice, "
         + "minListPrice above maxListPrice or an unknown listingStatus")
+    @ApiResponse(responseCode = "503", description = "A listing filter before the listing tables exist, or an amenity "
+        + "filter before the amenity index is built: for some minutes after the index tables are created; retry "
+        + "later")
     public ResponseEntity<PropertySearchResponse> search(@Valid @ModelAttribute PropertySearchRequest request) {
         return ResponseEntity.ok(propertySearchService.search(request));
     }

@@ -33,6 +33,7 @@ import com.geointelli.ai.property.service.dto.PropertySearchItem;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.dto.StateDTO;
+import com.geointelli.ai.property.service.repository.JdbcAmenityIndexReader;
 import com.geointelli.ai.property.service.repository.JdbcPlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -54,7 +55,8 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
                 + "com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import({PropertySearchServiceImpl.class, JdbcPlaceSearchReader.class})
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class,
+    JdbcPlaceSearchReader.class})
 class PropertySearchByCountyDatabaseTest {
 
     private static final String SCHEMA = "search_county_test_" + UUID.randomUUID().toString().replace("-", "");

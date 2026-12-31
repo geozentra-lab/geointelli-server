@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.geointelli.ai.property.service.dto.PropertySearchItem;
+import com.geointelli.ai.property.service.repository.JdbcAmenityIndexReader;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -26,7 +27,7 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import(PropertySearchServiceImpl.class)
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class})
 class RecommendationCandidateQueryTest {
     @Autowired
     private PropertySearchServiceImpl search;
