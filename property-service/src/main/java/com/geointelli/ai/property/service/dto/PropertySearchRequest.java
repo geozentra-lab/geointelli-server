@@ -2,6 +2,7 @@ package com.geointelli.ai.property.service.dto;
 
 import java.math.BigDecimal;
 import java.util.List;
+import com.geointelli.ai.property.service.util.PropertySearchOptions;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -111,8 +112,8 @@ public class PropertySearchRequest {
     private BigDecimal maxLat;
     @Min(0)
     private int page = 0;
-    @Min(1) @Max(100)
-    private int size = 20;
-    private String sortBy = "id";
-    private String direction = "asc";
+    @Min(1) @Max(PropertySearchOptions.MAX_PAGE_SIZE)
+    private int size = PropertySearchOptions.DEFAULT_PAGE_SIZE;
+    private String sortBy = PropertySearchOptions.DEFAULT_SORT_BY;
+    private String direction = PropertySearchOptions.DEFAULT_DIRECTION;
 }

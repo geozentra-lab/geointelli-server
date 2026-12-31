@@ -202,7 +202,8 @@ class SecurityPolicyTest {
      * invalid, expired or subject-less token: a supplied token is never skipped.
      */
     @ParameterizedTest
-    @CsvSource({ "GET,/api/properties/search", "GET,/api/properties/30-1234-000-0010?countyId=1",
+    @CsvSource({ "GET,/api/properties/search", "GET,/api/properties/search/metadata",
+            "GET,/api/properties/30-1234-000-0010?countyId=1",
             "GET,/api/properties/id/7", "GET,/api/properties/id/7/children", "GET,/api/properties/id/7/extra-features",
             "GET,/api/properties/id/7/valuation", "GET,/api/properties/id/7/valuations",
             "GET,/api/properties/id/7/forecast", "GET,/api/properties/id/7/price-divergence",

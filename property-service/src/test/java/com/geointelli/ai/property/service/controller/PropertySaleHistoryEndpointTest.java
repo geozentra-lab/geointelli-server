@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import com.geointelli.ai.property.service.service.impl.PropertySearchMetadataServiceImpl;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,7 +59,7 @@ import com.geointelli.ai.property.service.service.impl.QualifiedSaleRule;
  */
 @WebMvcTest(PropertyController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import({PropertyServiceImpl.class, PropertyMapperImpl.class, OwnerMapperImpl.class, AddressMapperImpl.class,
+@Import({PropertySearchMetadataServiceImpl.class, PropertyServiceImpl.class, PropertyMapperImpl.class, OwnerMapperImpl.class, AddressMapperImpl.class,
         AssessmentMapperImpl.class, BuildingMapperImpl.class, LandMapperImpl.class, SaleMapperImpl.class,
         TaxMapperImpl.class, ParcelMapperImpl.class, GeometryMapperImpl.class, QualifiedSaleHistoryMapper.class,
         QualifiedSaleRule.class})

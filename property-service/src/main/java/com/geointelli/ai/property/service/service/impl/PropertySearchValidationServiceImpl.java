@@ -4,22 +4,18 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
+import com.geointelli.ai.property.service.util.PropertySearchOptions;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 
 /** Applies the same rules before querying properties or saving a reusable search definition. */
 @Service
 public class PropertySearchValidationServiceImpl implements PropertySearchValidationService {
-    private static final Set<String> SORT_FIELDS = Set.of(
-        "id", "bedrooms", "bathrooms", "livingAreaSqft", "lotSize", "yearBuilt");
-    /** Listing statuses a search can ask for: the ones stored in listings (V66). */
-    private static final Set<String> LISTING_STATUSES = Set.of("FOR_SALE", "PENDING", "SOLD", "OFF_MARKET", "OTHER");
     private final Validator validator;
 
     public PropertySearchValidationServiceImpl(Validator validator) {
@@ -35,7 +31,7 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
         if ((long) request.getPage() * request.getSize() > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Search offset must fit an integer");
         }
-        if (request.getSortBy() == null || !SORT_FIELDS.contains(request.getSortBy())) {
+        if (!PropertySearchOptions.isSortField(request.getSortBy())) {
             throw new IllegalArgumentException("sortBy must be id, bedrooms, bathrooms, livingAreaSqft, lotSize or yearBuilt");
         }
         if (!"asc".equalsIgnoreCase(request.getDirection()) && !"desc".equalsIgnoreCase(request.getDirection())) {
@@ -63,7 +59,7 @@ public class PropertySearchValidationServiceImpl implements PropertySearchValida
     private void checkListingStatuses(List<String> statuses) {
         if (statuses == null) return;
         for (String status : statuses) {
-            if (status == null || !LISTING_STATUSES.contains(status.trim().toUpperCase(Locale.ROOT))) {
+            if (status == null || !PropertySearchOptions.isListingStatus(status.trim().toUpperCase(Locale.ROOT))) {
                 throw new IllegalArgumentException(
                     "listingStatus must be FOR_SALE, PENDING, SOLD, OFF_MARKET or OTHER");
             }

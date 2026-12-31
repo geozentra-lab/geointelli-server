@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import com.geointelli.ai.property.service.service.PropertySearchMetadataService;
 import com.geointelli.ai.property.service.advice.GlobalExceptionHandler;
 import com.geointelli.ai.property.service.dto.PropertyDTO;
 import com.geointelli.ai.property.service.exception.AmbiguousFolioException;
@@ -39,7 +40,8 @@ class FolioLookupControllerTest {
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(
                         new PropertyController(propertyService, mock(PropertySearchService.class),
-                                mock(ExtraFeatureService.class), mock(ValuationService.class)),
+                                mock(ExtraFeatureService.class), mock(ValuationService.class),
+                                mock(PropertySearchMetadataService.class)),
                         new ParcelController(parcelService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
