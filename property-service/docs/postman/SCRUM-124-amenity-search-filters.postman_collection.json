@@ -2,7 +2,7 @@
   "info": {
     "name": "SCRUM-124 Amenity search filters",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Amenity filters hasPool, hasSpa, hasGarage, hasFireplace and hasDock of GET /api/properties/search (docs/property-search-total.md, \"Amenity filters\"). Search is open to guests, so no token is needed and there is no ownership check. county_id: a county whose extra features list pools (71 on RDS); county_without_features: a county without extra features (50 on RDS). A false filter answers 503 for a few minutes after the first amenity search on a server: run those requests again later. Nothing here creates or changes data."
+    "description": "Amenity filters hasPool, hasSpa, hasGarage, hasFireplace and hasDock of GET /api/properties/search (docs/property-search-total.md, \"Amenity filters\"). Search is open to guests, so no token is needed and there is no ownership check; requests 13 and 14 (rebuild of the amenity index) need an admin token in admin_token. county_id: a county whose extra features list pools (71 on RDS); county_without_features: a county without extra features (50 on RDS). Every amenity filter answers 503 until the amenity index (migration V78) is filled, two minutes after the server starts or after request 13, for about 5 minutes on RDS: run the requests again later. Nothing here creates or changes data."
   },
   "variable": [
     {
@@ -16,6 +16,10 @@
     {
       "key": "county_without_features",
       "value": "50"
+    },
+    {
+      "key": "admin_token",
+      "value": ""
     }
   ],
   "item": [
@@ -35,13 +39,17 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
-              "pm.collectionVariables.set('page0_ids', JSON.stringify(r.content.map(p => p.id)));",
-              "pm.collectionVariables.set('pool_total', r.totalElements);",
-              "pm.collectionVariables.set('pool_exact', r.totalElementsExact);"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "  pm.collectionVariables.set('page0_ids', JSON.stringify(r.content.map(p => p.id)));",
+              "  pm.collectionVariables.set('pool_total', r.totalElements);",
+              "  pm.collectionVariables.set('pool_exact', r.totalElementsExact);",
+              "}"
             ]
           }
         }
@@ -63,19 +71,23 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
-              "const first = JSON.parse(pm.collectionVariables.get('page0_ids') || '[]');",
-              "pm.test('no property of page 0 again', () => r.content.forEach(p => pm.expect(first).to.not.include(p.id)));"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "  const first = JSON.parse(pm.collectionVariables.get('page0_ids') || '[]');",
+              "  pm.test('no property of page 0 again', () => r.content.forEach(p => pm.expect(first).to.not.include(p.id)));",
+              "}"
             ]
           }
         }
       ]
     },
     {
-      "name": "3. No pool, same county (503 during the first pass: run again a few minutes later)",
+      "name": "3. No pool, same county",
       "request": {
         "method": "GET",
         "header": [],
@@ -90,7 +102,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('200, or 503 while the publishing counties are computed', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
               "const ready = pm.response.code === 200;",
               "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
               "const r = ready ? pm.response.json() : null;",
@@ -145,11 +157,15 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
-              "if (pm.collectionVariables.get('pool_exact') === 'true') pm.test('at most the pools', () => pm.expect(r.totalElements).to.be.at.most(Number(pm.collectionVariables.get('pool_total'))));"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "  if (pm.collectionVariables.get('pool_exact') === 'true') pm.test('at most the pools', () => pm.expect(r.totalElements).to.be.at.most(Number(pm.collectionVariables.get('pool_total'))));",
+              "}"
             ]
           }
         }
@@ -171,17 +187,21 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "}"
             ]
           }
         }
       ]
     },
     {
-      "name": "7. Dock without fireplace, whole Florida (503 during the first pass)",
+      "name": "7. Dock without fireplace, whole Florida",
       "request": {
         "method": "GET",
         "header": [],
@@ -196,7 +216,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('200, or 503 while the publishing counties are computed', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
               "const ready = pm.response.code === 200;",
               "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
               "const r = ready ? pm.response.json() : null;",
@@ -222,10 +242,14 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "}"
             ]
           }
         }
@@ -247,11 +271,15 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('status 200', () => pm.response.to.have.status(200));",
-              "const r = pm.response.json();",
-              "pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
-              "pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
-              "pm.test('nothing known: no match', () => pm.expect(r.totalElements).to.eql(0));"
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "const ready = pm.response.code === 200;",
+              "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
+              "if (ready) {",
+              "  const r = pm.response.json();",
+              "  pm.test('a page of the search', () => { pm.expect(r.content).to.be.an('array'); pm.expect(r.totalElements).to.be.a('number'); });",
+              "  pm.test('no property twice on the page', () => { const ids = r.content.map(p => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+              "  pm.test('nothing known: no match', () => pm.expect(r.totalElements).to.eql(0));",
+              "}"
             ]
           }
         }
@@ -273,7 +301,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('200, or 503 while the publishing counties are computed', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+              "pm.test('200, or 503 while the amenity index is filled', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
               "const ready = pm.response.code === 200;",
               "if (!ready) pm.test('503 says why', () => pm.expect(pm.response.json().message).to.include('Amenity data is being prepared'));",
               "const r = ready ? pm.response.json() : null;",
@@ -329,6 +357,82 @@
           }
         }
       ]
+    },
+    {
+      "name": "13. Admin: rebuild the amenity index (202, or 409 while one runs)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('202, or 409 while a rebuild runs', () => pm.expect(pm.response.code).to.be.oneOf([202, 409]));",
+              "if (pm.response.code === 202) pm.test('running', () => pm.expect(pm.response.json().running).to.eql(true));",
+              "if (pm.response.code === 409) pm.test('409 says why', () => pm.expect(pm.response.json().message).to.be.a('string'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/admin/amenity-index/refresh",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "amenity-index",
+            "refresh"
+          ]
+        }
+      }
+    },
+    {
+      "name": "14. Admin: rebuild status",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status 200', () => pm.response.to.have.status(200));",
+              "const s = pm.response.json();",
+              "pm.test('running is a boolean', () => pm.expect(s.running).to.be.a('boolean'));",
+              "if (s.lastOutcome) pm.test('a known outcome', () => pm.expect(s.lastOutcome).to.be.oneOf(['SUCCESS', 'SKIPPED', 'FAILED']));",
+              "if (s.lastOutcome === 'FAILED') pm.test('the error is given', () => pm.expect(s.lastError).to.be.a('string'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/admin/amenity-index/status",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "amenity-index",
+            "status"
+          ]
+        }
+      }
     }
   ]
 }

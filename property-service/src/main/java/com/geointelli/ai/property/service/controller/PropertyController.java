@@ -72,8 +72,8 @@ public class PropertyController {
     @ApiResponse(responseCode = "400", description = "Invalid filter, e.g. a negative price, minPrice above maxPrice, "
         + "minListPrice above maxListPrice or an unknown listingStatus")
     @ApiResponse(responseCode = "503", description = "A listing filter before the listing tables exist, or an amenity "
-        + "filter set to false while the counties publishing the amenity are still being computed: for some "
-        + "minutes after the first such search on a server; retry later")
+        + "filter before the amenity index is built: for some minutes after the index tables are created; retry "
+        + "later")
     public ResponseEntity<PropertySearchResponse> search(@Valid @ModelAttribute PropertySearchRequest request) {
         return ResponseEntity.ok(propertySearchService.search(request));
     }

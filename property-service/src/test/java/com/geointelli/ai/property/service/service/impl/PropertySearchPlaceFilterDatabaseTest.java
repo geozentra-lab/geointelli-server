@@ -31,7 +31,7 @@ import com.geointelli.ai.property.service.dto.PropertySearchItem;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.dto.StateDTO;
-import com.geointelli.ai.property.service.repository.JdbcAmenityCoverageReader;
+import com.geointelli.ai.property.service.repository.JdbcAmenityIndexReader;
 import com.geointelli.ai.property.service.repository.JdbcPlaceSearchReader;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
@@ -49,7 +49,7 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
 @DataJpaTest(showSql = false, properties = {"spring.jpa.hibernate.ddl-auto=none", "spring.flyway.enabled=false"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import({PropertySearchServiceImpl.class, AmenityCoverageServiceImpl.class, JdbcAmenityCoverageReader.class,
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class,
     JdbcPlaceSearchReader.class})
 class PropertySearchPlaceFilterDatabaseTest {
 

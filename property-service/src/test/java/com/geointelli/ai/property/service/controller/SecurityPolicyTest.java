@@ -130,6 +130,7 @@ class SecurityPolicyTest {
             "POST,/api/property-transportation-analysis/calculate-all",
             "POST,/api/property-transportation-analysis/7/calculate-property-score",
             "GET,/api/admin/valuation-refresh-requests", "POST,/api/admin/opportunity-scores/refresh",
+            "POST,/api/admin/amenity-index/refresh", "GET,/api/admin/amenity-index/status",
             "POST,/api/property-school-analysis/assign", "GET,/api/admin/coverage-health",
             "PATCH,/api/admin/data-quality/issues/DQ-1", "POST,/api/admin/market-evidence/import",
             "GET,/api/admin/realtor-license-verifications", "POST,/api/admin/realtor-license-verifications/7/approve",

@@ -14,7 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.enums.PlaceType;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
-import com.geointelli.ai.property.service.service.AmenityCoverageService;
+import com.geointelli.ai.property.service.service.AmenityIndexService;
 import com.geointelli.ai.property.service.service.LocationService;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Validation;
@@ -116,7 +116,7 @@ class PropertySearchValidationServiceImplTest {
     void reversedPriceRangeIsRefusedBeforeTouchingTheDatabase() {
         EntityManager entityManager = mock(EntityManager.class);
         PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
-            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityCoverageService.class));
+            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityIndexService.class));
         PropertySearchRequest request = new PropertySearchRequest();
         request.setState("FL");
         request.setMinPrice(new BigDecimal("500000"));
@@ -145,7 +145,7 @@ class PropertySearchValidationServiceImplTest {
     void ordinarySearchValidatesBeforeTouchingTheDatabase() {
         EntityManager entityManager = mock(EntityManager.class);
         PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
-            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityCoverageService.class));
+            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityIndexService.class));
         PropertySearchRequest request = new PropertySearchRequest();
         request.setMinLotSize(BigDecimal.TEN);
         request.setMaxLotSize(BigDecimal.ONE);
@@ -187,7 +187,7 @@ class PropertySearchValidationServiceImplTest {
         LocationService locations = mock(LocationService.class);
         PlaceSearchReader places = mock(PlaceSearchReader.class);
         PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation, locations, places,
-            mock(AmenityCoverageService.class));
+            mock(AmenityIndexService.class));
         when(places.countyId("99999")).thenReturn(Optional.empty());
         when(places.hasTable("zcta_boundaries")).thenReturn(true);
         when(places.outline(PlaceType.ZIP, "99999")).thenReturn(Optional.empty());
@@ -254,7 +254,7 @@ class PropertySearchValidationServiceImplTest {
     void invalidListingFiltersAreRefusedBeforeTouchingTheDatabase() {
         EntityManager entityManager = mock(EntityManager.class);
         PropertySearchServiceImpl service = new PropertySearchServiceImpl(entityManager, validation,
-            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityCoverageService.class));
+            mock(LocationService.class), mock(PlaceSearchReader.class), mock(AmenityIndexService.class));
         PropertySearchRequest request = new PropertySearchRequest();
         request.setState("FL");
         request.setListingStatus(List.of("FOR_RENT"));

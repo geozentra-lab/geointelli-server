@@ -8,8 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * The description rules of each amenity (SCRUM-124), on descriptions found on RDS: what counts, and the look-alikes
- * that must not.
+ * The description rules of each amenity, on descriptions found on RDS: what counts, and the look-alikes that must
+ * not.
  */
 class AmenityTest {
 

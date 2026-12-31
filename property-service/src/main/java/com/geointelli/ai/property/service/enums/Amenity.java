@@ -4,10 +4,10 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Amenity filters of the property search (SCRUM-124), read from the extra features the county property appraiser
- * publishes ({@code extra_features.description}, free text such as "POOL - RESIDENTIAL" or "GARAGE 2 VEHICLE"). A
- * property has the amenity when one of its descriptions, in upper case, contains a match of {@link #include()} and
- * none of {@link #exclude()}.
+ * Amenity filters of the property search, read from the extra features the county property appraiser publishes
+ * ({@code extra_features.description}, free text such as "POOL - RESIDENTIAL" or "GARAGE 2 VEHICLE"). A property
+ * has the amenity when one of its descriptions, in upper case, contains a match of {@link #include()} and none of
+ * {@link #exclude()}. The amenity index (migration V78) is filled with these rules.
  *
  * <p>The patterns were chosen from the 3,270 distinct descriptions on RDS that mention one of these amenities
  * (December 2026). They are written in the syntax PostgreSQL's {@code regexp_like} and H2's (Java's) share: no

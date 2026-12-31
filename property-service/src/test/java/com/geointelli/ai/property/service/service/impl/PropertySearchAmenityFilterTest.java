@@ -2,15 +2,11 @@ package com.geointelli.ai.property.service.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,21 +18,25 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.geointelli.ai.property.service.dto.PropertySearchRequest;
 import com.geointelli.ai.property.service.dto.PropertySearchResponse;
 import com.geointelli.ai.property.service.dto.StateDTO;
-import com.geointelli.ai.property.service.enums.Amenity;
+import com.geointelli.ai.property.service.repository.AmenityIndexTables;
+import com.geointelli.ai.property.service.repository.JdbcAmenityIndexReader;
 import com.geointelli.ai.property.service.repository.PlaceSearchReader;
-import com.geointelli.ai.property.service.service.AmenityCoverageService;
 import com.geointelli.ai.property.service.service.LocationService;
 import com.geointelli.ai.property.service.service.PropertySearchValidationService;
 
 /**
- * The amenity filters of the property search (SCRUM-124), run by the real Criteria queries on an in-memory H2
- * database: true keeps the properties whose extra features show the amenity, false those of a county that publishes it
- * without it, and a property of a county that never publishes it matches neither.
+ * The amenity filters of the property search, from the extra features to the result: the amenity index is filled by
+ * the real rebuild, then read by the real Criteria queries, on an in-memory H2 database. true keeps the properties
+ * whose extra features show the amenity, false those of a county that publishes it without it, and a property of a
+ * county that does not publish it matches neither. The rebuild commits in its own transaction, so this test runs
+ * outside one and removes its rows itself.
  */
 @DataJpaTest(showSql = false, properties = {
     "spring.datasource.url=jdbc:h2:mem:property-search-amenity;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
@@ -45,22 +45,19 @@ import com.geointelli.ai.property.service.service.PropertySearchValidationServic
         + "com.geointelli.ai.property.service.service.impl.RecordedStatements"})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
-@Import(PropertySearchServiceImpl.class)
+@Import({PropertySearchServiceImpl.class, AmenityIndexServiceImpl.class, JdbcAmenityIndexReader.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PropertySearchAmenityFilterTest {
 
     /** A query over one county: the search county by county. */
     private static final String ONE_COUNTY = "\\w+\\.county_id ?= ?\\?";
-    /** County 32 publishes pools and garages, never spas, fireplaces or docks. */
-    private static final Map<Amenity, Set<Long>> PUBLISHING = Map.of(
-        Amenity.POOL, Set.of(31L, 32L), Amenity.SPA, Set.of(31L), Amenity.GARAGE, Set.of(31L, 32L),
-        Amenity.FIREPLACE, Set.of(31L), Amenity.DOCK, Set.of(31L));
 
     @Autowired JdbcTemplate jdbc;
     @Autowired PropertySearchServiceImpl search;
     @MockBean PropertySearchValidationService validation;
     @MockBean LocationService locationService;
     @MockBean PlaceSearchReader places;
-    @MockBean AmenityCoverageService coverage;
+    @Autowired AmenityIndexServiceImpl amenityIndex;
 
     @BeforeEach
     void setup() {
@@ -69,7 +66,8 @@ class PropertySearchAmenityFilterTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS properties(id BIGINT PRIMARY KEY, county_id BIGINT)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS addresses(id BIGINT PRIMARY KEY, property_id BIGINT)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS extra_features(id BIGINT PRIMARY KEY, property_id BIGINT, "
-            + "description VARCHAR(255))");
+            + "description VARCHAR(255), roll_year INTEGER)");
+        AmenityIndexTables.create(jdbc);
         jdbc.update("INSERT INTO states VALUES(1, 'FL', 'Florida')");
         jdbc.update("INSERT INTO counties VALUES(31, 'Lake', 1)");
         jdbc.update("INSERT INTO counties VALUES(32, 'Holmes', 1)");
@@ -79,7 +77,6 @@ class PropertySearchAmenityFilterTest {
         florida.setName("Florida");
         when(locationService.requireState("fl")).thenReturn(florida);
         when(places.countyIdsOfState(1L)).thenReturn(List.of(31L, 32L));
-        when(coverage.countiesPublishing(any())).thenAnswer(call -> Optional.of(PUBLISHING.get(call.getArgument(0))));
 
         property(1, 31, "POOL - RESIDENTIAL", "GARAGE 2 VEHICLE", "COVERED PATIO");
         property(2, 31, "WHIRLPOOL");                                  // a spa, not a pool
@@ -91,13 +88,23 @@ class PropertySearchAmenityFilterTest {
         property(8, 32, "POOL", "DET GARAGE");
         property(9, 32, "COVERED PATIO");
         property(10, 32);
+        // county 32 publishes pools and garages, never spas, fireplaces or docks
+        amenityIndex.refresh();
+    }
+
+    @AfterEach
+    void cleanup() {
+        for (String table : List.of("county_amenity_coverage", "property_amenities", "extra_features", "addresses",
+                "properties", "counties", "states")) {
+            jdbc.update("DELETE FROM " + table);
+        }
     }
 
     private void property(long id, long county, String... features) {
         jdbc.update("INSERT INTO properties VALUES(?, ?)", id, county);
         jdbc.update("INSERT INTO addresses VALUES(?, ?)", id, id);
         for (int i = 0; i < features.length; i++) {
-            jdbc.update("INSERT INTO extra_features VALUES(?, ?, ?)", id * 10 + i, id, features[i]);
+            jdbc.update("INSERT INTO extra_features VALUES(?, ?, ?, ?)", id * 10 + i, id, features[i], 2026);
         }
     }
 
@@ -151,13 +158,31 @@ class PropertySearchAmenityFilterTest {
 
         PropertySearchRequest noFireplace = florida();
         noFireplace.setHasFireplace(false);
-        // county 32 never publishes fireplaces: 8 and 10 are unknown, not "without"
+        // county 32 never publishes fireplaces: 8, 9 and 10 are unknown, not "without"
         assertThat(ids(noFireplace)).containsExactly(1L, 2L, 3L, 4L, 5L, 7L);
 
         PropertySearchRequest noDock = florida();
         noDock.setHasDock(false);
         noDock.setCountyId(32L);
         assertThat(ids(noDock)).as("a county that never publishes docks has no property without one").isEmpty();
+    }
+
+    @Test
+    @DisplayName("false trusts only a county where at least 1 % of the properties with features show the amenity")
+    void falseNeedsEnoughPropertiesShowingTheAmenity() {
+        // county 32: one fireplace among 203 properties with features, under 1 %
+        property(11, 32, "FIREPLACE");
+        for (long id = 100; id < 300; id++) property(id, 32, "COVERED PATIO");
+        amenityIndex.refresh();
+
+        PropertySearchRequest fireplace = florida();
+        fireplace.setHasFireplace(true);
+        assertThat(ids(fireplace)).as("true still finds the rare one").containsExactly(6L, 11L);
+
+        PropertySearchRequest noFireplace = florida();
+        noFireplace.setHasFireplace(false);
+        assertThat(ids(noFireplace)).as("the other properties of county 32 are unknown, not without")
+            .containsExactly(1L, 2L, 3L, 4L, 5L, 7L);
     }
 
     @Test
@@ -204,26 +229,26 @@ class PropertySearchAmenityFilterTest {
         dock.setHasDock(true);
         RecordedStatements.SQL.clear();
         assertThat(search.search(dock).totalElements()).isEqualTo(1);
-        // true is limited the same way once the publishing counties are known: county 32 is not read
+        // true is limited to the counties where a property has the amenity: county 32 is not read
         assertThat(RecordedStatements.SQL).hasSize(1)
             .allSatisfy(sql -> assertThat(sql).doesNotContainPattern(ONE_COUNTY));
     }
 
     @Test
-    @DisplayName("false is refused (503) while the publishing counties are computed; true is never refused")
-    void falseWaitsForTheCoverage() {
-        doReturn(Optional.empty()).when(coverage).countiesPublishing(any());
-        PropertySearchRequest noPool = countOnly(florida());
-        noPool.setHasPool(false);
-        assertThatThrownBy(() -> search.search(noPool))
-            .isInstanceOfSatisfying(ResponseStatusException.class, refused -> {
-                assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-                assertThat(refused.getReason()).isEqualTo(PropertySearchServiceImpl.AMENITY_FILTERS_PREPARING);
-            });
-
-        PropertySearchRequest pool = countOnly(florida());
-        pool.setHasPool(true);
-        assertThat(search.search(pool).totalElements()).isEqualTo(3);
+    @DisplayName("Before the index is built, an amenity filter is refused (503); a search without one is not")
+    void refusedUntilTheIndexIsBuilt() {
+        // as before the first rebuild; the index reads its coverage again at the first search after a rebuild
+        jdbc.update("DELETE FROM county_amenity_coverage");
+        for (Boolean wanted : new Boolean[] {false, true}) {
+            PropertySearchRequest pool = countOnly(florida());
+            pool.setHasPool(wanted);
+            assertThatThrownBy(() -> search.search(pool))
+                .isInstanceOfSatisfying(ResponseStatusException.class, refused -> {
+                    assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(refused.getReason()).isEqualTo(PropertySearchServiceImpl.AMENITY_FILTERS_PREPARING);
+                });
+        }
+        assertThat(search.search(countOnly(florida())).totalElements()).isEqualTo(10);
     }
 
     @Test

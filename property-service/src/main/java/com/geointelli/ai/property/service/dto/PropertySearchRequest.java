@@ -102,9 +102,9 @@ public class PropertySearchRequest {
         + "price. false or absent: no filter.", example = "true")
     private Boolean priceReduced;
     /*
-     * SCRUM-124: amenities, read from the extra features the county publishes (Amenity). true: the county lists the
-     * amenity for the property. false: the county publishes the amenity but not for this property; properties of a
-     * county that never publishes it are unknown and left out. Absent: no filter.
+     * Amenities, read from the extra features the county publishes (Amenity, amenity index of V78). true: the county
+     * lists the amenity for the property. false: the county publishes the amenity but not for this property;
+     * properties of a county that does not publish it are unknown and left out. Absent: no filter.
      */
     /** Swimming pool (Amenity.POOL). */
     @Schema(description = "true: a pool is listed for the property by the county. false: the county publishes pools "
