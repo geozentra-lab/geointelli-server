@@ -33,6 +33,7 @@ class AlertMonitoringRepositoryTest {
         jdbc.execute("CREATE TABLE saved_searches(id BIGINT PRIMARY KEY, paused BOOLEAN DEFAULT FALSE)");
         jdbc.execute("CREATE TABLE alert_rules(id BIGINT PRIMARY KEY, saved_search_id BIGINT REFERENCES saved_searches(id), paused BOOLEAN DEFAULT FALSE)");
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V20__add_alert_monitoring_and_outbox.sql")).execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V75__add_alert_scan_total_matches.sql")).execute(source);
         jdbc.update("INSERT INTO saved_searches(id) VALUES(1)");
         jdbc.update("INSERT INTO alert_rules(id,saved_search_id) VALUES(1,1),(2,1)");
     }
@@ -71,5 +72,16 @@ class AlertMonitoringRepositoryTest {
             AlertMonitoringRepository second=new AlertMonitoringRepository(new JdbcTemplate(new SingleConnectionDataSource(b,true)));
             assertNotEquals(first.lockNextOutbox(now),second.lockNextOutbox(now)); a.rollback(); b.rollback();
         }
+    }
+    /** An edited rule or search restarts the check without the total counted for the old one. */
+    @Test void reschedulingClearsTheTotalOfTheStoppedCheck() {
+        AlertMonitoringRepository repository=new AlertMonitoringRepository(jdbc); repository.seedStates(now);
+        jdbc.update("UPDATE alert_evaluation_states SET running=TRUE,status='SCANNING',total_matches=80000");
+        repository.rescheduleRule(1,now);
+        assertNull(jdbc.queryForObject("SELECT total_matches FROM alert_evaluation_states WHERE rule_id=1",Long.class));
+        assertEquals("READY",jdbc.queryForObject("SELECT status FROM alert_evaluation_states WHERE rule_id=1",String.class));
+        assertEquals(80000L,jdbc.queryForObject("SELECT total_matches FROM alert_evaluation_states WHERE rule_id=2",Long.class));
+        repository.rescheduleSearch(1,now);
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM alert_evaluation_states WHERE total_matches IS NOT NULL OR running",Integer.class));
     }
 }

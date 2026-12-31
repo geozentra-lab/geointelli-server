@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 import com.geointelli.ai.property.service.config.AlertMonitoringProperties;
+import com.geointelli.ai.property.service.dto.AlertMonitoringStatusDTO;
 import com.geointelli.ai.property.service.entity.*;
 import com.geointelli.ai.property.service.repository.*;
 import com.geointelli.ai.property.service.service.AlertEvaluationScheduleService;
@@ -38,6 +39,95 @@ class AlertMonitoringServiceImplTest {
     void disabledStatusDoesNotQueryNewTables() {
         assertEquals("DISABLED", service.status(1L).status());
         verifyNoInteractions(states, outbox);
+    }
+
+    @Test
+    void aFirstCheckReportsItsProgressAndThatItWillNotNotify() {
+        // SCRUM-245: the QA case, 41,500 of 80,000 read, no starting list yet
+        settings.setEnabled(true);
+        AlertEvaluationState state = scanning(41_500, 80_000L);
+        when(states.findById(1L)).thenReturn(Optional.of(state));
+        AlertMonitoringStatusDTO status = service.status(1L);
+        assertEquals("SCANNING", status.status());
+        assertEquals(41_500, status.scannedMatches());
+        assertEquals(80_000L, status.totalMatches());
+        assertFalse(status.baselineEstablished());
+        assertTrue(status.firstRun());
+        assertEquals("First check: saving the properties that match today. "
+                + "You will be notified of changes from the next check.", status.note());
+    }
+
+    @Test
+    void aLaterCheckOfTheSameSearchIsNotAFirstRun() {
+        settings.setEnabled(true);
+        AlertEvaluationState state = scanning(10, 30L);
+        state.setBaselineGeneration(1L);
+        state.setBaselineHash("hash");
+        when(states.findById(1L)).thenReturn(Optional.of(state));
+        AlertMonitoringStatusDTO status = service.status(1L);
+        assertTrue(status.baselineEstablished());
+        assertFalse(status.firstRun());
+        assertNull(status.note());
+        assertEquals(30L, status.totalMatches());
+    }
+
+    @Test
+    void aCheckOfAChangedSearchStartsANewSilentList() {
+        settings.setEnabled(true);
+        AlertEvaluationState state = scanning(10, 30L);
+        state.setBaselineGeneration(1L);
+        state.setBaselineHash("old filters");
+        when(states.findById(1L)).thenReturn(Optional.of(state));
+        AlertMonitoringStatusDTO status = service.status(1L);
+        assertTrue(status.firstRun());
+        assertEquals(AlertMonitoringStatusDTO.FIRST_RUN_NOTE, status.note());
+    }
+
+    @Test
+    void aSearchBlockedAsTooBroadExplainsWhy() {
+        settings.setEnabled(true);
+        AlertEvaluationState state = new AlertEvaluationState();
+        state.setStatus("BLOCKED");
+        state.setLastErrorCode("SEARCH_TOO_BROAD");
+        when(states.findById(1L)).thenReturn(Optional.of(state));
+        AlertMonitoringStatusDTO status = service.status(1L);
+        assertEquals("SEARCH_TOO_BROAD", status.lastErrorCode());
+        assertNull(status.totalMatches());
+        assertTrue(status.note().startsWith("This search matches more than 10,000 properties"), status.note());
+    }
+
+    @Test
+    void otherBlockedAndPausedAlertsGetNoNote() {
+        settings.setEnabled(true);
+        AlertEvaluationState state = new AlertEvaluationState();
+        state.setStatus("BLOCKED");
+        state.setLastErrorCode("UNSUPPORTED_SOURCE");
+        when(states.findById(1L)).thenReturn(Optional.of(state));
+        assertNull(service.status(1L).note());
+        rule.setPaused(true);
+        state.setStatus("READY");
+        AlertMonitoringStatusDTO paused = service.status(1L);
+        assertTrue(paused.firstRun());
+        assertNull(paused.note());
+    }
+
+    @Test
+    void disabledMonitoringReportsNoFirstRunOrTotal() {
+        AlertMonitoringStatusDTO status = service.status(1L);
+        assertFalse(status.firstRun());
+        assertNull(status.totalMatches());
+        assertNull(status.note());
+    }
+
+    private static AlertEvaluationState scanning(long scanned, Long total) {
+        AlertEvaluationState state = new AlertEvaluationState();
+        state.setStatus("SCANNING");
+        state.setRunning(true);
+        state.setGeneration(2);
+        state.setRunHash("hash");
+        state.setMatchedCount(scanned);
+        state.setTotalMatches(total);
+        return state;
     }
 
     @Test

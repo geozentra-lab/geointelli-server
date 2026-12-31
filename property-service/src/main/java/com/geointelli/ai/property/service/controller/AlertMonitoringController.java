@@ -25,7 +25,7 @@ public class AlertMonitoringController {
     }
 
     @GetMapping("/{id}/monitoring")
-    @Operation(summary = "Get alert monitoring progress", description = "The first complete scan establishes a silent baseline. NEW_MATCH scans matching IDs; VALUATION_CHANGED compares frozen published versions for a property or saved search. Unsupported/missing values are silently rebaselined. Daily/weekly intervals run from completion in UTC. Listing-price monitoring remains BLOCKED until actual listing data is integrated.")
+    @Operation(summary = "Get alert monitoring progress", description = "The first complete scan establishes a silent baseline. Progress is scannedMatches of totalMatches (counted once when a check starts). firstRun is true while the check only records the current properties and notifies nothing; note then says so in one sentence for the user. A search matching more than alerts.max-matches properties (10,000 by default) is not scanned: status BLOCKED, lastErrorCode SEARCH_TOO_BROAD, totalMatches null, and note explains it; it is checked again at the next cadence or as soon as the search or the alert is edited. NEW_MATCH scans matching IDs; VALUATION_CHANGED compares frozen published versions for a property or saved search. Unsupported/missing values are silently rebaselined. Daily/weekly intervals run from completion in UTC. Listing-price monitoring remains BLOCKED until actual listing data is integrated.")
     public AlertMonitoringStatusDTO status(@PathVariable Long id) {
         return service.status(id);
     }

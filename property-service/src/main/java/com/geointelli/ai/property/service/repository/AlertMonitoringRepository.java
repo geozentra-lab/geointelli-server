@@ -86,18 +86,26 @@ public class AlertMonitoringRepository {
         return jdbc.queryForObject("SELECT keycloak_user_id FROM users WHERE id=?", String.class, userId);
     }
 
+    /**
+     * Makes the rule due now and stops its current check. The match total of that check is cleared: the rule or its
+     * search may have changed, and the next check counts its own total.
+     */
     public void rescheduleRule(long ruleId, Instant now) {
         jdbc.update("""
                 INSERT INTO alert_evaluation_states(rule_id,next_evaluation_at)
                 SELECT id, ? FROM alert_rules WHERE id=?
                 ON CONFLICT (rule_id) DO UPDATE SET next_evaluation_at=EXCLUDED.next_evaluation_at,
-                    running=FALSE,status='READY'
+                    running=FALSE,status='READY',total_matches=NULL
                 """, Timestamp.from(now), ruleId);
     }
 
+    /**
+     * Makes every rule on the saved search due now and stops their current checks, clearing their match totals so an
+     * edited search never shows the total of its old filters.
+     */
     public void rescheduleSearch(long searchId, Instant now) {
         jdbc.update("""
-                UPDATE alert_evaluation_states SET next_evaluation_at=?,running=FALSE,status='READY'
+                UPDATE alert_evaluation_states SET next_evaluation_at=?,running=FALSE,status='READY',total_matches=NULL
                 WHERE rule_id IN (SELECT id FROM alert_rules WHERE saved_search_id=?)
                 """, Timestamp.from(now), searchId);
     }

@@ -28,6 +28,12 @@ public class AlertMonitoringProperties {
     private int retryDelaySeconds = 300;
     @Min(1) @Max(10080)
     private int maxScanAgeMinutes = 1440;
+    /**
+     * Most properties an alert's saved search may match (SCRUM-245). A broader search is refused when the alert is
+     * created and blocked with SEARCH_TOO_BROAD when a check starts, so it is never scanned.
+     */
+    @Min(1) @Max(100000)
+    private int maxMatches = 10000;
     @Valid
     private Publisher publisher = new Publisher();
 

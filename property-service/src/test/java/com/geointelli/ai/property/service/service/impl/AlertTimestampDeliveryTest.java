@@ -69,6 +69,8 @@ class AlertTimestampDeliveryTest {
                 "CREATE TABLE alert_rules(id BIGINT PRIMARY KEY,saved_search_id BIGINT,paused BOOLEAN DEFAULT FALSE)");
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V20__add_alert_monitoring_and_outbox.sql"))
                 .execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V75__add_alert_scan_total_matches.sql"))
+                .execute(source);
         jdbc.execute("ALTER TABLE alert_outbox ADD COLUMN source_change_id VARCHAR(200)");
         jdbc.update("INSERT INTO saved_searches(id) VALUES(4)");
         jdbc.update("INSERT INTO alert_rules(id,saved_search_id) VALUES(1,4)");
